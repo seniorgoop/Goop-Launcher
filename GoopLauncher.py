@@ -29,29 +29,30 @@ from collections import deque
 from datetime import datetime, timezone
 
 # --- UI THEME ---
-# Core brand colors (unchanged): hot pink on a near-black violet.
-PINK = "#fc0fc0"
-BLACK = "#0a0614"
-CARD_BG = "#15121e"
-INPUT_BG = "#0a0614"
-BORDER_COLOR = "#3d2b5c"
-TEXT_MUTED = "#B8B4CC"
+# Brand colors taken from the Goop slime logo: lime slime on a near-black,
+# faintly green-tinted background.
+ACCENT = "#b4e430"              # logo slime body
+BLACK = "#080a06"
+CARD_BG = "#12150f"
+INPUT_BG = "#080a06"
+BORDER_COLOR = "#36432a"
+TEXT_MUTED = "#B9C2AE"
 
 # Supporting shades derived from the brand colors so every state matches.
-TEXT = "#F5F3FF"                # primary text
-TEXT_FAINT = "#7E7896"          # tertiary text, captions
-SURFACE_2 = "#211a30"           # raised surfaces: active nav pill, chips
-CARD_BORDER = "#241c35"         # subtle card outline
-DIVIDER = "#1b1528"             # hairlines between bars and content
-PINK_HOVER = "#d10ca0"          # primary button hover
-PINK_SOFT = "#2f1234"           # pink-tinted fill for badges and graph area
-HOVER_BG = "#2d1f47"            # hover for outline / ghost buttons
-# Status colors tuned to sit on the violet palette instead of generic RGB.
-SUCCESS = "#5BE3A8"
+TEXT = "#F4F8EE"                # primary text
+TEXT_FAINT = "#7C866F"          # tertiary text, captions
+SURFACE_2 = "#1c2216"           # raised surfaces: active nav pill, chips
+CARD_BORDER = "#222a1a"         # subtle card outline
+DIVIDER = "#171c12"             # hairlines between bars and content
+ACCENT_HOVER = "#9cc03c"        # primary button hover (logo outline shade)
+ACCENT_SOFT = "#1f2b0f"         # slime-tinted fill for badges and graph area
+HOVER_BG = "#29331e"            # hover for outline / ghost buttons
+# Status colors. Success is teal so it never looks like the lime brand color.
+SUCCESS = "#4DD9C6"
 WARNING = "#FFC46B"
-DANGER = "#FF4D7D"
-DANGER_SOFT = "#3a1027"
-HERO_BG = "#1a0f2b"             # deep violet hero banner
+DANGER = "#FF5C6C"
+DANGER_SOFT = "#3a1418"
+HERO_BG = "#111a0b"             # deep slime-green hero banner
 
 # Fonts are resolved at startup from what is installed (see _resolve_fonts).
 UI_FONT = "Sans"
@@ -71,26 +72,26 @@ def _apply_goop_theme():
         "CTk": {"fg_color": BLACK},
         "CTkToplevel": {"fg_color": BLACK},
         "CTkFrame": {"fg_color": CARD_BG, "top_fg_color": SURFACE_2, "border_color": CARD_BORDER},
-        "CTkButton": {"fg_color": PINK, "hover_color": PINK_HOVER, "border_color": BORDER_COLOR,
+        "CTkButton": {"fg_color": ACCENT, "hover_color": ACCENT_HOVER, "border_color": BORDER_COLOR,
                       "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
         "CTkLabel": {"text_color": TEXT},
         "CTkEntry": {"fg_color": INPUT_BG, "border_color": BORDER_COLOR, "text_color": TEXT,
                      "placeholder_text_color": TEXT_FAINT},
-        "CTkCheckBox": {"fg_color": PINK, "border_color": BORDER_COLOR, "hover_color": PINK_HOVER,
+        "CTkCheckBox": {"fg_color": ACCENT, "border_color": BORDER_COLOR, "hover_color": ACCENT_HOVER,
                         "checkmark_color": BLACK, "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
-        "CTkSwitch": {"fg_color": SURFACE_2, "progress_color": PINK, "button_color": TEXT,
+        "CTkSwitch": {"fg_color": SURFACE_2, "progress_color": ACCENT, "button_color": TEXT,
                       "button_hover_color": "#FFFFFF", "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
-        "CTkRadioButton": {"fg_color": PINK, "border_color": BORDER_COLOR, "hover_color": PINK_HOVER,
+        "CTkRadioButton": {"fg_color": ACCENT, "border_color": BORDER_COLOR, "hover_color": ACCENT_HOVER,
                            "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
-        "CTkProgressBar": {"fg_color": SURFACE_2, "progress_color": PINK, "border_color": BORDER_COLOR},
-        "CTkSlider": {"fg_color": SURFACE_2, "progress_color": PINK, "button_color": PINK,
-                      "button_hover_color": PINK_HOVER},
+        "CTkProgressBar": {"fg_color": SURFACE_2, "progress_color": ACCENT, "border_color": BORDER_COLOR},
+        "CTkSlider": {"fg_color": SURFACE_2, "progress_color": ACCENT, "button_color": ACCENT,
+                      "button_hover_color": ACCENT_HOVER},
         "CTkOptionMenu": {"fg_color": INPUT_BG, "button_color": SURFACE_2, "button_hover_color": HOVER_BG,
                           "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
         "CTkComboBox": {"fg_color": INPUT_BG, "border_color": BORDER_COLOR, "button_color": SURFACE_2,
                         "button_hover_color": HOVER_BG, "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
         "CTkScrollbar": {"button_color": SURFACE_2, "button_hover_color": BORDER_COLOR},
-        "CTkSegmentedButton": {"fg_color": SURFACE_2, "selected_color": PINK, "selected_hover_color": PINK_HOVER,
+        "CTkSegmentedButton": {"fg_color": SURFACE_2, "selected_color": ACCENT, "selected_hover_color": ACCENT_HOVER,
                                "unselected_color": SURFACE_2, "unselected_hover_color": HOVER_BG,
                                "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
         "CTkTextbox": {"fg_color": INPUT_BG, "border_color": BORDER_COLOR, "text_color": TEXT,
@@ -534,7 +535,7 @@ class GoopLauncher(ctk.CTk):
         brand.grid(row=0, column=0, padx=(22, 26), pady=12, sticky="w")
         if not self._apply_logo(brand):
             ctk.CTkLabel(
-                brand, text="G", width=36, height=36, corner_radius=10, fg_color=PINK,
+                brand, text="G", width=36, height=36, corner_radius=10, fg_color=ACCENT,
                 text_color=BLACK, font=ctk.CTkFont(family=UI_FONT, size=20, weight="bold")
             ).pack(side="left")
         ctk.CTkLabel(
@@ -612,8 +613,8 @@ class GoopLauncher(ctk.CTk):
             ctk.CTkButton(
                 log_btns, text=text, width=92, height=32,
                 font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold"),
-                fg_color=PINK if primary else SURFACE_2,
-                hover_color=PINK_HOVER if primary else (DANGER_SOFT if text == "Clear" else HOVER_BG),
+                fg_color=ACCENT if primary else SURFACE_2,
+                hover_color=ACCENT_HOVER if primary else (DANGER_SOFT if text == "Clear" else HOVER_BG),
                 text_color=BLACK if primary else TEXT, command=command
             ).pack(pady=(0, 6))
         self.log_expanded = False
@@ -643,7 +644,7 @@ class GoopLauncher(ctk.CTk):
         self.status_activity_label.grid(row=0, column=2, padx=12, sticky="e")
         self.status_version_label = ctk.CTkLabel(
             self.log_frame, text=f"Goop {GOOP_VERSION}  ·  {self._os_pretty_name()}",
-            text_color=PINK, font=(UI_FONT, 11)
+            text_color=ACCENT, font=(UI_FONT, 11)
         )
         self.status_version_label.grid(row=0, column=3, padx=(4, 18), sticky="e")
 
@@ -1139,7 +1140,7 @@ class GoopLauncher(ctk.CTk):
         info = ctk.CTkFrame(hero, fg_color="transparent")
         info.grid(row=0, column=0, sticky="nsew", padx=(30, 12), pady=26)
         ctk.CTkLabel(
-            info, text="GRAND THEFT AUTO VI  ·  LINUX", text_color=PINK,
+            info, text="GRAND THEFT AUTO VI  ·  LINUX", text_color=ACCENT,
             font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")
         ).pack(anchor="w")
         self.hero_title = ctk.CTkLabel(
@@ -1168,7 +1169,7 @@ class GoopLauncher(ctk.CTk):
         actions.pack(anchor="w")
         self.hero_play_btn = ctk.CTkButton(
             actions, text="▶   Play", width=190, height=50, corner_radius=12,
-            fg_color=PINK, hover_color=PINK_HOVER, text_color=BLACK,
+            fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=BLACK,
             font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold"),
             command=self._hero_primary_action
         )
@@ -1449,7 +1450,7 @@ class GoopLauncher(ctk.CTk):
             value = ctk.CTkLabel(tile, text="—", text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=18, weight="bold"))
             value.pack(anchor="w", padx=14, pady=(0, 10))
             self.shader_stats[key] = value
-        self.shader_progress = ctk.CTkProgressBar(card, height=8, corner_radius=4, fg_color=SURFACE_2, progress_color=PINK)
+        self.shader_progress = ctk.CTkProgressBar(card, height=8, corner_radius=4, fg_color=SURFACE_2, progress_color=ACCENT)
         self.shader_progress.grid(row=3, column=0, columnspan=3, sticky="ew", padx=15, pady=(0, 10))
         self.shader_progress.set(0)
         self.shader_progress.grid_remove()
@@ -1462,21 +1463,21 @@ class GoopLauncher(ctk.CTk):
         cache_row = ctk.CTkFrame(options, fg_color="transparent")
         cache_row.pack(anchor="w", pady=2)
         ctk.CTkCheckBox(cache_row, text="Give GTA VI its own shader cache, up to", variable=self.shader_cache_var,
-                        command=self._shader_settings_changed, fg_color=PINK, hover_color=PINK_HOVER).pack(side="left")
+                        command=self._shader_settings_changed, fg_color=ACCENT, hover_color=ACCENT_HOVER).pack(side="left")
         self.shader_size_entry = ctk.CTkEntry(cache_row, width=52, height=28, fg_color=INPUT_BG, border_color=BORDER_COLOR, justify="center")
         self.shader_size_entry.insert(0, "10")
         self.shader_size_entry.pack(side="left", padx=6)
         self.shader_size_entry.bind("<FocusOut>", lambda _event: self.save_config())
         ctk.CTkLabel(cache_row, text="GB (the system default is 1 GB, so big games keep recompiling)", text_color=TEXT_MUTED).pack(side="left")
         ctk.CTkCheckBox(options, text="Record the shaders GTA VI builds while I play (needs Fossilize)", variable=self.shader_record_var,
-                        command=self._shader_settings_changed, fg_color=PINK, hover_color=PINK_HOVER).pack(anchor="w", pady=2)
+                        command=self._shader_settings_changed, fg_color=ACCENT, hover_color=ACCENT_HOVER).pack(anchor="w", pady=2)
         ctk.CTkCheckBox(options, text="Precompile new shaders automatically when I press Play", variable=self.shader_auto_var,
-                        command=self._shader_settings_changed, fg_color=PINK, hover_color=PINK_HOVER).pack(anchor="w", pady=2)
+                        command=self._shader_settings_changed, fg_color=ACCENT, hover_color=ACCENT_HOVER).pack(anchor="w", pady=2)
 
         buttons = ctk.CTkFrame(card, fg_color="transparent")
         buttons.grid(row=5, column=0, columnspan=3, sticky="ew", padx=15, pady=(8, 16))
-        self.precompile_btn = ctk.CTkButton(buttons, text="Precompile now", width=150, height=36, fg_color=PINK, text_color=BLACK,
-                                            hover_color=PINK_HOVER, font=(UI_FONT, 13, "bold"), command=self.precompile_shaders)
+        self.precompile_btn = ctk.CTkButton(buttons, text="Precompile now", width=150, height=36, fg_color=ACCENT, text_color=BLACK,
+                                            hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.precompile_shaders)
         self.precompile_btn.pack(side="left")
         ctk.CTkButton(buttons, text="Clear cache", width=110, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=DANGER_SOFT,
                       command=self.clear_shader_cache).pack(side="left", padx=8)
@@ -1531,7 +1532,7 @@ class GoopLauncher(ctk.CTk):
             index, total = self._shader_progress
             self.shader_progress.grid()
             self.shader_progress.set((index - 1) / max(1, total))
-            text, color = f"Precompiling shaders… recording {index} of {total}. You can keep using Goop; Stop cancels.", PINK
+            text, color = f"Precompiling shaders… recording {index} of {total}. You can keep using Goop; Stop cancels.", ACCENT
         elif replay and layer:
             text, color = ("Ready. " + (f"{len(pending)} new recording(s) will be compiled before your next launch." if pending
                                         else "All recorded shaders are compiled." if recordings else "Shaders will be recorded the next time you play.")), SUCCESS
@@ -1587,8 +1588,8 @@ class GoopLauncher(ctk.CTk):
 
         self.game_status = ctk.CTkLabel(card1, text="❌ Game not selected", text_color=DANGER, font=(UI_FONT, 12), wraplength=700, justify="left")
         self.game_status.grid(row=3, column=0, columnspan=2, padx=15, pady=(2, 16), sticky="w")
-        self.find_game_btn = ctk.CTkButton(card1, text="Find automatically", width=150, height=34, fg_color=PINK, text_color=BLACK,
-                                           hover_color=PINK_HOVER, font=(UI_FONT, 12, "bold"), command=lambda: self.find_game_install(auto=False))
+        self.find_game_btn = ctk.CTkButton(card1, text="Find automatically", width=150, height=34, fg_color=ACCENT, text_color=BLACK,
+                                           hover_color=ACCENT_HOVER, font=(UI_FONT, 12, "bold"), command=lambda: self.find_game_install(auto=False))
         self.find_game_btn.grid(row=3, column=2, padx=(0, 15), pady=(2, 16), sticky="e")
 
         card2 = self.create_card(view, "Port setup", 3, "Pick a GTA VI Linux port. Supported ports are installed and configured automatically.")
@@ -1601,7 +1602,7 @@ class GoopLauncher(ctk.CTk):
 
         port_actions = ctk.CTkFrame(card2, fg_color="transparent")
         port_actions.grid(row=1, column=2, columnspan=3, padx=(0, 15), pady=8, sticky="e")
-        self.auto_setup_btn = ctk.CTkButton(port_actions, text="Auto Setup", width=130, height=38, fg_color=PINK, text_color=BLACK, font=(UI_FONT, 13, "bold"), hover_color=PINK_HOVER, command=self.auto_setup_selected_port)
+        self.auto_setup_btn = ctk.CTkButton(port_actions, text="Auto Setup", width=130, height=38, fg_color=ACCENT, text_color=BLACK, font=(UI_FONT, 13, "bold"), hover_color=ACCENT_HOVER, command=self.auto_setup_selected_port)
         self.auto_setup_btn.grid(row=0, column=0)
         self.install_runner_btn = ctk.CTkButton(port_actions, text="Clone / Update", width=120, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.install_runner)
         self.install_runner_btn.grid(row=0, column=1, padx=(8, 0))
@@ -1837,7 +1838,7 @@ class GoopLauncher(ctk.CTk):
 
     # ---------- Dashboard hero helpers ----------
     def _draw_hero_art(self):
-        """Paint a Vice City sunset (gradient sky, striped sun, skyline, grid) with
+        """Paint a slime-green sunset (gradient sky, striped sun, skyline, grid) with
         rounded corners. Pure Tk canvas drawing, so no image files are needed."""
         canvas = getattr(self, "hero_art", None)
         if canvas is None:
@@ -1847,7 +1848,7 @@ class GoopLauncher(ctk.CTk):
             height = max(150, canvas.winfo_height())
             canvas.delete("all")
             horizon = int(height * 0.68)
-            sky_stops = [(0.0, "#1b0b33"), (0.55, "#6a1a6e"), (1.0, "#ff5aa5")]
+            sky_stops = [(0.0, "#070d04"), (0.55, "#1e3a0c"), (1.0, "#4f7f14")]
             for y in range(horizon):
                 t = y / max(1, horizon - 1)
                 for (t0, c0), (t1, c1) in zip(sky_stops, sky_stops[1:]):
@@ -1866,7 +1867,7 @@ class GoopLauncher(ctk.CTk):
                     continue  # Retro gaps that widen toward the bottom.
                 half = math.sqrt(radius * radius - dy * dy)
                 t = (y - (cy - radius)) / (radius * 2)
-                canvas.create_line(cx - half, y, cx + half, y, fill=_blend("#ffd77a", PINK, min(1.0, t * 1.4)))
+                canvas.create_line(cx - half, y, cx + half, y, fill=_blend("#e8e48a", ACCENT, min(1.0, t * 1.4)))
             # Skyline silhouette.
             # Skyline silhouette: low buildings on the left and right, leaving the sun open.
             skyline = [(0.00, 0.07, 0.20), (0.07, 0.12, 0.34), (0.12, 0.17, 0.24), (0.18, 0.23, 0.42),
@@ -1875,22 +1876,22 @@ class GoopLauncher(ctk.CTk):
             for index, (x0, x1, level) in enumerate(skyline):
                 left_x, right_x = x0 * width, x1 * width - 2
                 top = horizon - level * height * 0.5
-                canvas.create_rectangle(left_x, top, right_x, horizon, fill="#12091f", outline="")
+                canvas.create_rectangle(left_x, top, right_x, horizon, fill="#0a0f07", outline="")
                 for wy in range(int(top) + 6, horizon - 4, 8):
                     for wx in range(int(left_x) + 4, int(right_x) - 3, 6):
                         if (wx * 7 + wy * 3 + index) % 5 == 0:
-                            canvas.create_rectangle(wx, wy, wx + 2, wy + 3, fill="#ff7ccf", outline="")
+                            canvas.create_rectangle(wx, wy, wx + 2, wy + 3, fill="#d8f070", outline="")
             # Ground with a perspective grid.
-            canvas.create_rectangle(0, horizon, width, height, fill="#120a20", outline="")
+            canvas.create_rectangle(0, horizon, width, height, fill="#0b1108", outline="")
             for i in range(-8, 9):
-                canvas.create_line(width / 2 + i * width * 0.06, horizon, width / 2 + i * width * 0.45, height, fill="#4a1650")
+                canvas.create_line(width / 2 + i * width * 0.06, horizon, width / 2 + i * width * 0.45, height, fill="#2f4d16")
             step = 4
             y = horizon + 2
             while y < height:
-                canvas.create_line(0, y, width, y, fill="#4a1650")
+                canvas.create_line(0, y, width, y, fill="#2f4d16")
                 step *= 1.45
                 y += step
-            canvas.create_line(0, horizon, width, horizon, fill=PINK, width=2)
+            canvas.create_line(0, horizon, width, horizon, fill=ACCENT, width=2)
             # Mask the corners so the art has rounded edges inside the hero card.
             radius_px = 16
             for corner_x, corner_y, start in ((0, 0, 90), (width, 0, 0), (0, height, 180), (width, height, 270)):
@@ -1989,7 +1990,7 @@ class GoopLauncher(ctk.CTk):
         if self.hero_play_btn.cget("text") != play_text or self.hero_play_btn.cget("state") != play_state:
             self.hero_play_btn.configure(
                 text=play_text, state=play_state,
-                fg_color=SUCCESS if running_game else PINK,
+                fg_color=SUCCESS if running_game else ACCENT,
                 text_color_disabled=BLACK if running_game else TEXT_FAINT,
             )
         stop_color = DANGER if token is not None else TEXT_MUTED
@@ -2431,7 +2432,7 @@ class GoopLauncher(ctk.CTk):
         self.insights_context.configure(text=context)
         for widget in self.insights_body.winfo_children():
             widget.destroy()
-        tone_colors = {"good": SUCCESS, "info": PINK, "warn": WARNING, "bad": DANGER}
+        tone_colors = {"good": SUCCESS, "info": ACCENT, "warn": WARNING, "bad": DANGER}
         for index, (tone, title, detail) in enumerate(insights):
             row = ctk.CTkFrame(self.insights_body, fg_color=INPUT_BG, corner_radius=12)
             row.grid(row=index, column=0, sticky="ew", pady=(0, 8))
@@ -2497,7 +2498,7 @@ class GoopLauncher(ctk.CTk):
             for column, (text, width) in enumerate(zip(values, widths)):
                 row.grid_columnconfigure(column, weight=1 if width == 0 else 0, minsize=width)
                 label = ctk.CTkLabel(
-                    row, text=text, anchor="w", text_color=PINK if column == 3 and fps is not None else (TEXT if selected else TEXT_MUTED),
+                    row, text=text, anchor="w", text_color=ACCENT if column == 3 and fps is not None else (TEXT if selected else TEXT_MUTED),
                     font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold" if column in (0, 3) else "normal")
                 )
                 label.grid(row=0, column=column, sticky="w", padx=8, pady=6)
@@ -2527,7 +2528,7 @@ class GoopLauncher(ctk.CTk):
                 y0 = bottom - (fps / peak) * (bottom - top)
                 selected = item.get("path") == self._selected_history_path
                 tag = f"bar{index}"
-                canvas.create_rectangle(x0, y0, x0 + bar, bottom, fill=PINK if selected else "#5a1f5e", outline="", tags=(tag,))
+                canvas.create_rectangle(x0, y0, x0 + bar, bottom, fill=ACCENT if selected else "#3d5419", outline="", tags=(tag,))
                 canvas.create_text(x0 + bar / 2, y0 - 9, text=f"{fps:.0f}", fill=TEXT if selected else TEXT_MUTED, font=(UI_FONT, 10, "bold"), tags=(tag,))
                 canvas.create_text(x0 + bar / 2, bottom + 10, text=str(item.get("started_at", ""))[5:10].replace("-", "/"), fill=TEXT_FAINT, font=(UI_FONT, 9), tags=(tag,))
                 canvas.tag_bind(tag, "<Button-1>", lambda _event, p=item.get("path"): self.select_history_session(p))
@@ -2560,21 +2561,21 @@ class GoopLauncher(ctk.CTk):
         actions.grid(row=0, column=1, rowspan=2, sticky="e")
         ctk.CTkButton(actions, text="Export report", width=120, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=self.export_diagnostic_report).pack(side="left", padx=(0, 8))
-        self.diag_run_btn = ctk.CTkButton(actions, text="↻  Run checks", width=140, height=40, fg_color=PINK, text_color=BLACK,
-                                          hover_color=PINK_HOVER, font=(UI_FONT, 13, "bold"), command=self.run_compatibility_check)
+        self.diag_run_btn = ctk.CTkButton(actions, text="↻  Run checks", width=140, height=40, fg_color=ACCENT, text_color=BLACK,
+                                          hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.run_compatibility_check)
         self.diag_run_btn.pack(side="left")
 
         summary = ctk.CTkFrame(view, fg_color=HERO_BG, corner_radius=20, border_width=1, border_color=CARD_BORDER)
         summary.grid(row=1, column=0, sticky="ew", pady=(0, 16))
         summary.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(summary, text="SYSTEM HEALTH", text_color=PINK, font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")).grid(row=0, column=0, sticky="w", padx=26, pady=(22, 0))
+        ctk.CTkLabel(summary, text="SYSTEM HEALTH", text_color=ACCENT, font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")).grid(row=0, column=0, sticky="w", padx=26, pady=(22, 0))
         self.diag_score_label = ctk.CTkLabel(summary, text="Not checked yet", text_color=TEXT, anchor="w",
                                              font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"))
         self.diag_score_label.grid(row=1, column=0, sticky="w", padx=26, pady=(4, 0))
         self.diag_score_detail = ctk.CTkLabel(summary, text="Run the checks to see whether your setup is ready to play.",
                                               text_color=TEXT_MUTED, anchor="w", font=(UI_FONT, 13))
         self.diag_score_detail.grid(row=2, column=0, sticky="w", padx=26, pady=(2, 12))
-        self.diag_progress = ctk.CTkProgressBar(summary, height=12, corner_radius=6, fg_color=SURFACE_2, progress_color=PINK)
+        self.diag_progress = ctk.CTkProgressBar(summary, height=12, corner_radius=6, fg_color=SURFACE_2, progress_color=ACCENT)
         self.diag_progress.grid(row=3, column=0, sticky="ew", padx=26, pady=(0, 24))
         self.diag_progress.set(0)
 
@@ -2590,7 +2591,7 @@ class GoopLauncher(ctk.CTk):
         self.compatibility_log_input.grid(row=1, column=0, sticky="ew", padx=15, pady=(4, 10))
         buttons = ctk.CTkFrame(explain, fg_color="transparent")
         buttons.grid(row=2, column=0, sticky="ew", padx=15, pady=(0, 10))
-        ctk.CTkButton(buttons, text="Explain", width=110, height=36, fg_color=PINK, text_color=BLACK, hover_color=PINK_HOVER,
+        ctk.CTkButton(buttons, text="Explain", width=110, height=36, fg_color=ACCENT, text_color=BLACK, hover_color=ACCENT_HOVER,
                       font=(UI_FONT, 13, "bold"), command=self.diagnose_log_excerpt).pack(side="left")
         ctk.CTkButton(buttons, text="Use activity log", width=140, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       command=self.diagnose_console_log).pack(side="left", padx=8)
@@ -2899,7 +2900,7 @@ class GoopLauncher(ctk.CTk):
             else:
                 results = [("info", "No known problem found",
                             "Goop doesn't guess. Look for the first error before the failure, and include the last 30-50 log lines and whether the game window appeared when asking for help.", [])]
-        labels = {"fail": ("Error", DANGER), "warn": ("Warning", WARNING), "info": ("Info", PINK)}
+        labels = {"fail": ("Error", DANGER), "warn": ("Warning", WARNING), "info": ("Info", ACCENT)}
         for index, (tone, title, detail, actions) in enumerate(results):
             label, color = labels[tone]
             card = ctk.CTkFrame(self.diag_explain_frame, fg_color=INPUT_BG, corner_radius=12)
@@ -3647,9 +3648,9 @@ class GoopLauncher(ctk.CTk):
                 points.extend((x, y))
             if len(points) >= 4:
                 # Soft filled area under the line, then the line itself.
-                canvas.create_polygon(left, bottom, *points, points[-2], bottom, fill=PINK_SOFT, outline="")
-                canvas.create_line(*points, fill=PINK, width=2, smooth=False)
-                canvas.create_oval(points[-2] - 4, points[-1] - 4, points[-2] + 4, points[-1] + 4, fill=PINK, outline="")
+                canvas.create_polygon(left, bottom, *points, points[-2], bottom, fill=ACCENT_SOFT, outline="")
+                canvas.create_line(*points, fill=ACCENT, width=2, smooth=False)
+                canvas.create_oval(points[-2] - 4, points[-1] - 4, points[-2] + 4, points[-1] + 4, fill=ACCENT, outline="")
             canvas.create_text(left, height - 10, text=caption or "", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9))
         except Exception:
             # The graph should never interrupt launching or telemetry collection.
@@ -4209,7 +4210,7 @@ class GoopLauncher(ctk.CTk):
         actions.grid(row=0, column=1, rowspan=2, sticky="e")
         ctk.CTkButton(actions, text="Add folder", width=110, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=lambda: self.add_mods(folder=True)).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(actions, text="+  Add mod files", width=150, height=40, fg_color=PINK, text_color=BLACK, hover_color=PINK_HOVER,
+        ctk.CTkButton(actions, text="+  Add mod files", width=150, height=40, fg_color=ACCENT, text_color=BLACK, hover_color=ACCENT_HOVER,
                       font=(UI_FONT, 13, "bold"), command=self.add_mods).pack(side="left")
 
         folder_card = self.create_card(view, "Mods folder", 1, f"Goop's own mods folder is {GOOP_MODS_DIR}. Pick a different one if your port loads mods from elsewhere (check its README).")
@@ -4389,7 +4390,7 @@ class GoopLauncher(ctk.CTk):
             row.grid_columnconfigure(1, weight=1)
             ctk.CTkLabel(
                 row, text=item["kind"], width=64, height=30, corner_radius=8, fg_color=SURFACE_2 if item["enabled"] else CARD_BG,
-                text_color=PINK if item["enabled"] else TEXT_FAINT, font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")
+                text_color=ACCENT if item["enabled"] else TEXT_FAINT, font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")
             ).grid(row=0, column=0, rowspan=2, padx=(12, 12), pady=12)
             ctk.CTkLabel(
                 row, text=item["name"], anchor="w", text_color=TEXT if item["enabled"] else TEXT_FAINT,
@@ -4400,7 +4401,7 @@ class GoopLauncher(ctk.CTk):
                 row, text=f"{self._human_size(item['size'])}  ·  updated {when}" + ("" if item["enabled"] else "  ·  switched off"),
                 anchor="w", text_color=TEXT_FAINT, font=(UI_FONT, 11)
             ).grid(row=1, column=1, sticky="nw", pady=(0, 10))
-            switch = ctk.CTkSwitch(row, text="", width=46, progress_color=PINK, command=lambda it=item: self.toggle_mod(it))
+            switch = ctk.CTkSwitch(row, text="", width=46, progress_color=ACCENT, command=lambda it=item: self.toggle_mod(it))
             switch.grid(row=0, column=2, rowspan=2, padx=(8, 4))
             if item["enabled"]:
                 switch.select()
@@ -4549,15 +4550,15 @@ class GoopLauncher(ctk.CTk):
         actions.grid(row=0, column=1, rowspan=2, sticky="e")
         ctk.CTkButton(actions, text="Open Goop Saves", width=140, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=self._open_goop_saves_folder).pack(side="left", padx=(0, 8))
-        self.backup_now_btn = ctk.CTkButton(actions, text="Back up now", width=140, height=40, fg_color=PINK, text_color=BLACK,
-                                            hover_color=PINK_HOVER, font=(UI_FONT, 13, "bold"), command=self.backup_saves_now)
+        self.backup_now_btn = ctk.CTkButton(actions, text="Back up now", width=140, height=40, fg_color=ACCENT, text_color=BLACK,
+                                            hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.backup_saves_now)
         self.backup_now_btn.pack(side="left")
 
         folder_card = self.create_card(view, "Save folder", 1, f"GTA VI's own save folder. Goop finds it automatically and links it at {GOOP_SAVES_LINK}.")
         folder_card.grid_columnconfigure(0, weight=1)
         self.save_path_entry = ctk.CTkEntry(folder_card, placeholder_text="Choose your save folder…", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
         self.save_path_entry.grid(row=1, column=0, padx=(15, 10), pady=(4, 16), sticky="ew")
-        ctk.CTkButton(folder_card, text="Find automatically", width=150, height=38, fg_color=PINK, text_color=BLACK, hover_color=PINK_HOVER,
+        ctk.CTkButton(folder_card, text="Find automatically", width=150, height=38, fg_color=ACCENT, text_color=BLACK, hover_color=ACCENT_HOVER,
                       font=(UI_FONT, 13, "bold"), command=self.find_save_folder).grid(row=1, column=1, padx=(0, 8), pady=(4, 16))
         ctk.CTkButton(folder_card, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       command=self._browse_save_folder).grid(row=1, column=2, padx=(0, 15), pady=(4, 16))
@@ -4586,7 +4587,7 @@ class GoopLauncher(ctk.CTk):
         options.grid(row=1, column=0, sticky="ew", padx=15, pady=(2, 8))
         self.auto_backup_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(options, text=f"Back up automatically every time I press Play (keeps the last {self.AUTO_BACKUPS_KEPT})",
-                        variable=self.auto_backup_var, command=self.save_config, fg_color=PINK, hover_color=PINK_HOVER).pack(side="left")
+                        variable=self.auto_backup_var, command=self.save_config, fg_color=ACCENT, hover_color=ACCENT_HOVER).pack(side="left")
         ctk.CTkButton(options, text="Open backups", width=120, height=32, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       command=self._open_backups_folder).pack(side="right")
         self.backups_list = ctk.CTkFrame(backups, fg_color="transparent")
@@ -4869,7 +4870,7 @@ class GoopLauncher(ctk.CTk):
             row.grid(row=index, column=0, sticky="ew", pady=(0, 6))
             row.grid_columnconfigure(1, weight=1)
             ctk.CTkLabel(row, text=backup["kind"], width=110, height=28, corner_radius=8, fg_color=SURFACE_2,
-                         text_color=PINK if backup["kind"] == "Manual" else TEXT_MUTED,
+                         text_color=ACCENT if backup["kind"] == "Manual" else TEXT_MUTED,
                          font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).grid(row=0, column=0, padx=(12, 12), pady=10)
             ctk.CTkLabel(row, text=backup["label"], anchor="w", text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold")).grid(row=0, column=1, sticky="w")
             ctk.CTkLabel(row, text=self._human_size(backup["size"]), text_color=TEXT_FAINT, font=(UI_FONT, 12)).grid(row=0, column=2, padx=10)
@@ -4904,8 +4905,8 @@ class GoopLauncher(ctk.CTk):
             command=lambda: webbrowser.open("https://portwatch-vi.xyz/")
         ).pack(side="left", padx=(0, 8))
         ctk.CTkButton(
-            actions, text="↻  Fetch live data", width=150, height=40, fg_color=PINK, text_color=BLACK,
-            hover_color=PINK_HOVER, font=(UI_FONT, 13, "bold"), command=self.fetch_portwatch_data
+            actions, text="↻  Fetch live data", width=150, height=40, fg_color=ACCENT, text_color=BLACK,
+            hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.fetch_portwatch_data
         ).pack(side="left")
 
         self._pw_filter_var = ctk.StringVar(value="All good ports")
@@ -5077,7 +5078,7 @@ class GoopLauncher(ctk.CTk):
             card = ctk.CTkFrame(self.port_scroll, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
             card.grid(row=rank, column=0, sticky="ew", pady=(0, 12))
             card.grid_columnconfigure(1, weight=1)
-            ctk.CTkLabel(card, text=f"#{rank}", width=46, text_color=PINK if rank <= 3 else TEXT_FAINT,
+            ctk.CTkLabel(card, text=f"#{rank}", width=46, text_color=ACCENT if rank <= 3 else TEXT_FAINT,
                          font=ctk.CTkFont(family=UI_FONT, size=20, weight="bold")).grid(row=0, column=0, rowspan=3, sticky="n", padx=(16, 4), pady=(16, 0))
             title_row = ctk.CTkFrame(card, fg_color="transparent")
             title_row.grid(row=0, column=1, sticky="ew", pady=(16, 0))
@@ -5094,7 +5095,7 @@ class GoopLauncher(ctk.CTk):
             ctk.CTkLabel(score_box, text=f"{item['score']:.0f}", text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=26, weight="bold")).pack(side="left")
             ctk.CTkLabel(score_box, text=" / 100", text_color=TEXT_FAINT, font=(UI_FONT, 12)).pack(side="left", anchor="s", pady=(0, 5))
             progress = ctk.CTkProgressBar(card, height=10, corner_radius=5, fg_color=SURFACE_2,
-                                          progress_color=PINK if item["score"] >= 80 else _blend(PINK, WARNING, 0.5))
+                                          progress_color=ACCENT if item["score"] >= 80 else _blend(ACCENT, WARNING, 0.5))
             progress.grid(row=1, column=1, sticky="ew", pady=(10, 6))
             progress.set(item["score"] / 100.0)
             facts = [f"Works for {item['works'] * 100:.0f}% of testers"]
@@ -5196,7 +5197,7 @@ class GoopLauncher(ctk.CTk):
         ).grid(row=1, column=1, padx=(0, 10), pady=10, sticky="ew")
         ctk.CTkButton(
             profile_card, text="Apply to launch", width=135, height=34,
-            fg_color=PINK, text_color=BLACK, hover_color=PINK_HOVER,
+            fg_color=ACCENT, text_color=BLACK, hover_color=ACCENT_HOVER,
             command=self.apply_larp_graphics_profile
         ).grid(row=1, column=2, padx=(0, 15), pady=10)
         ctk.CTkLabel(
@@ -5257,7 +5258,7 @@ class GoopLauncher(ctk.CTk):
         self.mangohud_var = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(
             tracking, text="Use GameMode while playing", variable=self.gamemode_var,
-            command=self.save_config, fg_color=PINK, hover_color=PINK_HOVER
+            command=self.save_config, fg_color=ACCENT, hover_color=ACCENT_HOVER
         ).grid(row=1, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
         ctk.CTkLabel(
             tracking, text="Asks Linux to favour the game (CPU governor, scheduling). Requires the gamemode package (gamemoderun).",
@@ -5265,7 +5266,7 @@ class GoopLauncher(ctk.CTk):
         ).grid(row=2, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
         ctk.CTkCheckBox(
             tracking, text="Measure every frame with MangoHud", variable=self.mangohud_var,
-            command=self.save_config, fg_color=PINK, hover_color=PINK_HOVER
+            command=self.save_config, fg_color=ACCENT, hover_color=ACCENT_HOVER
         ).grid(row=3, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
         ctk.CTkLabel(
             tracking, text="Shows the MangoHud overlay and records per-frame timing, which unlocks 1% lows and stutter insights. Requires the mangohud package.",
@@ -5308,7 +5309,7 @@ class GoopLauncher(ctk.CTk):
         f2 = ctk.CTkFrame(card5, fg_color="transparent")
         f2.grid(row=2, column=0, sticky="ew", padx=15, pady=(0, 15))
         ctk.CTkButton(f2, text="🔍 Check Dependencies", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.check_deps).pack(side="left", expand=True, padx=(0, 10))
-        ctk.CTkButton(f2, text="📦 Install Basic Packages (Fedora)", fg_color=PINK, text_color=BLACK, command=self.install_deps).pack(side="right", expand=True, padx=(10, 0))
+        ctk.CTkButton(f2, text="📦 Install Basic Packages (Fedora)", fg_color=ACCENT, text_color=BLACK, command=self.install_deps).pack(side="right", expand=True, padx=(10, 0))
         ctk.CTkButton(f2, text="💾 Save Settings", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.save_config).pack(side="right", expand=True, padx=(10, 0))
 
     # ==================== HELPERS & LOGIC ====================
@@ -5366,7 +5367,7 @@ class GoopLauncher(ctk.CTk):
             elapsed = self._format_duration(time.monotonic() - started) if started else ""
             text, color = f"● Playing GTA VI  {elapsed}".rstrip(), SUCCESS
         else:
-            text, color = f"● {str(token.get('kind', 'Working')).capitalize()}…", PINK
+            text, color = f"● {str(token.get('kind', 'Working')).capitalize()}…", ACCENT
         if label.cget("text") != text:
             label.configure(text=text, text_color=color)
 
