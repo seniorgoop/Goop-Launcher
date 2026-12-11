@@ -673,10 +673,6 @@ class GoopLauncher(ctk.CTk):
                 brand, text="G", width=36, height=36, corner_radius=10, fg_color=ACCENT,
                 text_color=BLACK, font=ctk.CTkFont(family=UI_FONT, size=20, weight="bold")
             ).pack(side="left")
-        ctk.CTkLabel(
-            brand, text="GOOP", text_color=TEXT,
-            font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold")
-        ).pack(side="left", padx=(10, 0))
 
         nav = ctk.CTkFrame(self.topbar, fg_color="transparent")
         nav.grid(row=0, column=1, sticky="w")
@@ -1302,6 +1298,8 @@ class GoopLauncher(ctk.CTk):
         self.hero_art.bind("<Configure>", lambda _event: self._schedule_hero_art())
         self._hero_art_after = None
         self._hero_anim_after = None
+        self._tank = None
+        self._tank_after = None
         self._goo = None
         self._banner_text = ("Grand Theft Auto VI", "", TEXT_MUTED)
 
@@ -4553,63 +4551,247 @@ class GoopLauncher(ctk.CTk):
                 labels[1].configure(text=detail)
         self._draw_performance_graph()
 
+    TANK_FRAME_MS = 85  # same pace as the banner; paused while the Performance page isn't showing
+
+    def _graph_samples(self):
+        """FPS values to chart and the caption under them: the live session if
+        there is one, otherwise the session picked in "Your sessions"."""
+        with self.perf_lock:
+            live = [item for item in self.perf_fps_samples if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))]
+            running = bool(self.perf_session and self.perf_session.get("active"))
+        if live and (running or not self._selected_history_path):
+            samples = [item["fps"] for item in live][-120:]
+            return samples, f"Last {len(samples)} reports from {'the running' if running else 'the most recent'} session", running
+        selected = next((item for item in self.benchmark_history_items if item.get("path") == self._selected_history_path), None)
+        raw = ((selected or {}).get("session") or {}).get("fps_samples") or []
+        values = [item["fps"] for item in raw if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))]
+        step = max(1, math.ceil(len(values) / 240))
+        samples = [statistics.mean(values[i:i + step]) for i in range(0, len(values), step)]
+        caption = None
+        if selected and samples:
+            duration = self._format_duration(selected.get("duration_seconds"))
+            caption = f"Whole session from {str(selected.get('started_at', ''))[:16].replace('T', ' ')} · {duration}"
+        return samples, caption, running
+
     def _draw_performance_graph(self):
+        """The frame rate chart is a pixel-art tank of slime: its surface traces the
+        FPS over the session, and it sloshes into place whenever the data changes."""
         canvas = getattr(self, "performance_graph", None)
         if canvas is None:
             return
         try:
             width = max(300, canvas.winfo_width())
             height = max(160, canvas.winfo_height())
-            canvas.delete("all")
-            left, right, top, bottom = 54, width - 18, 18, height - 32
-            plot_width = max(20, right - left)
-            plot_height = max(20, bottom - top)
-            with self.perf_lock:
-                live = [item for item in self.perf_fps_samples if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))]
-                running = bool(self.perf_session and self.perf_session.get("active"))
-            caption = None
-            if live and (running or not self._selected_history_path):
-                samples = [item["fps"] for item in live][-120:]
-                caption = f"Last {len(samples)} reports from {'the running' if running else 'the most recent'} session"
-            else:
-                # Nothing live: chart the session selected in "Your sessions".
-                selected = next((item for item in self.benchmark_history_items if item.get("path") == self._selected_history_path), None)
-                raw = ((selected or {}).get("session") or {}).get("fps_samples") or []
-                values = [item["fps"] for item in raw if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))]
-                step = max(1, math.ceil(len(values) / 240))
-                samples = [statistics.mean(values[i:i + step]) for i in range(0, len(values), step)]
-                if selected and samples:
-                    duration = self._format_duration(selected.get("duration_seconds"))
-                    caption = f"Whole session from {str(selected.get('started_at', ''))[:16].replace('T', ' ')} · {duration}"
+            samples, caption, running = self._graph_samples()
+            canvas.delete("axis")
             if not samples:
+                canvas.delete("tank")
+                self._tank = None
                 canvas.create_text(
-                    width / 2, height / 2,
+                    width / 2, height / 2, tags="axis",
                     text="Waiting for the port to report FPS…" if running else "Play a session to see its frame rate here.",
                     fill=TEXT_MUTED, font=(UI_FONT, 12)
                 )
                 return
             ceiling = max(60.0, math.ceil(max(samples) / 10.0) * 10.0)
+            left, top, bottom = 54, 22, height - 30
+            cell = 4
+            cols, rows = max(20, (width - 12 - left) // cell), max(16, (bottom - top) // cell)
+            tank = getattr(self, "_tank", None)
+            if tank is None or (tank["cols"], tank["rows"]) != (cols, rows):
+                old = tank
+                tank = self._build_tank(cols, rows, cell)
+                if old is not None:
+                    # Resized: keep the current slime level instead of pouring it in again.
+                    scale = (tank["y_bot"] - tank["y_top"] + 1) / max(1, old["y_bot"] - old["y_top"] + 1)
+                    n_old, n_new = len(old["h"]), len(tank["h"])
+                    tank["h"] = [old["h"][min(n_old - 1, i * n_old // n_new)] * scale for i in range(n_new)]
+                canvas.delete("tank")
+                tank["item"] = canvas.create_image(left, top, anchor="nw", tags="tank")
+                self._tank = tank
+            # Where the slime should settle in each column, in cells of height.
+            y_top, y_bot = tank["y_top"], tank["y_bot"]
+            span = y_bot - y_top + 1
+            inner = tank["x1"] - tank["x0"]
+            targets = []
+            for i in range(inner):
+                pos = i * (len(samples) - 1) / max(1, inner - 1)
+                lo = int(pos)
+                hi = min(len(samples) - 1, lo + 1)
+                value = samples[lo] + (samples[hi] - samples[lo]) * (pos - lo)
+                targets.append(max(0.0, min(ceiling, value)) / ceiling * span)
+            tank["target"] = targets
+            # Axis labels line up with the tank's pixel rows.
             for step in range(5):
-                y = top + plot_height * step / 4
                 value = ceiling * (1 - step / 4)
-                canvas.create_line(left, y, right, y, fill=BORDER_COLOR, dash=(2, 4))
-                canvas.create_text(left - 9, y, text=f"{value:.0f}", fill=TEXT_MUTED, anchor="e", font=(UI_FONT, 9))
-            canvas.create_text(left, 7, text="FPS", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9, "bold"))
-            visible = samples
-            points = []
-            for index, value in enumerate(visible):
-                x = left + (plot_width * index / max(1, len(visible) - 1))
-                y = bottom - (max(0.0, min(ceiling, value)) / ceiling) * plot_height
-                points.extend((x, y))
-            if len(points) >= 4:
-                # Soft filled area under the line, then the line itself.
-                canvas.create_polygon(left, bottom, *points, points[-2], bottom, fill=ACCENT_SOFT, outline="")
-                canvas.create_line(*points, fill=ACCENT, width=2, smooth=False)
-                canvas.create_oval(points[-2] - 4, points[-1] - 4, points[-2] + 4, points[-1] + 4, fill=ACCENT, outline="")
-            canvas.create_text(left, height - 10, text=caption or "", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9))
+                row = y_bot + 1 - value / ceiling * span
+                canvas.create_text(left - 9, top + row * cell, text=f"{value:.0f}", fill=TEXT_MUTED, anchor="e",
+                                   font=(UI_FONT, 9), tags="axis")
+            canvas.create_text(left + 2, top - 10, text="FPS", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9, "bold"), tags="axis")
+            canvas.create_text(left, height - 10, text=caption or "", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9), tags="axis")
+            self._render_tank()
+            if getattr(self, "_tank_after", None) is None:
+                self._tank_after = self.after(self.TANK_FRAME_MS, self._tank_tick)
         except Exception:
             # The graph should never interrupt launching or telemetry collection.
             return
+
+    def _build_tank(self, cols, rows, cell):
+        """Still parts of the tank: the glass box, its dark inside with faint guide
+        lines, and a full-height slime body that frames copy columns out of."""
+        pal = self._goo_palette()
+        bayer = self.BAYER_4
+        glass = _blend(BORDER_COLOR, TEXT, 0.18)
+        glint = _blend(BORDER_COLOR, TEXT, 0.5)
+        inside = _blend(CARD_BG, BLACK, 0.45)
+        guide = _blend(inside, BORDER_COLOR, 0.7)
+        x0, x1 = 1, cols - 1          # inner columns x0..x1-1
+        y_top, y_bot = 2, rows - 2    # inner rows; rows-1 is the floor
+        span = y_bot - y_top + 1
+        grid = []
+        for y in range(rows):
+            row = []
+            for x in range(cols):
+                wall = x in (0, cols - 1) or y == rows - 1
+                if wall:
+                    corner = y == rows - 1 and x in (0, cols - 1)
+                    row.append(inside if corner else glass)
+                elif y < y_top:
+                    row.append(inside)
+                else:
+                    on_guide = any(y == round(y_bot + 1 - span * q / 4) for q in (1, 2, 3, 4)) and x % 3 == 0
+                    row.append(guide if on_guide else inside)
+            grid.append(row)
+        # A glint down the left wall and the rim, like light on glass.
+        for y in range(y_top, min(rows - 2, y_top + rows // 3)):
+            grid[y][0] = glint
+        for x in (0, 1, cols - 2, cols - 1):
+            grid[0][x] = glass
+        back = tkinter.PhotoImage(width=cols, height=rows)
+        back.put(" ".join("{" + " ".join(r) + "}" for r in grid))
+        # The slime itself: brighter near the top of the tank, deeper below, so a
+        # high frame rate literally glows. Ordered dithering keeps it pixel-art.
+        levels = 5
+        shades = [_blend(pal["base"], BLACK, 0.42 + 0.4 * i / levels) for i in range(levels + 1)]
+        body_rows = []
+        for y in range(rows):
+            t = max(0.0, (y - y_top) / max(1, span - 1)) * levels
+            body_rows.append("{" + " ".join(
+                shades[min(levels, int(t) + (1 if (t - int(t)) * 16 > bayer[y % 4][x % 4] else 0))] for x in range(cols)) + "}")
+        body = tkinter.PhotoImage(width=cols, height=rows)
+        body.put(" ".join(body_rows))
+        inner = x1 - x0
+        return {"cols": cols, "rows": rows, "cell": cell, "back": back, "body": body, "pal": pal,
+                "x0": x0, "x1": x1, "y_top": y_top, "y_bot": y_bot,
+                # Start empty so the slime pours in the first time the page opens.
+                "h": [0.0] * inner, "v": [0.0] * inner, "target": [0.0] * inner,
+                "bubbles": [], "pops": [], "frame": 0, "rng": random.Random(5)}
+
+    def _tank_tick(self):
+        self._tank_after = None
+        tank = getattr(self, "_tank", None)
+        if tank is None or self.closing:
+            return
+        if self._current_view != "📊 Performance" or not self.winfo_viewable():
+            self._tank_after = self.after(500, self._tank_tick)  # paused; check again shortly
+            return
+        self._step_tank(tank)
+        self._render_tank()
+        self._tank_after = self.after(self.TANK_FRAME_MS, self._tank_tick)
+
+    @staticmethod
+    def _step_tank(tank):
+        """Each column is a spring pulled toward its target height and tugged by its
+        neighbours, which makes changes ripple sideways like a liquid."""
+        h, v, target = tank["h"], tank["v"], tank["target"]
+        n = len(h)
+        tank["frame"] += 1
+        pull, spread, damp = 0.03, 0.22, 0.9
+        for i in range(n):
+            left = h[i - 1] if i > 0 else h[i]
+            right = h[i + 1] if i < n - 1 else h[i]
+            v[i] = (v[i] + pull * (target[i] - h[i]) + spread * (left + right - 2 * h[i])) * damp
+        for i in range(n):
+            h[i] += v[i]
+        # Bubbles rise from the floor; deeper slime (higher FPS) fizzes more.
+        rng = tank["rng"]
+        if len(tank["bubbles"]) < 12 and rng.random() < 0.35:
+            i = rng.randrange(n)
+            if h[i] > 4:
+                tank["bubbles"].append({"i": i, "y": float(tank["y_bot"]), "vy": rng.uniform(0.12, 0.3),
+                                        "phase": rng.uniform(0, 6.3), "big": rng.random() < 0.3})
+        alive = []
+        for bubble in tank["bubbles"]:
+            bubble["y"] -= bubble["vy"]
+            surface = tank["y_bot"] + 1 - h[min(n - 1, bubble["i"])]
+            if bubble["y"] <= surface + 1:
+                tank["pops"].append({"i": bubble["i"], "age": 0})
+            else:
+                alive.append(bubble)
+        tank["bubbles"] = alive
+        for pop in tank["pops"]:
+            pop["age"] += 1
+        tank["pops"] = [pop for pop in tank["pops"] if pop["age"] < 5]
+
+    def _render_tank(self):
+        tank = getattr(self, "_tank", None)
+        canvas = getattr(self, "performance_graph", None)
+        if tank is None or canvas is None:
+            return
+        cols, rows, pal = tank["cols"], tank["rows"], tank["pal"]
+        x0, y_top, y_bot = tank["x0"], tank["y_top"], tank["y_bot"]
+        h, frame = tank["h"], tank["frame"]
+        img = tkinter.PhotoImage(width=cols, height=rows)
+        img.tk.call(img, "copy", tank["back"])
+
+        def rect(color, xa, ya, xb, yb):
+            xa, ya, xb, yb = max(0, int(xa)), max(0, int(ya)), min(cols, int(xb)), min(rows, int(yb))
+            if xa < xb and ya < yb:
+                img.put(color, to=(xa, ya, xb, yb))
+
+        # Surface row per column, with a gentle ambient ripple on top of the data.
+        surface = []
+        for i, level in enumerate(h):
+            wave = 0.45 * math.sin(i * 0.23 + frame * 0.16) + 0.3 * math.sin(i * 0.09 - frame * 0.1)
+            surface.append(max(0, min(y_bot + 1, round(y_bot + 1 - level - wave))))
+        # Draw runs of columns that share a surface row in one go.
+        i, n = 0, len(surface)
+        while i < n:
+            s = surface[i]
+            j = i + 1
+            while j < n and surface[j] == s:
+                j += 1
+            xa, xb = x0 + i, x0 + j
+            if s <= y_bot:
+                img.tk.call(img, "copy", tank["body"], "-from", xa, s, xb, y_bot + 1, "-to", xa, s)
+                rect(pal["light"], xa, s, xb, s + 1)
+                rect(pal["base"], xa, s + 1, xb, min(y_bot + 1, s + 2))
+                rect(pal["shadow"], xa, s + 2, xb, min(y_bot + 1, s + 3))
+            i = j
+        # Where the surface steps up or down, round the corner so it reads as liquid.
+        for i in range(1, n):
+            a, b = surface[i - 1], surface[i]
+            if abs(a - b) >= 2:
+                hi_i, lo_row = (i, a) if b < a else (i - 1, b)
+                rect(pal["light"], x0 + hi_i, min(a, b), x0 + hi_i + 1, lo_row)
+        for bubble in tank["bubbles"]:
+            bx = x0 + bubble["i"] + round(math.sin(frame * 0.2 + bubble["phase"]) * 0.8)
+            by = int(bubble["y"])
+            if by < surface[min(n - 1, bubble["i"])] + 1:
+                continue
+            if bubble["big"]:
+                rect(pal["light"], bx - 1, by, bx + 2, by + 1)
+                rect(pal["light"], bx - 1, by + 2, bx + 2, by + 3)
+                rect(pal["light"], bx - 2, by + 1, bx - 1, by + 2)
+                rect(pal["light"], bx + 2, by + 1, bx + 3, by + 2)
+            else:
+                rect(pal["light"], bx, by, bx + 1, by + 1)
+        for pop in tank["pops"]:
+            px, py, spread = x0 + pop["i"], surface[min(n - 1, pop["i"])] - 2, 1 + pop["age"] // 2
+            for dx in (-spread, spread):
+                rect(pal["shine"], px + dx, py - pop["age"] // 2, px + dx + 1, py - pop["age"] // 2 + 1)
+        tank["frame_image"] = img.zoom(tank["cell"])
+        canvas.itemconfigure(tank["item"], image=tank["frame_image"])
 
     @staticmethod
     def _mangohud_number(value):
