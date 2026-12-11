@@ -258,6 +258,48 @@ APP_ROOT = os.path.expanduser("~/GoopLauncherV2")
 
 # Brand logo (window icon + top bar badge). goop_logo_{40,80,256}.png sit next to it.
 LOGO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "goop_logo.png")
+LOGO_SIZES = (256, 80, 40)
+LOGO_BASE_COLOR = "#b4e430"     # the slime color the logo art is painted in
+
+
+def _themed_logo_files():
+    """Paths to the logo PNGs (largest first) tinted to the active theme's ACCENT.
+    Tinted copies are cached in assets/themed/<theme>/ and rebuilt when the source
+    art changes. Falls back to the original lime art if Pillow can't recolor."""
+    logo_dir = os.path.dirname(LOGO_FILE)
+    originals = [os.path.join(logo_dir, f"goop_logo_{n}.png") for n in LOGO_SIZES]
+    if ACCENT.lower() == LOGO_BASE_COLOR:
+        return originals
+    import colorsys
+    out_dir = os.path.join(logo_dir, "themed", ACTIVE_THEME.replace(" ", "_"))
+    themed = [os.path.join(out_dir, os.path.basename(p)) for p in originals]
+    try:
+        if all(os.path.exists(t) and os.path.getmtime(t) >= os.path.getmtime(o) for t, o in zip(themed, originals)):
+            return themed
+        from PIL import Image
+
+        def hsv(hex_color):
+            r, g, b = (int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+            return colorsys.rgb_to_hsv(r, g, b)
+
+        bh, bs, bv = hsv(LOGO_BASE_COLOR)
+        ah, as_, av = hsv(ACCENT)
+        shift = round((ah - bh) * 256)
+        s_scale, v_scale = as_ / bs, av / bv
+        os.makedirs(out_dir, exist_ok=True)
+        for src, dst in zip(originals, themed):
+            img = Image.open(src).convert("RGBA")
+            alpha = img.getchannel("A")
+            h, s, v = img.convert("RGB").convert("HSV").split()
+            h = h.point(lambda x: (x + shift) % 256)
+            s = s.point(lambda x: min(255, round(x * s_scale)))
+            v = v.point(lambda x: min(255, round(x * v_scale)))
+            tinted = Image.merge("HSV", (h, s, v)).convert("RGB")
+            tinted.putalpha(alpha)
+            tinted.save(dst)
+        return themed
+    except Exception:
+        return originals
 
 # Goop's own, easy-to-find folders. Created automatically at startup.
 #   ~/GoopLauncherV2/Saves/Game Saves -> link to the game's real save folder (auto-detected)
@@ -744,10 +786,9 @@ class GoopLauncher(ctk.CTk):
         """Set the window icon and put the logo in the top bar. Uses Tk's own PNG
         support so it works even when Pillow's ImageTk isn't installed.
         Returns False when the logo files are missing."""
-        logo_dir = os.path.dirname(LOGO_FILE)
         try:
             # Tk only shows images that are still referenced, so keep them on self.
-            self._window_icons = [tkinter.PhotoImage(file=os.path.join(logo_dir, f"goop_logo_{n}.png")) for n in (256, 80, 40)]
+            self._window_icons = [tkinter.PhotoImage(file=path) for path in _themed_logo_files()]
             self.iconphoto(True, *self._window_icons)
             try:
                 scaling = ctk.ScalingTracker.get_window_scaling(self)
