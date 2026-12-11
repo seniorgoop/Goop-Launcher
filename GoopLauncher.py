@@ -1,0 +1,6963 @@
+import customtkinter as ctk
+import subprocess
+import threading
+import os
+import json
+import shutil
+import urllib.request
+import urllib.error
+import tkinter
+from tkinter import filedialog, messagebox, Canvas
+import webbrowser
+import shlex
+import signal
+import sys
+import math
+import time
+import re
+import zipfile
+import tempfile
+import hashlib
+import stat
+import glob
+import csv
+import statistics
+import platform
+import uuid
+import urllib.parse
+from collections import deque
+from datetime import datetime, timezone
+
+# --- UI THEME ---
+# Core brand colors (unchanged): hot pink on a near-black violet.
+PINK = "#fc0fc0"
+BLACK = "#0a0614"
+CARD_BG = "#15121e"
+INPUT_BG = "#0a0614"
+BORDER_COLOR = "#3d2b5c"
+TEXT_MUTED = "#B8B4CC"
+
+# Supporting shades derived from the brand colors so every state matches.
+TEXT = "#F5F3FF"                # primary text
+TEXT_FAINT = "#7E7896"          # tertiary text, captions
+SURFACE_2 = "#211a30"           # raised surfaces: active nav pill, chips
+CARD_BORDER = "#241c35"         # subtle card outline
+DIVIDER = "#1b1528"             # hairlines between bars and content
+PINK_HOVER = "#d10ca0"          # primary button hover
+PINK_SOFT = "#2f1234"           # pink-tinted fill for badges and graph area
+HOVER_BG = "#2d1f47"            # hover for outline / ghost buttons
+# Status colors tuned to sit on the violet palette instead of generic RGB.
+SUCCESS = "#5BE3A8"
+WARNING = "#FFC46B"
+DANGER = "#FF4D7D"
+DANGER_SOFT = "#3a1027"
+HERO_BG = "#1a0f2b"             # deep violet hero banner
+
+# Fonts are resolved at startup from what is installed (see _resolve_fonts).
+UI_FONT = "Sans"
+MONO_FONT = "Monospace"
+UI_FONT_CANDIDATES = ("Inter", "Inter Variable", "Inter Display", "Noto Sans", "Cantarell",
+                      "Adwaita Sans", "Ubuntu", "Roboto", "DejaVu Sans")
+MONO_FONT_CANDIDATES = ("JetBrains Mono", "Fira Code", "Source Code Pro", "Noto Sans Mono",
+                        "Adwaita Mono", "DejaVu Sans Mono", "Monospace")
+
+
+def _apply_goop_theme():
+    """Recolor customtkinter's built-in theme so widgets without explicit colors
+    (scrollbars, dropdown menus, option-menu hovers, checkbox borders, text
+    selection) use Goop's palette instead of the default blue/grey."""
+    theme = ctk.ThemeManager.theme
+    overrides = {
+        "CTk": {"fg_color": BLACK},
+        "CTkToplevel": {"fg_color": BLACK},
+        "CTkFrame": {"fg_color": CARD_BG, "top_fg_color": SURFACE_2, "border_color": CARD_BORDER},
+        "CTkButton": {"fg_color": PINK, "hover_color": PINK_HOVER, "border_color": BORDER_COLOR,
+                      "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
+        "CTkLabel": {"text_color": TEXT},
+        "CTkEntry": {"fg_color": INPUT_BG, "border_color": BORDER_COLOR, "text_color": TEXT,
+                     "placeholder_text_color": TEXT_FAINT},
+        "CTkCheckBox": {"fg_color": PINK, "border_color": BORDER_COLOR, "hover_color": PINK_HOVER,
+                        "checkmark_color": BLACK, "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
+        "CTkSwitch": {"fg_color": SURFACE_2, "progress_color": PINK, "button_color": TEXT,
+                      "button_hover_color": "#FFFFFF", "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
+        "CTkRadioButton": {"fg_color": PINK, "border_color": BORDER_COLOR, "hover_color": PINK_HOVER,
+                           "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
+        "CTkProgressBar": {"fg_color": SURFACE_2, "progress_color": PINK, "border_color": BORDER_COLOR},
+        "CTkSlider": {"fg_color": SURFACE_2, "progress_color": PINK, "button_color": PINK,
+                      "button_hover_color": PINK_HOVER},
+        "CTkOptionMenu": {"fg_color": INPUT_BG, "button_color": SURFACE_2, "button_hover_color": HOVER_BG,
+                          "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
+        "CTkComboBox": {"fg_color": INPUT_BG, "border_color": BORDER_COLOR, "button_color": SURFACE_2,
+                        "button_hover_color": HOVER_BG, "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
+        "CTkScrollbar": {"button_color": SURFACE_2, "button_hover_color": BORDER_COLOR},
+        "CTkSegmentedButton": {"fg_color": SURFACE_2, "selected_color": PINK, "selected_hover_color": PINK_HOVER,
+                               "unselected_color": SURFACE_2, "unselected_hover_color": HOVER_BG,
+                               "text_color": TEXT, "text_color_disabled": TEXT_FAINT},
+        "CTkTextbox": {"fg_color": INPUT_BG, "border_color": BORDER_COLOR, "text_color": TEXT,
+                       "scrollbar_button_color": SURFACE_2, "scrollbar_button_hover_color": BORDER_COLOR},
+        "CTkScrollableFrame": {"label_fg_color": SURFACE_2},
+        "DropdownMenu": {"fg_color": CARD_BG, "hover_color": HOVER_BG, "text_color": TEXT},
+    }
+    for widget, colors in overrides.items():
+        section = theme.get(widget)
+        if not isinstance(section, dict):
+            continue
+        for key, value in colors.items():
+            if key in section:  # Only touch keys this customtkinter version knows.
+                section[key] = [value, value]
+    for widget in ("CTkButton", "CTkEntry", "CTkOptionMenu", "CTkComboBox", "CTkCheckBox"):
+        if isinstance(theme.get(widget), dict) and "corner_radius" in theme[widget]:
+            theme[widget]["corner_radius"] = 10 if widget != "CTkCheckBox" else 6
+
+
+def _resolve_fonts(root):
+    """Pick the first installed UI and monospace fonts (Tk silently falls back to
+    an old-looking default when a family such as "Inter" is missing)."""
+    global UI_FONT, MONO_FONT
+    try:
+        from tkinter import font as tkfont
+        installed = {name.casefold(): name for name in tkfont.families(root)}
+    except Exception:
+        return
+    UI_FONT = next((installed[c.casefold()] for c in UI_FONT_CANDIDATES if c.casefold() in installed), UI_FONT)
+    MONO_FONT = next((installed[c.casefold()] for c in MONO_FONT_CANDIDATES if c.casefold() in installed), MONO_FONT)
+
+
+def _blend(color_a, color_b, amount):
+    """Mix two #rrggbb colors; amount 0 gives color_a, 1 gives color_b."""
+    a = [int(color_a[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(color_b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in zip(a, b))
+
+CONFIG_FILE = os.path.expanduser("~/GoopLauncherV2/config.json")
+RUNNERS_DIR = os.path.expanduser("~/GoopLauncherV2/runners")
+PORTS_DIR = os.path.expanduser("~/GoopLauncherV2/ports")
+DOWNLOADS_DIR = os.path.expanduser("~/.cache/GoopLauncher/downloads")
+
+# Require at least 3,000 post-warm-up frame times (roughly 50 seconds at 60 FPS)
+# before using MangoHud results for public submissions or automatic winners.
+MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS = 3000
+LARP_RELEASES_API = "https://api.github.com/repos/larpcity/larp/releases?per_page=100"
+
+PRESETS = {
+    "LarpCity (Linux)": "https://github.com/larpcity/larp.git",
+    "Darner": "https://github.com/tyr0nsur/Darner.git",
+    "FoxHound": "https://github.com/readmet3xt-lab/foxhound.git",
+    "Custom URL": "CUSTOM"
+}
+
+# --- GLOBAL ENVIRONMENT SETUP ---
+local_bin = os.path.expanduser("~/.local/bin")
+cargo_bin = os.path.expanduser("~/.cargo/bin")
+
+# Build PATH from non-empty entries only (an empty entry means "current directory"),
+# and compare whole entries rather than substrings.
+_path_parts = [part for part in os.environ.get("PATH", "").split(":") if part]
+for _extra in (local_bin, cargo_bin):
+    if _extra not in _path_parts:
+        _path_parts.insert(0, _extra)
+os.environ["PATH"] = ":".join(_path_parts)
+
+dxc_root = os.path.expanduser("~/.local/share/dxc")
+if os.path.exists(os.path.join(dxc_root, "bin/dxc")):
+    os.environ["DXC"] = os.path.join(dxc_root, "bin/dxc")
+    lib_path = os.path.join(dxc_root, "lib")
+    # Never leave an empty LD_LIBRARY_PATH entry: "lib:" makes the loader also
+    # search the current working directory for shared libraries.
+    _ld_parts = [part for part in os.environ.get("LD_LIBRARY_PATH", "").split(":") if part]
+    if lib_path not in _ld_parts:
+        os.environ["LD_LIBRARY_PATH"] = ":".join([lib_path] + _ld_parts)
+
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("dark-blue")
+_apply_goop_theme()
+
+GOOP_VERSION = "6.4.0"
+APP_ROOT = os.path.expanduser("~/GoopLauncherV2")
+
+# Brand logo (window icon + top bar badge). goop_logo_{40,80,256}.png sit next to it.
+LOGO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "goop_logo.png")
+
+# Goop's own, easy-to-find folders. Created automatically at startup.
+#   ~/GoopLauncherV2/Saves/Game Saves -> link to the game's real save folder (auto-detected)
+#   ~/GoopLauncherV2/Saves/Backups    -> save backups
+#   ~/GoopLauncherV2/Mods             -> default mods folder
+GOOP_SAVES_DIR = os.path.join(APP_ROOT, "Saves")
+GOOP_SAVES_LINK = os.path.join(GOOP_SAVES_DIR, "Game Saves")
+GOOP_MODS_DIR = os.path.join(APP_ROOT, "Mods")
+LEGACY_SAVE_BACKUP_DIR = os.path.join(APP_ROOT, "backups", "saves")
+
+# Persistent activity log and on-screen console limits.
+LOG_DIR = os.path.join(APP_ROOT, "logs")
+LOG_FILE = os.path.join(LOG_DIR, "goop.log")
+LOG_FILE_MAX_START_BYTES = 2 * 1024 * 1024      # rotate to goop.log.1 at startup above this
+LOG_FILE_MAX_SESSION_BYTES = 20 * 1024 * 1024   # stop writing for this run above this
+LOG_CONSOLE_MAX_LINES = 4000
+LOG_CONSOLE_TRIM_LINES = 1000
+
+LAUNCH_MODES = ["Auto", "Script", "PowerShell", "Python", "Native", "Wine", "UMU / Proton"]
+CONSOLE_OPTIONS = ["Series X", "Series S"]
+RESOLUTION_OPTIONS = ["720p", "1080p", "1440p", "4K"]
+RESOLUTION_LABELS = {"1280x720": "720p", "1920x1080": "1080p", "2560x1440": "1440p", "3840x2160": "4K"}
+
+# These are documented LARP environment overrides. They are applied only when
+# the user explicitly chooses a profile; the launcher's default remains unchanged.
+LARP_GRAPHICS_PROFILES = {
+    "Quality · FSR Quality · 1440p": {
+        "LARP_RESOLUTION": "2560x1440",
+        "LARP_FRAME_RATE": "60",
+        "LARP_UPSCALER": "fsr",
+        "LARP_UPSCALER_SCALE": "quality",
+    },
+    "Balanced · FSR Balanced · 1440p": {
+        "LARP_RESOLUTION": "2560x1440",
+        "LARP_FRAME_RATE": "60",
+        "LARP_UPSCALER": "fsr",
+        "LARP_UPSCALER_SCALE": "balanced",
+    },
+    "Performance · FSR Performance · 1440p": {
+        "LARP_RESOLUTION": "2560x1440",
+        "LARP_FRAME_RATE": "60",
+        "LARP_UPSCALER": "fsr",
+        "LARP_UPSCALER_SCALE": "performance",
+    },
+    "Native · No upscaler · 1440p": {
+        "LARP_RESOLUTION": "2560x1440",
+        "LARP_FRAME_RATE": "60",
+        "LARP_UPSCALER": "off",
+        "LARP_UPSCALER_SCALE": "native",
+    },
+}
+
+COMPATIBILITY_KNOWLEDGE = [
+    {
+        "id": "umu-cmd-helper",
+        "title": "UMU warning: Executable not found: cmd",
+        "patterns": [r"Executable not found:\s*cmd"],
+        "severity": "Informational",
+        "details": "UMU reported that it could not resolve a Windows cmd helper. This warning alone does not prove the launch failed; in the supplied LARP log, Proton continued and the game reached rendering.",
+        "actions": [
+            "Check whether the game actually starts before treating this warning as fatal.",
+            "If launch fails, inspect the first Proton/UMU error after this warning and verify the selected Proton installation is complete.",
+        ],
+    },
+    {
+        "id": "proton-drive-parent",
+        "title": "Proton could not resolve a parent path for the game drive",
+        "patterns": [r"Proton: Error: unable to use parent for game drive"],
+        "severity": "Informational when the game continues",
+        "details": "This warning appeared in a supplied LARP log, but Proton continued, selected the Radeon adapter, initialized D3D12 and reached rendering. It is not by itself proof of a failed launch.",
+        "actions": [
+            "If the game reaches rendering and remains playable, do not change the prefix solely because of this message.",
+            "If the game fails before rendering, check the first error after this line and verify that the selected game folder and WINEPREFIX are accessible to the current user.",
+        ],
+    },
+    {
+        "id": "sdl-gamepad",
+        "title": "SDL3 gamepad support was not loaded by the port",
+        "patterns": [r"SDL3\.dll not loaded", r"host pads:.*SDL3"],
+        "severity": "Informational unless using a controller that requires SDL3",
+        "details": "The port could not load its SDL3 gamepad helper. This does not necessarily affect keyboard/mouse controls or other controller backends.",
+        "actions": [
+            "If your controller works, no action is needed.",
+            "If a DualShock or DualSense controller is not detected, inspect the port's SDL3 path instructions and confirm the packaged SDL3.dll is present.",
+        ],
+    },
+    {
+        "id": "normal-user-exit",
+        "title": "The port exited after the game window was closed",
+        "patterns": [r"title: ending \(suspended\)", r"\[larp exited with code 0\]"],
+        "severity": "Informational",
+        "details": "A normal zero exit after the title reports that it is ending/suspended is consistent with the user closing the game. It is not classified as a crash.",
+        "actions": ["No action is needed when you intentionally closed the game and it exited cleanly."],
+    },
+    {
+        "id": "audio-device",
+        "title": "No usable audio output device",
+        "patterns": [r"found no audio output it could use", r"no audio output device"],
+        "severity": "Warning",
+        "details": "The compatibility layer did not find an audio endpoint when the game initialized.",
+        "actions": [
+            "While logged into the desktop, run `wpctl status` and check that an output sink is present.",
+            "Check `systemctl --user status pipewire pipewire-pulse wireplumber`.",
+            "If the output became available after launch, restart the game and check again.",
+        ],
+    },
+    {
+        "id": "vr-path-registry",
+        "title": "OpenVR path registry could not be read",
+        "patterns": [r"Unable to read VR Path Registry"],
+        "severity": "Informational",
+        "details": "This is generally unrelated to a non-VR GTA VI session. It is only relevant when a VR component is expected.",
+        "actions": ["Ignore this message for ordinary non-VR play unless another VR-specific feature is failing."],
+    },
+    {
+        "id": "controls-file",
+        "title": "LARP controls.ini was not found",
+        "patterns": [r"no controls\.ini found"],
+        "severity": "Informational",
+        "details": "LARP is using its built-in default keyboard and mouse bindings.",
+        "actions": [
+            "No action is needed if the default controls work.",
+            "To customize controls, copy `controls.example.ini` to `controls.ini` in the LARP folder, next to the options file, as described by the LARP log.",
+        ],
+    },
+    {
+        "id": "nvsl-files-amd",
+        "title": "NVIDIA Streamline files are unavailable",
+        "patterns": [r'Section ["\']?nvsl_files["\']? not found'],
+        "severity": "Informational on AMD",
+        "details": "The log mentions an NVIDIA-specific Streamline section. It is not evidence that AMD FSR failed.",
+        "actions": ["On an AMD GPU using FSR, this message can normally be ignored unless another NVIDIA-only feature was deliberately selected."],
+    },
+    {
+        "id": "vulkan-no-driver",
+        "title": "Vulkan could not find a usable GPU driver",
+        "patterns": [r"VK_ERROR_INCOMPATIBLE_DRIVER", r"vkCreateInstance failed", r"Failed to create (?:a )?Vulkan instance"],
+        "severity": "Error",
+        "details": "The Vulkan loader could not create an instance. This usually means no working Vulkan driver (ICD) is installed or visible to the game.",
+        "actions": [
+            "Run `vulkaninfo --summary` in a terminal. If it also fails, install your GPU's Vulkan driver (Mesa/RADV for AMD, the proprietary driver for NVIDIA) and reboot.",
+            "On a multi-GPU system, confirm the GPU you expect is listed by vulkaninfo.",
+        ],
+    },
+    {
+        "id": "vulkan-loader-missing",
+        "title": "The Vulkan loader library (libvulkan) is missing",
+        "patterns": [r"libvulkan\.so\.1: cannot open shared object file"],
+        "severity": "Error",
+        "details": "A program tried to load the Vulkan loader library and could not find it.",
+        "actions": [
+            "Install your distribution's Vulkan loader package (vulkan-loader on Fedora), then try again.",
+            "Run `vulkaninfo --summary` to confirm Vulkan works outside the game.",
+        ],
+    },
+    {
+        "id": "vulkan-out-of-memory",
+        "title": "Vulkan reported out of memory",
+        "patterns": [r"VK_ERROR_OUT_OF_DEVICE_MEMORY", r"VK_ERROR_OUT_OF_HOST_MEMORY"],
+        "severity": "Error",
+        "details": "The GPU (device memory) or the system (host memory) ran out of memory for an allocation.",
+        "actions": [
+            "Try a lighter graphics profile (for example FSR Performance) or a lower resolution.",
+            "Close other GPU-heavy applications and watch the GPU MEMORY and SYSTEM MEMORY tiles on the Performance page.",
+        ],
+    },
+    {
+        "id": "vulkan-device-lost",
+        "title": "The GPU device was lost (driver reset or hang)",
+        "patterns": [r"VK_ERROR_DEVICE_LOST", r"DXGI_ERROR_DEVICE_(?:REMOVED|HUNG|RESET)"],
+        "severity": "Error",
+        "details": "The graphics driver reported that the GPU stopped responding or was reset while the game was running.",
+        "actions": [
+            "Check the kernel log for GPU reset messages: `journalctl -k -b | grep -i -E 'amdgpu|nvidia|i915|xe'`.",
+            "Try a lighter graphics profile, keep Mesa/kernel/GPU driver up to date, and watch GPU temperature on the Performance page.",
+        ],
+    },
+    {
+        "id": "disk-full",
+        "title": "A disk is full",
+        "patterns": [r"No space left on device"],
+        "severity": "Error",
+        "details": "Something tried to write a file but the target filesystem is out of space.",
+        "actions": [
+            "Run `df -h` and check the drives holding the game, the Wine prefix (~/.local/share) and ~/.cache.",
+            "Free up space, then try again.",
+        ],
+    },
+    {
+        "id": "umu-missing",
+        "title": "umu-run is not installed",
+        "patterns": [r"umu-run: (?:command )?not found", r"umu-run: No such file"],
+        "severity": "Error",
+        "details": "The launch script needs the UMU launcher (umu-run), but it is not on PATH.",
+        "actions": [
+            "Install UMU (umu-launcher) from your distribution or the upstream project, then click Check Dependencies in Settings.",
+            "If it is installed in ~/.local/bin, restart Goop so that folder is on PATH.",
+        ],
+    },
+    {
+        "id": "segmentation-fault",
+        "title": "A process crashed with a segmentation fault",
+        "patterns": [r"Segmentation fault", r"\bSIGSEGV\b"],
+        "severity": "Error",
+        "details": "A program in the launch chain crashed. The cause is usually not visible from this line alone.",
+        "actions": [
+            "Look at the 30-50 log lines before the crash for the first real error.",
+            "Try a lighter graphics profile and an up-to-date Proton/driver; include the log when reporting it to the port's maintainers.",
+        ],
+    },
+]
+
+
+def _natural_key(text):
+    """Sort 'GE-Proton9-2' before 'GE-Proton10-1' instead of plain alphabetical order."""
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", str(text))]
+
+
+def _scrub_home(value):
+    """Replace the user's home directory with ~ in a report meant for sharing."""
+    home = os.path.expanduser("~")
+    if isinstance(value, str):
+        return value.replace(home, "~") if home and home != "/" else value
+    if isinstance(value, list):
+        return [_scrub_home(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _scrub_home(item) for key, item in value.items()}
+    return value
+
+
+def _parse_env_text(text):
+    """Parse the Settings environment box into (variables, warnings).
+
+    Accepts KEY=value, an optional leading `export `, and one pair of matching
+    quotes around the value. Comments and blank lines are skipped.
+    """
+    variables = {}
+    warnings = []
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        if "=" not in line:
+            warnings.append(f"Ignored malformed environment entry: {raw_line.strip()}")
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            variables[key] = value
+        else:
+            warnings.append(f"Ignored invalid environment variable name: {key}")
+    return variables, warnings
+
+
+def _match_known_messages(text):
+    """Return COMPATIBILITY_KNOWLEDGE entries whose patterns appear in text."""
+    return [
+        item for item in COMPATIBILITY_KNOWLEDGE
+        if any(re.search(pattern, text, re.I) for pattern in item["patterns"])
+    ]
+
+
+def _public_report_text(value, limit=180):
+    """Trim report labels and remove common local path patterns before sharing."""
+    text = str(value or "").replace("\x00", " ").strip()
+    # Remove absolute Unix paths (not only /home paths), Windows drive paths,
+    # and home-relative paths from user-entered labels before they leave the PC.
+    text = re.sub(r"(?<![A-Za-z0-9])/(?:[^\s,;]+/)*[^\s,;]+", "[local path removed]", text)
+    text = re.sub(r"[A-Za-z]:\\[^\s,;]+", "[local path removed]", text)
+    text = re.sub(r"(?<![A-Za-z0-9])~/[^\s,;]+", "[local path removed]", text)
+    text = re.sub(r"\s+", " ", text)
+    return text[:limit] or "Unspecified"
+
+
+class GoopLauncher(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+        _resolve_fonts(self)
+
+        self.title(f"Goop Launcher V{GOOP_VERSION} - GTA VI Linux Hub")
+        self.geometry("1240x860")
+        self.minsize(980, 660)
+        self.configure(fg_color=BLACK)
+
+        # One managed subprocess operation at a time (clone/update/build/prefix/launch).
+        # Every operation runs in its own process group so Stop can reach child processes.
+        self.operation_lock = threading.RLock()
+        self.active_operation = None
+        self.closing = False
+        self.process = None  # Kept as a compatibility reference for the active launch process.
+        self.process_lock = threading.Lock()
+        self.launching = False
+        self.views = {}
+        self.nav_buttons = {}
+        self.detected_exe = ""
+
+        # Worker threads put log lines on this queue; the Tk main loop drains it
+        # in batches, so threads never touch widgets and floods stay responsive.
+        self._log_queue = deque()
+        self._log_lines = 0
+        self._log_file = None
+        self._log_file_bytes = 0
+        self._log_file_lock = threading.Lock()
+        self._log_drain_after = None
+        self._init_log_file()
+        self.last_command_tail = []
+        self.last_diagnostic_report = None
+        self._compat_running = False
+        self._portwatch_fetching = False
+        self._benchmark_summary_cache = {}
+
+        # Performance telemetry comes from Linux /proc, AMD DRM sysfs, or NVIDIA
+        # nvidia-smi. FPS and frame pacing are populated only when the selected port reports them.
+        self.perf_lock = threading.RLock()
+        self.perf_session = None
+        self.perf_fps_samples = deque(maxlen=600)
+        self.perf_frame_samples = deque(maxlen=300)
+        self.perf_frame_stats = {}
+        # About two hours of once-per-second hardware samples.
+        self.perf_history = deque(maxlen=7200)
+        self.benchmark_session_paths = {}
+        self.benchmark_history_items = []
+        self.perf_runner_gpu_pct = None
+        self.perf_runner_vram_used_mb = None
+        self._nvidia_gpu_lock = threading.Lock()
+        self._nvidia_gpu_cache = None
+        self._nvidia_gpu_cache_time = 0.0
+        self._nvidia_gpu_refreshing = False
+        self._cpu_previous = self._read_cpu_counters()
+        self._group_cpu_previous = None
+        self._perf_refresh_after = None
+        self.performance_labels = {}
+        self._last_perf_metrics = None
+        self._current_view = None
+
+        os.makedirs(RUNNERS_DIR, exist_ok=True)
+        os.makedirs(PORTS_DIR, exist_ok=True)
+        self.protocol("WM_DELETE_WINDOW", self.on_closing)
+
+        self.grid_columnconfigure(0, weight=1)
+        # Rows: top bar, hairline, page content, (collapsible log), hairline, status bar.
+        self.grid_rowconfigure(2, weight=1)
+
+        # --- TOP NAVIGATION BAR ---
+        self.topbar = ctk.CTkFrame(self, height=64, corner_radius=0, fg_color=BLACK)
+        self.topbar.grid(row=0, column=0, sticky="ew")
+        self.topbar.grid_columnconfigure(2, weight=1)
+
+        brand = ctk.CTkFrame(self.topbar, fg_color="transparent")
+        brand.grid(row=0, column=0, padx=(22, 26), pady=12, sticky="w")
+        if not self._apply_logo(brand):
+            ctk.CTkLabel(
+                brand, text="G", width=36, height=36, corner_radius=10, fg_color=PINK,
+                text_color=BLACK, font=ctk.CTkFont(family=UI_FONT, size=20, weight="bold")
+            ).pack(side="left")
+        ctk.CTkLabel(
+            brand, text="GOOP", text_color=TEXT,
+            font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold")
+        ).pack(side="left", padx=(10, 0))
+
+        nav = ctk.CTkFrame(self.topbar, fg_color="transparent")
+        nav.grid(row=0, column=1, sticky="w")
+        nav_items = [
+            ("🏠 Dashboard", "Play"),
+            ("🧰 Setup", "Setup"),
+            ("📊 Performance", "Performance"),
+            ("🧩 Mods", "Mods"),
+            ("💾 Saves", "Saves"),
+            ("🛠 Compatibility", "Diagnostics"),
+            ("🌐 Port Status", "Ports"),
+        ]
+        for view_name, label in nav_items:
+            btn = ctk.CTkButton(
+                nav, text=label, width=10, height=38, corner_radius=10,
+                font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
+                fg_color="transparent", text_color=TEXT_MUTED, hover_color=CARD_BG,
+                command=lambda name=view_name: self.switch_view(name)
+            )
+            btn.pack(side="left", padx=2)
+            self.nav_buttons[view_name] = btn
+
+        settings_btn = ctk.CTkButton(
+            self.topbar, text="Settings", width=10, height=38, corner_radius=10,
+            font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
+            fg_color="transparent", text_color=TEXT_MUTED, hover_color=CARD_BG,
+            border_width=1, border_color=CARD_BORDER,
+            command=lambda: self.switch_view("⚙️ Settings")
+        )
+        settings_btn.grid(row=0, column=3, padx=(10, 22), pady=12, sticky="e")
+        self.nav_buttons["⚙️ Settings"] = settings_btn
+
+        ctk.CTkFrame(self, height=1, corner_radius=0, fg_color=DIVIDER).grid(row=1, column=0, sticky="ew")
+
+        # --- CONTENT AREA ---
+        self.content_area = ctk.CTkFrame(self, fg_color="transparent")
+        self.content_area.grid(row=2, column=0, sticky="nsew", padx=(28, 22), pady=(18, 8))
+        self.content_area.grid_rowconfigure(0, weight=1)
+        self.content_area.grid_columnconfigure(0, weight=1)
+
+        self.build_dashboard_view()
+        self.build_setup_view()
+        self.build_performance_view()
+        self.build_compatibility_view()
+        self.build_mods_view()
+        self.build_saves_view()
+        self.build_port_view()
+        self.build_settings_view()
+        self.on_preset_change(self.preset_var.get())
+
+        # --- COLLAPSIBLE ACTIVITY LOG (opens above the status bar) ---
+        self.log_body = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER)
+        self.log_body.grid(row=3, column=0, sticky="ew", padx=28, pady=(0, 10))
+        self.log_body.grid_columnconfigure(0, weight=1)
+        self.log_box = ctk.CTkTextbox(
+            self.log_body, height=170, fg_color=INPUT_BG, text_color=TEXT,
+            font=(MONO_FONT, 12), border_width=0, corner_radius=10
+        )
+        self.log_box.grid(row=0, column=0, sticky="ew", padx=(10, 8), pady=10)
+        log_btns = ctk.CTkFrame(self.log_body, fg_color="transparent")
+        log_btns.grid(row=0, column=1, sticky="ns", padx=(0, 10), pady=10)
+        for text, command in (
+            ("Diagnose", self.diagnose_console_log),
+            ("Copy", self.copy_log_to_clipboard),
+            ("Log file", self.open_log_file),
+            ("Clear", self.clear_log),
+        ):
+            primary = text == "Diagnose"
+            ctk.CTkButton(
+                log_btns, text=text, width=92, height=32,
+                font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold"),
+                fg_color=PINK if primary else SURFACE_2,
+                hover_color=PINK_HOVER if primary else (DANGER_SOFT if text == "Clear" else HOVER_BG),
+                text_color=BLACK if primary else TEXT, command=command
+            ).pack(pady=(0, 6))
+        self.log_expanded = False
+        self.log_body.grid_remove()
+
+        # --- STATUS BAR ---
+        ctk.CTkFrame(self, height=1, corner_radius=0, fg_color=DIVIDER).grid(row=4, column=0, sticky="ew")
+        self.log_frame = ctk.CTkFrame(self, height=44, corner_radius=0, fg_color=BLACK)
+        self.log_frame.grid(row=5, column=0, sticky="ew")
+        self.log_frame.grid_columnconfigure(1, weight=1)
+        self.log_toggle_btn = ctk.CTkButton(
+            self.log_frame, text="▴  Activity log", width=10, height=30, corner_radius=8,
+            font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold"),
+            fg_color="transparent", text_color=TEXT_MUTED, hover_color=CARD_BG,
+            command=self.toggle_log_console
+        )
+        self.log_toggle_btn.grid(row=0, column=0, padx=(16, 8), pady=7, sticky="w")
+        self.log_summary_label = ctk.CTkLabel(
+            self.log_frame, text="Ready. Choose a game and runner to get started.",
+            text_color=TEXT_FAINT, font=(UI_FONT, 11), anchor="w"
+        )
+        self.log_summary_label.grid(row=0, column=1, sticky="ew", padx=(0, 12))
+        self.status_activity_label = ctk.CTkLabel(
+            self.log_frame, text="● Idle", text_color=TEXT_FAINT,
+            font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")
+        )
+        self.status_activity_label.grid(row=0, column=2, padx=12, sticky="e")
+        self.status_version_label = ctk.CTkLabel(
+            self.log_frame, text=f"Goop {GOOP_VERSION}  ·  {self._os_pretty_name()}",
+            text_color=PINK, font=(UI_FONT, 11)
+        )
+        self.status_version_label.grid(row=0, column=3, padx=(4, 18), sticky="e")
+
+        self.switch_view("🏠 Dashboard")
+        self._drain_log_queue()
+        self.log(f"Welcome to Goop Launcher V{GOOP_VERSION}. GTA VI Linux tools are ready.")
+        self.load_config()
+        self._setup_goop_folders()
+        self._auto_detect_setup()
+        self.refresh_shader_status()
+        self._refresh_dashboard_hero()
+        self._install_mouse_wheel()
+        self._schedule_performance_refresh()
+
+    # ---------- Branding ----------
+    def _apply_logo(self, parent):
+        """Set the window icon and put the logo in the top bar. Uses Tk's own PNG
+        support so it works even when Pillow's ImageTk isn't installed.
+        Returns False when the logo files are missing."""
+        logo_dir = os.path.dirname(LOGO_FILE)
+        try:
+            # Tk only shows images that are still referenced, so keep them on self.
+            self._window_icons = [tkinter.PhotoImage(file=os.path.join(logo_dir, f"goop_logo_{n}.png")) for n in (256, 80, 40)]
+            self.iconphoto(True, *self._window_icons)
+            try:
+                scaling = ctk.ScalingTracker.get_window_scaling(self)
+            except Exception:
+                scaling = 1.0
+            self._topbar_logo = self._window_icons[1] if scaling >= 1.5 else self._window_icons[2]
+        except (tkinter.TclError, OSError):
+            return False
+        tkinter.Label(parent, image=self._topbar_logo, bg=BLACK, bd=0, highlightthickness=0).pack(side="left")
+        return True
+
+    # ---------- Goop's own Saves and Mods folders ----------
+    GOOP_FOLDER_README = {
+        GOOP_SAVES_DIR: (
+            "Goop Launcher - Saves\n"
+            "=====================\n\n"
+            "Game Saves  -> a shortcut to GTA VI's real save folder inside your Wine prefix.\n"
+            "               Goop finds it for you and re-checks every time the game closes.\n"
+            "               It appears after the game has saved at least once.\n"
+            "Backups     -> zip backups of your saves (made automatically each time you press Play,\n"
+            "               and whenever you click 'Back up now'). Restore them from Goop's Saves page.\n"
+        ),
+        GOOP_MODS_DIR: (
+            "Goop Launcher - Mods\n"
+            "====================\n\n"
+            "Drop mod files or folders here, or use 'Add mod files' on Goop's Mods page.\n"
+            "Mods you switch off are moved to 'Mods (disabled)' next to this folder.\n"
+            "If your port loads mods from somewhere else, pick that folder on the Mods page instead.\n"
+        ),
+    }
+
+    def _setup_goop_folders(self):
+        """Create ~/GoopLauncherV2/Saves and ~/GoopLauncherV2/Mods, point the Mods page at
+        Goop's folder when nothing usable is set, and find the game's save folder."""
+        for folder, readme in self.GOOP_FOLDER_README.items():
+            try:
+                os.makedirs(folder, exist_ok=True)
+                readme_path = os.path.join(folder, "README.txt")
+                if not os.path.exists(readme_path):
+                    with open(readme_path, "w", encoding="utf-8") as f:
+                        f.write(readme)
+            except OSError as exc:
+                self.log(f"⚠️ Could not create {folder}: {exc}")
+        try:
+            os.makedirs(self.SAVE_BACKUP_DIR, mode=0o700, exist_ok=True)
+        except OSError:
+            pass
+        self._migrate_legacy_backups()
+
+        if self._mods_dirs()[0] is None:
+            self.mods_path_entry.delete(0, "end")
+            self.mods_path_entry.insert(0, GOOP_MODS_DIR)
+            self.save_config()
+            self.log(f"🧩 Mods folder set to Goop's own folder: {GOOP_MODS_DIR}")
+
+        self._auto_find_save_folder()
+
+    def _migrate_legacy_backups(self):
+        """Move backups from the old ~/GoopLauncherV2/backups/saves into Saves/Backups."""
+        if not os.path.isdir(LEGACY_SAVE_BACKUP_DIR) or os.path.islink(LEGACY_SAVE_BACKUP_DIR):
+            return
+        try:
+            os.makedirs(self.SAVE_BACKUP_DIR, mode=0o700, exist_ok=True)
+            moved = 0
+            for name in os.listdir(LEGACY_SAVE_BACKUP_DIR):
+                source = os.path.join(LEGACY_SAVE_BACKUP_DIR, name)
+                target = os.path.join(self.SAVE_BACKUP_DIR, name)
+                if os.path.isfile(source) and not os.path.exists(target):
+                    shutil.move(source, target)
+                    moved += 1
+            for empty in (LEGACY_SAVE_BACKUP_DIR, os.path.dirname(LEGACY_SAVE_BACKUP_DIR)):
+                try:
+                    os.rmdir(empty)  # Only removes the folder when it is empty.
+                except OSError:
+                    break
+            if moved:
+                self.log(f"💾 Moved {moved} save backup(s) to {self.SAVE_BACKUP_DIR}")
+        except OSError as exc:
+            self.log(f"⚠️ Could not move old save backups: {exc}")
+
+    def _auto_find_save_folder(self):
+        """In the background: if no valid save folder is set, look for one; then keep the
+        Saves/Game Saves shortcut pointing at it. Safe to call from any thread."""
+        def worker():
+            try:
+                candidates = self._find_save_folder_candidates()
+            except Exception as exc:
+                self.log(f"⚠️ Automatic save folder search failed: {exc}")
+                candidates = []
+
+            def apply():
+                current = self._save_dir()
+                if (current is None or not os.path.isdir(current)) and candidates:
+                    self.save_path_entry.delete(0, "end")
+                    self.save_path_entry.insert(0, candidates[0])
+                    self.save_config()
+                    self.log(f"💾 Found GTA VI save folder automatically: {candidates[0]}")
+                    current = candidates[0]
+                    if self._current_view == "💾 Saves":
+                        self.refresh_saves()
+                self._update_saves_link(current)
+            self._ui_call(apply)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _update_saves_link(self, target):
+        """Point ~/GoopLauncherV2/Saves/Game Saves at the real save folder. Never replaces
+        anything that isn't a symlink Goop made."""
+        if not target or not os.path.isdir(target):
+            return
+        target = os.path.abspath(target)
+        if target == os.path.abspath(GOOP_SAVES_LINK):
+            return
+        try:
+            if os.path.islink(GOOP_SAVES_LINK):
+                if os.readlink(GOOP_SAVES_LINK) == target:
+                    return
+                os.unlink(GOOP_SAVES_LINK)
+            elif os.path.exists(GOOP_SAVES_LINK):
+                return  # The user put a real file/folder there; leave it alone.
+            os.symlink(target, GOOP_SAVES_LINK, target_is_directory=True)
+            self.log(f"🔗 {GOOP_SAVES_LINK} now opens your game saves.")
+        except OSError as exc:
+            self.log(f"⚠️ Could not create the Game Saves shortcut: {exc}")
+
+    def _use_goop_mods_folder(self):
+        self.mods_path_entry.delete(0, "end")
+        self.mods_path_entry.insert(0, GOOP_MODS_DIR)
+        os.makedirs(GOOP_MODS_DIR, exist_ok=True)
+        self.save_config()
+        self.refresh_mods()
+
+    def _open_goop_saves_folder(self):
+        os.makedirs(GOOP_SAVES_DIR, exist_ok=True)
+        self._update_saves_link(self._save_dir())
+        self._open_with_desktop(GOOP_SAVES_DIR)
+
+    # ---------- Mouse-wheel scrolling ----------
+    WHEEL_STEP_PX = 70
+
+    def _install_mouse_wheel(self):
+        """One wheel handler for every page, whatever the customtkinter version.
+
+        customtkinter 5.2.x only listens for <MouseWheel>, which Tk 8.6 on Linux
+        never sends (the wheel arrives as Button-4/5), so pages did not scroll.
+        Binding here replaces customtkinter's own per-frame handlers, so each
+        notch scrolls exactly once.
+        """
+        self._wheel_targets = {}
+        pending = [self]
+        while pending:
+            widget = pending.pop()
+            if isinstance(widget, ctk.CTkScrollableFrame):
+                canvas = getattr(widget, "_parent_canvas", None)
+                if canvas is not None:
+                    try:
+                        # customtkinter 6 snaps Linux scrolling to 30px steps; use
+                        # 1px so wheel and scrollbar movement are smooth and exact.
+                        canvas.configure(yscrollincrement=1)
+                    except Exception:
+                        pass
+                    for part in (widget, canvas, getattr(widget, "_parent_frame", None), getattr(widget, "_scrollbar", None)):
+                        if part is not None:
+                            self._wheel_targets[str(part)] = canvas
+            try:
+                pending.extend(widget.winfo_children())
+            except Exception:
+                pass
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind_all(sequence, self._on_mouse_wheel)
+
+    def _on_mouse_wheel(self, event):
+        if getattr(event, "num", None) == 4:
+            steps = -1.0
+        elif getattr(event, "num", None) == 5:
+            steps = 1.0
+        else:
+            delta = getattr(event, "delta", 0) or 0
+            if not delta:
+                return
+            # Windows/Tk 9 report 120 per notch; macOS reports small raw deltas.
+            steps = -delta / 120.0 if abs(delta) >= 120 or not sys.platform == "darwin" else -float(delta)
+            if 0 < abs(steps) < 1:
+                steps = 1.0 if steps > 0 else -1.0  # High-resolution wheels/touchpads.
+        widget = event.widget
+        if isinstance(widget, str):
+            try:
+                widget = self.nametowidget(widget)
+            except Exception:
+                return
+        while widget is not None:
+            if isinstance(widget, tkinter.Menu):
+                return  # Wheel over an open dropdown list.
+            if isinstance(widget, tkinter.Text):
+                # Text boxes (activity log, results) scroll themselves; hand the
+                # wheel to the page only when the box has nothing left to scroll.
+                first, last = widget.yview()
+                has_overflow = (first, last) != (0.0, 1.0)
+                at_edge = (steps < 0 and first <= 0.0) or (steps > 0 and last >= 1.0)
+                if has_overflow and not at_edge:
+                    return
+            canvas = self._wheel_targets.get(str(widget))
+            if canvas is not None:
+                self._scroll_canvas_pixels(canvas, steps * self.WHEEL_STEP_PX)
+                return
+            widget = getattr(widget, "master", None)
+
+    @staticmethod
+    def _scroll_canvas_pixels(canvas, pixels):
+        """Scroll by a fixed number of pixels, independent of scroll-increment settings."""
+        try:
+            region = [float(value) for value in str(canvas.cget("scrollregion")).split()]
+            if len(region) != 4:
+                box = canvas.bbox("all")
+                if not box:
+                    return
+                region = [float(value) for value in box]
+            total = region[3] - region[1]
+            visible = canvas.winfo_height()
+            if total <= visible or total <= 0:
+                return
+            top = canvas.yview()[0] + pixels / total
+            canvas.yview_moveto(min(max(0.0, top), 1.0 - visible / total))
+        except Exception:
+            return
+
+    def on_closing(self):
+        """Close safely: confirm if a task is running, stop its whole process group,
+        give the worker time to save the benchmark session, then exit."""
+        if getattr(self, "_exit_in_progress", False):
+            return
+        with self.operation_lock:
+            token = self.active_operation
+        if token is not None:
+            kind = token.get("kind", "task")
+            what = "GTA VI is still running" if kind == "launch" else f"A {kind} is still running"
+            try:
+                if not messagebox.askyesno("Exit Goop Launcher", f"{what}.\n\nStop it and exit?"):
+                    return
+            except Exception:
+                pass
+        self._exit_in_progress = True
+        try:
+            self.save_config()  # Keep settings typed since the last save.
+        except Exception:
+            pass
+        if self._perf_refresh_after is not None:
+            try:
+                self.after_cancel(self._perf_refresh_after)
+            except Exception:
+                pass
+            self._perf_refresh_after = None
+        if token is None:
+            self._final_destroy()
+            return
+        try:
+            self.withdraw()  # Hide the window while children are being stopped.
+        except Exception:
+            pass
+        self._request_operation_stop(token, announce=False)
+        self._exit_wait_started = time.monotonic()
+        self._exit_killed = False
+        self._wait_for_exit(token)
+
+    def _wait_for_exit(self, token):
+        """Poll (without blocking Tk) until the stopped task has fully finished."""
+        elapsed = time.monotonic() - self._exit_wait_started
+        done = token["done"].is_set()
+        if not done and elapsed >= 4.0 and not self._exit_killed:
+            # Wine/Proton children can ignore SIGTERM. The daemon escalator thread
+            # would die with the app, so force-kill the group here before exiting.
+            self._signal_process_group(token.get("pgid"), signal.SIGKILL)
+            self._exit_killed = True
+        if done or elapsed >= 12.0:
+            self._final_destroy()
+            return
+        try:
+            self.after(100, lambda: self._wait_for_exit(token))
+        except Exception:
+            self._final_destroy()
+
+    def _final_destroy(self):
+        self.closing = True
+        with self._log_file_lock:
+            if self._log_file:
+                try:
+                    self._log_file.close()
+                except OSError:
+                    pass
+                self._log_file = None
+        try:
+            self.destroy()
+        except Exception:
+            pass
+
+    def _ui_call(self, callback):
+        """Schedule a UI update safely; workers may finish as the window closes."""
+        if self.closing:
+            return
+        try:
+            self.after(0, callback)
+        except Exception:
+            pass
+
+    def _begin_operation(self, kind):
+        """Claim the single managed-operation slot; return a cancellation token."""
+        with self.operation_lock:
+            if self.active_operation is not None:
+                return None
+            token = {
+                "kind": kind,
+                "process": None,
+                "pgid": None,
+                "cancel_requested": False,
+                "escalator_started": False,
+                # Set once the operation (including any benchmark save) has fully finished.
+                "done": threading.Event(),
+            }
+            self.active_operation = token
+            return token
+
+    def _register_operation_process(self, token, proc):
+        with self.operation_lock:
+            if self.active_operation is not token:
+                cancelled = True
+            else:
+                token["process"] = proc
+                token["pgid"] = proc.pid
+                cancelled = token["cancel_requested"]
+                if token["kind"] == "launch":
+                    self.process = proc
+                    self.launching = False
+        if token.get("kind") == "launch":
+            with self.perf_lock:
+                if self.perf_session and self.perf_session.get("active"):
+                    self.perf_session["pgid"] = proc.pid
+        if cancelled:
+            self._signal_process_group(proc.pid, signal.SIGTERM)
+            self._start_stop_escalator(token)
+
+    @staticmethod
+    def _signal_process_group(pgid, sig):
+        if not pgid:
+            return False
+        try:
+            os.killpg(pgid, sig)
+            return True
+        except ProcessLookupError:
+            return False
+        except (PermissionError, OSError):
+            return False
+
+    def _start_stop_escalator(self, token):
+        with self.operation_lock:
+            if token.get("escalator_started"):
+                return
+            token["escalator_started"] = True
+        def escalate():
+            time.sleep(4)
+            with self.operation_lock:
+                pgid = token.get("pgid")
+                cancelled = token.get("cancel_requested")
+            # The parent may exit before a detached child. Check the process group
+            # itself, not just the operation slot, so those children are also cleaned up.
+            if cancelled and pgid and self._signal_process_group(pgid, 0):
+                if self._signal_process_group(pgid, signal.SIGKILL):
+                    self.log("⚠️ Process group did not exit after 4 seconds; force-stopped remaining children.")
+        threading.Thread(target=escalate, daemon=True).start()
+
+    def _request_operation_stop(self, token, announce=True):
+        with self.operation_lock:
+            if self.active_operation is not token:
+                return False
+            token["cancel_requested"] = True
+            pgid = token.get("pgid")
+            kind = token.get("kind", "operation")
+        if announce:
+            self.log(f"⏹ Cancellation requested: {kind}.")
+        if pgid:
+            self._signal_process_group(pgid, signal.SIGTERM)
+            self._start_stop_escalator(token)
+        return True
+
+    def _finish_operation(self, token):
+        try:
+            with self.operation_lock:
+                if self.active_operation is token:
+                    self.active_operation = None
+                if self.process is token.get("process"):
+                    self.process = None
+                if token.get("kind") == "launch":
+                    self.launching = False
+            if token.get("kind") == "launch":
+                try:
+                    self._finish_performance_session(token)
+                except Exception as exc:
+                    self.log(f"⚠️ Could not finalize the performance session: {exc}")
+                self._ui_call(self.refresh_shader_status)  # New recordings may exist now.
+        finally:
+            done = token.get("done")
+            if done is not None:
+                done.set()
+
+    def _run_tracked_command(self, token, command, cwd=None, env=None):
+        """Run and stream a command while keeping its complete process group stoppable."""
+        command = [str(part) for part in command]
+        self.log(f"$ {shlex.join(command)}")
+        tail = deque(maxlen=400)
+        self.last_command_tail = []
+        proc = subprocess.Popen(
+            command,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            start_new_session=True,
+        )
+        self._register_operation_process(token, proc)
+        if proc.stdout:
+            for line in proc.stdout:
+                text = line.rstrip()
+                tail.append(text)
+                self.log(text)
+        code = proc.wait()
+        # Kept so a failed launch can be matched against known error signatures.
+        self.last_command_tail = list(tail)
+        return code
+
+    def switch_view(self, name):
+        for btn_name, btn in self.nav_buttons.items():
+            # Active tab: raised pill with bright text (Epic-style); others stay flat.
+            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == name else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
+        for view_name, frame in self.views.items():
+            frame.grid(row=0, column=0, sticky="nsew") if view_name == name else frame.grid_forget()
+        self._current_view = name
+        if name in ("🧰 Setup", "🏠 Dashboard") and hasattr(self, "shader_stats"):
+            self.refresh_shader_status()
+        if name == "🧩 Mods" and hasattr(self, "mods_list"):
+            self.refresh_mods()
+        elif name == "💾 Saves" and hasattr(self, "saves_list"):
+            self.refresh_saves()
+        elif name == "🛠 Compatibility" and hasattr(self, "diag_grid") and not self._diag_has_run:
+            self.run_compatibility_check()
+        elif name == "🌐 Port Status" and hasattr(self, "port_scroll") and self._portwatch_data is None and not self._portwatch_fetching:
+            self.fetch_portwatch_data()
+        if name == "🏠 Dashboard" and hasattr(self, "hero_play_btn"):
+            self._refresh_dashboard_hero()
+        if name == "📊 Performance" and self.performance_labels:
+            # Widgets are only redrawn while this page is visible; catch up now.
+            try:
+                self._render_performance_metrics(self._last_perf_metrics or {})
+                self._update_insights_panel()
+            except Exception:
+                pass
+
+    # ==================== VIEW 1: DASHBOARD ====================
+    def build_dashboard_view(self):
+        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
+        self.views["🏠 Dashboard"] = view
+        view.grid_columnconfigure(0, weight=1)
+
+        # --- HERO: game banner with the primary Play action ---
+        hero = ctk.CTkFrame(view, fg_color=HERO_BG, corner_radius=20, border_width=1, border_color=CARD_BORDER)
+        hero.grid(row=0, column=0, sticky="ew", pady=(0, 16))
+        hero.grid_columnconfigure(0, weight=1)
+
+        info = ctk.CTkFrame(hero, fg_color="transparent")
+        info.grid(row=0, column=0, sticky="nsew", padx=(30, 12), pady=26)
+        ctk.CTkLabel(
+            info, text="GRAND THEFT AUTO VI  ·  LINUX", text_color=PINK,
+            font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")
+        ).pack(anchor="w")
+        self.hero_title = ctk.CTkLabel(
+            info, text="Ready to play", text_color=TEXT, anchor="w",
+            font=ctk.CTkFont(family=UI_FONT, size=32, weight="bold")
+        )
+        self.hero_title.pack(anchor="w", pady=(4, 2))
+        self.hero_subtitle = ctk.CTkLabel(
+            info, text="Choose your game folder and a port to get started.", text_color=TEXT_MUTED,
+            anchor="w", justify="left", wraplength=520, font=(UI_FONT, 13)
+        )
+        self.hero_subtitle.pack(anchor="w")
+
+        chips = ctk.CTkFrame(info, fg_color="transparent")
+        chips.pack(anchor="w", pady=(16, 18))
+        self.hero_chips = {}
+        for key in ("game", "port", "proton", "shaders"):
+            chip = ctk.CTkLabel(
+                chips, text="", height=28, corner_radius=14, fg_color=SURFACE_2,
+                text_color=TEXT_MUTED, font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")
+            )
+            chip.pack(side="left", padx=(0, 8))
+            self.hero_chips[key] = chip
+
+        actions = ctk.CTkFrame(info, fg_color="transparent")
+        actions.pack(anchor="w")
+        self.hero_play_btn = ctk.CTkButton(
+            actions, text="▶   Play", width=190, height=50, corner_radius=12,
+            fg_color=PINK, hover_color=PINK_HOVER, text_color=BLACK,
+            font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold"),
+            command=self._hero_primary_action
+        )
+        self.hero_play_btn.pack(side="left")
+        self.hero_stop_btn = ctk.CTkButton(
+            actions, text="■   Stop", width=120, height=50, corner_radius=12,
+            fg_color="transparent", border_width=1, border_color=BORDER_COLOR,
+            hover_color=DANGER_SOFT, text_color=TEXT_MUTED,
+            font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold"),
+            command=self.stop_runner
+        )
+        self.hero_stop_btn.pack(side="left", padx=(10, 0))
+
+        self.hero_art = Canvas(hero, width=380, height=250, bg=HERO_BG, highlightthickness=0, borderwidth=0)
+        self.hero_art.grid(row=0, column=1, sticky="nse", padx=(0, 16), pady=16)
+        self.hero_art.bind("<Configure>", lambda _event: self._draw_hero_art())
+
+        # --- QUICK STATS ---
+        stats = ctk.CTkFrame(view, fg_color="transparent")
+        stats.grid(row=1, column=0, sticky="ew", pady=(0, 16))
+        self.hero_stats = {}
+        for column, (key, title) in enumerate((
+            ("last_fps", "LAST SESSION AVERAGE"),
+            ("last_played", "LAST PLAYED"),
+            ("sessions", "SAVED SESSIONS"),
+        )):
+            stats.grid_columnconfigure(column, weight=1, uniform="hero_stats")
+            tile = ctk.CTkFrame(stats, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+            tile.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 0))
+            ctk.CTkLabel(
+                tile, text=title, text_color=TEXT_FAINT,
+                font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")
+            ).pack(anchor="w", padx=18, pady=(14, 0))
+            value = ctk.CTkLabel(
+                tile, text="—", text_color=TEXT,
+                font=ctk.CTkFont(family=UI_FONT, size=22, weight="bold")
+            )
+            value.pack(anchor="w", padx=18, pady=(2, 14))
+            self.hero_stats[key] = value
+
+
+    # ==================== SHADER PRE-COMPILER ====================
+    # How it works (the same approach Steam uses on Linux):
+    #  1. Goop gives GTA VI its own large, persistent shader cache (Mesa's default
+    #     limit is 1 GB, which a game this size outgrows, so shaders get evicted
+    #     and recompiled, which causes stutter).
+    #  2. While you play, the Fossilize Vulkan layer records every pipeline the game
+    #     builds (.foz files).
+    #  3. Before the next launch, fossilize-replay compiles those recordings into
+    #     the same cache, so the game finds them ready instead of compiling mid-game.
+    SHADER_ROOT = os.path.join(APP_ROOT, "shaders")
+    SHADER_CACHE_DIR = os.path.join(SHADER_ROOT, "cache")
+    SHADER_RECORDINGS_DIR = os.path.join(SHADER_ROOT, "recordings")
+    SHADER_STATE_FILE = os.path.join(SHADER_ROOT, "state.json")
+    SHADER_ENV_KEYS = (
+        "MESA_SHADER_CACHE_DIR", "MESA_SHADER_CACHE_MAX_SIZE", "__GL_SHADER_DISK_CACHE", "__GL_SHADER_DISK_CACHE_PATH",
+        "__GL_SHADER_DISK_CACHE_SIZE", "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "VKD3D_SHADER_CACHE_PATH",
+    )
+
+    @staticmethod
+    def _find_fossilize_replay():
+        for name in ("fossilize-replay", "fossilize_replay"):
+            found = shutil.which(name)
+            if found:
+                return found
+        # Steam ships its own copy; it is used only when no system copy exists.
+        for candidate in ("~/.local/share/Steam/ubuntu12_64/fossilize_replay", "~/.steam/steam/ubuntu12_64/fossilize_replay"):
+            path = os.path.expanduser(candidate)
+            if os.path.isfile(path) and os.access(path, os.X_OK):
+                return path
+        return None
+
+    @staticmethod
+    def _find_fossilize_layer():
+        """Find the VK_LAYER_fossilize manifest and how to switch it on."""
+        data_dirs = [os.path.expanduser("~/.local/share")] + [d for d in os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":") if d]
+        search = []
+        for base in data_dirs + ["/etc"]:
+            for kind in ("implicit_layer.d", "explicit_layer.d"):
+                search.append((os.path.join(base, "vulkan", kind), kind.startswith("implicit")))
+        for folder, implicit in search:
+            for manifest in sorted(glob.glob(os.path.join(folder, "*.json"))):
+                try:
+                    with open(manifest, encoding="utf-8") as handle:
+                        data = json.load(handle)
+                except (OSError, ValueError):
+                    continue
+                layers = data.get("layers") if isinstance(data.get("layers"), list) else [data.get("layer")]
+                for layer in layers:
+                    if isinstance(layer, dict) and "fossilize" in str(layer.get("name", "")).casefold():
+                        enable = layer.get("enable_environment") if isinstance(layer.get("enable_environment"), dict) else None
+                        return {"name": str(layer["name"]), "implicit": implicit, "enable_environment": enable, "manifest": manifest}
+        return None
+
+    def _replay_supports_threads(self, binary):
+        cache = getattr(self, "_replay_help_cache", {})
+        if binary not in cache:
+            try:
+                result = subprocess.run([binary, "--help"], capture_output=True, text=True, timeout=5)
+                cache[binary] = "--num-threads" in (result.stdout or "") + (result.stderr or "")
+            except (OSError, subprocess.TimeoutExpired):
+                cache[binary] = False
+            self._replay_help_cache = cache
+        return cache[binary]
+
+    def _shader_cache_env(self):
+        """Environment that points every driver/translation layer at Goop's GTA VI cache."""
+        try:
+            size_gb = max(2, min(100, int(float(self.shader_size_entry.get().strip() or "10"))))
+        except ValueError:
+            size_gb = 10
+        cache = self.SHADER_CACHE_DIR
+        return {
+            "MESA_SHADER_CACHE_DIR": os.path.join(cache, "mesa"),
+            "MESA_SHADER_CACHE_MAX_SIZE": f"{size_gb}G",
+            "__GL_SHADER_DISK_CACHE": "1",
+            "__GL_SHADER_DISK_CACHE_PATH": os.path.join(cache, "nvidia"),
+            "__GL_SHADER_DISK_CACHE_SIZE": str(size_gb * 1024 ** 3),
+            "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP": "1",
+            "VKD3D_SHADER_CACHE_PATH": os.path.join(cache, "vkd3d"),
+        }
+
+    def _shader_recording_env(self, base_env):
+        layer = self._find_fossilize_layer()
+        if not layer:
+            return {}
+        os.makedirs(self.SHADER_RECORDINGS_DIR, mode=0o700, exist_ok=True)
+        extra = {"FOSSILIZE_DUMP_PATH": os.path.join(self.SHADER_RECORDINGS_DIR, "gta6-" + datetime.now().strftime("%Y%m%d-%H%M%S"))}
+        if layer["implicit"] and layer["enable_environment"]:
+            extra.update({str(k): str(v) for k, v in layer["enable_environment"].items()})
+        else:
+            existing = [item for item in str(base_env.get("VK_INSTANCE_LAYERS", "")).split(":") if item]
+            if layer["name"] not in existing:
+                existing.append(layer["name"])
+            extra["VK_INSTANCE_LAYERS"] = ":".join(existing)
+        return extra
+
+    def _shader_recordings(self):
+        return sorted(glob.glob(os.path.join(self.SHADER_RECORDINGS_DIR, "*.foz")))
+
+    def _load_shader_state(self):
+        try:
+            with open(self.SHADER_STATE_FILE, encoding="utf-8") as handle:
+                state = json.load(handle)
+            return state if isinstance(state, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save_shader_state(self, state):
+        os.makedirs(self.SHADER_ROOT, mode=0o700, exist_ok=True)
+        temp = self.SHADER_STATE_FILE + ".tmp"
+        with open(temp, "w", encoding="utf-8") as handle:
+            json.dump(state, handle, indent=1)
+        os.replace(temp, self.SHADER_STATE_FILE)
+
+    @staticmethod
+    def _file_signature(path):
+        try:
+            info = os.stat(path)
+            return [info.st_size, int(info.st_mtime)]
+        except OSError:
+            return None
+
+    def _pending_recordings(self):
+        replayed = self._load_shader_state().get("replayed", {})
+        return [path for path in self._shader_recordings() if replayed.get(path) != self._file_signature(path)]
+
+    def _run_precompile(self, token, files):
+        """Replay recordings into the shader cache. Runs in a worker thread.
+        Returns (compiled_count, failed_count)."""
+        binary = self._find_fossilize_replay()
+        if not binary or not files:
+            return 0, 0
+        env = os.environ.copy()
+        env.update(self._shader_cache_env())
+        for path in self._shader_cache_env().values():
+            if path.startswith(self.SHADER_CACHE_DIR):
+                os.makedirs(path, mode=0o700, exist_ok=True)
+        threads = ["--num-threads", str(max(1, (os.cpu_count() or 2) - 1))] if self._replay_supports_threads(binary) else []
+        state = self._load_shader_state()
+        replayed = state.setdefault("replayed", {})
+        compiled = failed = 0
+        self._precompiling = True
+        try:
+            for index, path in enumerate(files, start=1):
+                if token.get("cancel_requested"):
+                    break
+                self._shader_progress = (index, len(files))
+                self._ui_call(self._refresh_shader_card)
+                self.log(f"🧱 Precompiling shaders {index}/{len(files)}: {os.path.basename(path)}")
+                code = self._run_tracked_command(token, [binary, *threads, path], cwd=self.SHADER_ROOT, env=env)
+                if token.get("cancel_requested"):
+                    break
+                if code == 0:
+                    compiled += 1
+                    replayed[path] = self._file_signature(path)
+                else:
+                    failed += 1
+                    self.log(f"⚠️ fossilize-replay exited with code {code} for {os.path.basename(path)}")
+            state["last_precompile"] = datetime.now().isoformat(timespec="seconds")
+            self._save_shader_state(state)
+        finally:
+            self._precompiling = False
+            self._shader_progress = None
+            self._ui_call(self.refresh_shader_status)
+        return compiled, failed
+
+    def precompile_shaders(self):
+        if not self._find_fossilize_replay():
+            messagebox.showinfo("Fossilize not found", "Precompiling needs fossilize-replay from Valve's Fossilize project. "
+                                "Install it (see the Shader pre-compiler card), then try again.")
+            return
+        files = self._pending_recordings() or self._shader_recordings()
+        if not files:
+            messagebox.showinfo("Nothing to precompile yet", "Play GTA VI once with recording on. Goop records the shaders the game "
+                                "builds, then precompiles them before your next launch.")
+            return
+        token = self._begin_operation("shader precompile")
+        if token is None:
+            self.log("⚠️ Another task is running. Stop it before precompiling shaders.")
+            return
+
+        def worker():
+            try:
+                compiled, failed = self._run_precompile(token, files)
+                if token.get("cancel_requested"):
+                    self.log("⏹ Shader precompiling stopped.")
+                else:
+                    self.log(f"✅ Precompiled {compiled} shader recording(s)" + (f", {failed} failed" if failed else "") + ".")
+            except Exception as exc:
+                self.log(f"❌ Shader precompiling failed: {exc}")
+            finally:
+                self._finish_operation(token)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def clear_shader_cache(self):
+        with self.operation_lock:
+            busy = self.active_operation is not None
+        if busy:
+            messagebox.showwarning("Busy", "Close the game and wait for running tasks to finish before clearing the shader cache.")
+            return
+        if not messagebox.askyesno("Clear shader cache?", "Delete Goop's compiled GTA VI shaders?\n\nUse this if you see graphical glitches after "
+                                   "a driver or port update. Your recordings are kept, so the next precompile rebuilds everything."):
+            return
+        if os.path.isdir(self.SHADER_CACHE_DIR) and os.path.commonpath([self.SHADER_CACHE_DIR, APP_ROOT]) == APP_ROOT:
+            shutil.rmtree(self.SHADER_CACHE_DIR, ignore_errors=True)
+        state = self._load_shader_state()
+        state["replayed"] = {}
+        self._save_shader_state(state)
+        self.log("🧹 Shader cache cleared. Recordings will be precompiled again before the next launch.")
+        self.refresh_shader_status()
+
+    @staticmethod
+    def _folder_size(path):
+        total = 0
+        for current, _dirs, files in os.walk(path):
+            for name in files:
+                try:
+                    total += os.lstat(os.path.join(current, name)).st_size
+                except OSError:
+                    pass
+        return total
+
+    def _build_shader_card(self, view, row):
+        card = self.create_card(view, "Shader pre-compiler", row,
+                                "Compiles GTA VI's shaders ahead of time, like Steam's shader pre-caching, so the game stutters less.")
+        card.grid_columnconfigure(0, weight=1)
+        self.shader_status_label = ctk.CTkLabel(card, text="", text_color=TEXT_MUTED, font=(UI_FONT, 12), anchor="w", justify="left", wraplength=820)
+        self.shader_status_label.grid(row=1, column=0, columnspan=3, sticky="w", padx=15, pady=(0, 10))
+        tiles = ctk.CTkFrame(card, fg_color="transparent")
+        tiles.grid(row=2, column=0, columnspan=3, sticky="ew", padx=15, pady=(0, 10))
+        self.shader_stats = {}
+        for column, (key, title) in enumerate((("cache", "COMPILED CACHE"), ("recordings", "RECORDINGS"), ("last", "LAST PRECOMPILED"))):
+            tiles.grid_columnconfigure(column, weight=1, uniform="shader_tiles")
+            tile = ctk.CTkFrame(tiles, fg_color=INPUT_BG, corner_radius=12)
+            tile.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 0))
+            ctk.CTkLabel(tile, text=title, text_color=TEXT_FAINT, font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
+            value = ctk.CTkLabel(tile, text="—", text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=18, weight="bold"))
+            value.pack(anchor="w", padx=14, pady=(0, 10))
+            self.shader_stats[key] = value
+        self.shader_progress = ctk.CTkProgressBar(card, height=8, corner_radius=4, fg_color=SURFACE_2, progress_color=PINK)
+        self.shader_progress.grid(row=3, column=0, columnspan=3, sticky="ew", padx=15, pady=(0, 10))
+        self.shader_progress.set(0)
+        self.shader_progress.grid_remove()
+
+        options = ctk.CTkFrame(card, fg_color="transparent")
+        options.grid(row=4, column=0, columnspan=3, sticky="ew", padx=15, pady=(0, 6))
+        self.shader_cache_var = ctk.BooleanVar(value=True)
+        self.shader_record_var = ctk.BooleanVar(value=True)
+        self.shader_auto_var = ctk.BooleanVar(value=True)
+        cache_row = ctk.CTkFrame(options, fg_color="transparent")
+        cache_row.pack(anchor="w", pady=2)
+        ctk.CTkCheckBox(cache_row, text="Give GTA VI its own shader cache, up to", variable=self.shader_cache_var,
+                        command=self._shader_settings_changed, fg_color=PINK, hover_color=PINK_HOVER).pack(side="left")
+        self.shader_size_entry = ctk.CTkEntry(cache_row, width=52, height=28, fg_color=INPUT_BG, border_color=BORDER_COLOR, justify="center")
+        self.shader_size_entry.insert(0, "10")
+        self.shader_size_entry.pack(side="left", padx=6)
+        self.shader_size_entry.bind("<FocusOut>", lambda _event: self.save_config())
+        ctk.CTkLabel(cache_row, text="GB (the system default is 1 GB, so big games keep recompiling)", text_color=TEXT_MUTED).pack(side="left")
+        ctk.CTkCheckBox(options, text="Record the shaders GTA VI builds while I play (needs Fossilize)", variable=self.shader_record_var,
+                        command=self._shader_settings_changed, fg_color=PINK, hover_color=PINK_HOVER).pack(anchor="w", pady=2)
+        ctk.CTkCheckBox(options, text="Precompile new shaders automatically when I press Play", variable=self.shader_auto_var,
+                        command=self._shader_settings_changed, fg_color=PINK, hover_color=PINK_HOVER).pack(anchor="w", pady=2)
+
+        buttons = ctk.CTkFrame(card, fg_color="transparent")
+        buttons.grid(row=5, column=0, columnspan=3, sticky="ew", padx=15, pady=(8, 16))
+        self.precompile_btn = ctk.CTkButton(buttons, text="Precompile now", width=150, height=36, fg_color=PINK, text_color=BLACK,
+                                            hover_color=PINK_HOVER, font=(UI_FONT, 13, "bold"), command=self.precompile_shaders)
+        self.precompile_btn.pack(side="left")
+        ctk.CTkButton(buttons, text="Clear cache", width=110, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=DANGER_SOFT,
+                      command=self.clear_shader_cache).pack(side="left", padx=8)
+        ctk.CTkButton(buttons, text="Open folder", width=110, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=lambda: (os.makedirs(self.SHADER_ROOT, exist_ok=True), self._open_with_desktop(self.SHADER_ROOT))).pack(side="left")
+        self._shader_info = {}
+        self._shader_progress = None
+        self._precompiling = False
+
+    def _shader_settings_changed(self):
+        self.save_config()
+        self.refresh_shader_status()
+
+    def refresh_shader_status(self):
+        """Measure cache/recordings in the background, then update the card."""
+        if not hasattr(self, "shader_stats"):
+            return
+
+        def worker():
+            info = {
+                "replay": self._find_fossilize_replay(),
+                "layer": self._find_fossilize_layer(),
+                "cache_bytes": self._folder_size(self.SHADER_CACHE_DIR) if os.path.isdir(self.SHADER_CACHE_DIR) else 0,
+                "recordings": self._shader_recordings(),
+                "pending": self._pending_recordings(),
+                "last": self._load_shader_state().get("last_precompile"),
+            }
+            info["recording_bytes"] = sum(os.path.getsize(path) for path in info["recordings"] if os.path.exists(path))
+
+            def done():
+                self._shader_info = info
+                self._refresh_shader_card()
+                self._refresh_dashboard_hero()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _refresh_shader_card(self):
+        if not hasattr(self, "shader_stats"):
+            return
+        info = self._shader_info or {}
+        replay, layer = info.get("replay"), info.get("layer")
+        recordings, pending = info.get("recordings") or [], info.get("pending") or []
+        self.shader_stats["cache"].configure(text=self._human_size(info.get("cache_bytes", 0)) if info else "—")
+        self.shader_stats["recordings"].configure(text=(f"{len(recordings)}" + (f" · {len(pending)} new" if pending else "")) if info else "—")
+        last = info.get("last")
+        try:
+            last_text = datetime.fromisoformat(last).strftime("%b %d, %H:%M") if last else "Never"
+        except ValueError:
+            last_text = "Never"
+        self.shader_stats["last"].configure(text=last_text)
+        if self._shader_progress:
+            index, total = self._shader_progress
+            self.shader_progress.grid()
+            self.shader_progress.set((index - 1) / max(1, total))
+            text, color = f"Precompiling shaders… recording {index} of {total}. You can keep using Goop; Stop cancels.", PINK
+        elif replay and layer:
+            text, color = ("Ready. " + (f"{len(pending)} new recording(s) will be compiled before your next launch." if pending
+                                        else "All recorded shaders are compiled." if recordings else "Shaders will be recorded the next time you play.")), SUCCESS
+        elif not self.shader_cache_var.get():
+            text, color = "Turned off. GTA VI uses the normal system shader cache.", TEXT_MUTED
+        else:
+            missing = [name for name, ok in (("the Fossilize layer", layer), ("fossilize-replay", replay)) if not ok]
+            text = ("The bigger dedicated cache is active, which already reduces repeat stutter. For full precompiling, install "
+                    + " and ".join(missing) + " from Valve's Fossilize project (github.com/ValveSoftware/Fossilize), then reopen this page.")
+            color = WARNING
+        if not self._shader_progress:
+            self.shader_progress.grid_remove()
+        self.shader_status_label.configure(text=text, text_color=color)
+        busy = getattr(self, "_precompiling", False)
+        self.precompile_btn.configure(state="disabled" if busy or not replay else "normal",
+                                      text="Compiling…" if busy else "Precompile now")
+
+    def _apply_shader_launch_env(self, env, user_env):
+        """Add cache + recording settings to a launch, never overriding values you set yourself."""
+        applied = {}
+        if self.shader_cache_var.get():
+            for key, value in self._shader_cache_env().items():
+                if key not in user_env and key not in os.environ:
+                    env[key] = value
+                    applied[key] = value
+                    if key.endswith(("_DIR", "_PATH")) and value.startswith(self.SHADER_CACHE_DIR):
+                        os.makedirs(value, mode=0o700, exist_ok=True)
+        if self.shader_record_var.get():
+            recording = self._shader_recording_env(env)
+            env.update(recording)
+            applied.update(recording)
+        return applied
+
+    # ==================== VIEW: SETUP ====================
+    def build_setup_view(self):
+        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
+        self.views["🧰 Setup"] = view
+        view.grid_columnconfigure(0, weight=1)
+        self.page_header(view, "Setup", "Where GTA VI is installed and which Linux port runs it. Goop fills this in automatically whenever it can.")
+
+        card1 = self.create_card(view, "Game", 2, "Goop finds GTA VI by itself when it starts. Use Browse only if it can't.")
+        card1.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(card1, text="Game folder", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 12), pady=8, sticky="w")
+        self.game_folder_entry = ctk.CTkEntry(card1, placeholder_text="Select your game folder…", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.game_folder_entry.grid(row=1, column=1, padx=(0, 10), pady=8, sticky="ew")
+        ctk.CTkButton(card1, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_game_folder).grid(row=1, column=2, padx=(0, 15), pady=8, sticky="e")
+
+        ctk.CTkLabel(card1, text="Game EXE", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 12), pady=8, sticky="w")
+        self.game_exe_entry = ctk.CTkEntry(card1, placeholder_text="Select game_scarlett_master.exe…", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.game_exe_entry.grid(row=2, column=1, padx=(0, 10), pady=8, sticky="ew")
+        ctk.CTkButton(card1, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_game_exe).grid(row=2, column=2, padx=(0, 15), pady=8, sticky="e")
+
+        self.game_status = ctk.CTkLabel(card1, text="❌ Game not selected", text_color=DANGER, font=(UI_FONT, 12), wraplength=700, justify="left")
+        self.game_status.grid(row=3, column=0, columnspan=2, padx=15, pady=(2, 16), sticky="w")
+        self.find_game_btn = ctk.CTkButton(card1, text="Find automatically", width=150, height=34, fg_color=PINK, text_color=BLACK,
+                                           hover_color=PINK_HOVER, font=(UI_FONT, 12, "bold"), command=lambda: self.find_game_install(auto=False))
+        self.find_game_btn.grid(row=3, column=2, padx=(0, 15), pady=(2, 16), sticky="e")
+
+        card2 = self.create_card(view, "Port setup", 3, "Pick a GTA VI Linux port. Supported ports are installed and configured automatically.")
+        card2.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(card2, text="Port", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 12), pady=8, sticky="w")
+        self.preset_var = ctk.StringVar(value="LarpCity (Linux)")
+        self.preset_menu = ctk.CTkOptionMenu(card2, values=list(PRESETS.keys()), variable=self.preset_var, command=self.on_preset_change, fg_color=INPUT_BG, button_color=SURFACE_2, height=38)
+        self.preset_menu.grid(row=1, column=1, padx=(0, 10), pady=8, sticky="ew")
+
+        port_actions = ctk.CTkFrame(card2, fg_color="transparent")
+        port_actions.grid(row=1, column=2, columnspan=3, padx=(0, 15), pady=8, sticky="e")
+        self.auto_setup_btn = ctk.CTkButton(port_actions, text="Auto Setup", width=130, height=38, fg_color=PINK, text_color=BLACK, font=(UI_FONT, 13, "bold"), hover_color=PINK_HOVER, command=self.auto_setup_selected_port)
+        self.auto_setup_btn.grid(row=0, column=0)
+        self.install_runner_btn = ctk.CTkButton(port_actions, text="Clone / Update", width=120, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.install_runner)
+        self.install_runner_btn.grid(row=0, column=1, padx=(8, 0))
+        self.build_runner_btn = ctk.CTkButton(port_actions, text="Build", width=76, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.build_runner)
+        self.build_runner_btn.grid(row=0, column=2, padx=(8, 0))
+
+        self.release_channel_label = ctk.CTkLabel(card2, text="Release", text_color=TEXT_MUTED)
+        self.release_channel_label.grid(row=2, column=0, padx=(15, 12), pady=8, sticky="w")
+        self.release_channel_var = ctk.StringVar(value="Stable (recommended)")
+        self.release_channel_menu = ctk.CTkOptionMenu(
+            card2, values=["Stable (recommended)", "Latest Linux test (experimental)"],
+            variable=self.release_channel_var, fg_color=INPUT_BG, button_color=SURFACE_2, height=38
+        )
+        self.release_channel_menu.grid(row=2, column=1, padx=(0, 10), pady=8, sticky="ew")
+
+        self.custom_url_entry = ctk.CTkEntry(card2, placeholder_text="Paste a Git repository URL (https://…)", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.custom_url_entry.grid(row=2, column=0, columnspan=5, padx=15, pady=8, sticky="ew")
+        self.custom_url_entry.grid_remove()
+
+        ctk.CTkLabel(card2, text="Launch file", text_color=TEXT_MUTED).grid(row=3, column=0, padx=(15, 12), pady=8, sticky="w")
+        self.launch_file_entry = ctk.CTkEntry(card2, placeholder_text="Auto Setup fills this in for supported ports", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.launch_file_entry.grid(row=3, column=1, padx=(0, 10), pady=8, sticky="ew")
+        ctk.CTkButton(card2, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_runner_file).grid(row=3, column=2, columnspan=3, padx=(0, 15), pady=8, sticky="e")
+
+        ctk.CTkLabel(card2, text="Arguments", text_color=TEXT_MUTED).grid(row=4, column=0, padx=(15, 12), pady=8, sticky="w")
+        self.runner_args_entry = ctk.CTkEntry(card2, placeholder_text='Usually filled automatically. Advanced override: {game_exe}, {runner_binary}', fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.runner_args_entry.grid(row=4, column=1, columnspan=4, padx=(0, 15), pady=8, sticky="ew")
+
+        self.runner_status = ctk.CTkLabel(card2, text="Choose a port, then click Auto Setup. Goop will select its Linux install or launch recipe.", text_color=TEXT_MUTED, font=(UI_FONT, 12), wraplength=820, justify="left")
+        self.runner_status.grid(row=5, column=0, columnspan=5, padx=15, pady=(4, 16), sticky="w")
+
+        self._build_shader_card(view, 4)
+
+    # ---------- Automatic game & port detection ----------
+    GAME_EXE_NAME = "game_scarlett_master.exe"
+    GAME_SCAN_SECONDS = 45
+    GAME_SCAN_SKIP_DIRS = frozenset({
+        "node_modules", ".git", "__pycache__", "shadercache", "proc", "sys", "dev", ".cache", ".Trash",
+        "Trash", "snap", "flatpak", "lost+found", "dosdevices",
+    })
+
+    @classmethod
+    def _game_search_roots(cls):
+        """Likely places first: game libraries, Wine/Proton prefixes, then other drives."""
+        home = os.path.expanduser("~")
+        user = os.path.basename(home)
+        roots = [
+            (os.path.join(home, "Games"), 9),
+            (os.path.join(home, ".wine"), 7),
+            (os.path.join(home, ".local/share/Steam/steamapps/common"), 4),
+            (os.path.join(home, ".steam/steam/steamapps/common"), 4),
+            (os.path.join(home, ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common"), 4),
+            (os.path.join(home, ".local/share/bottles/bottles"), 8),
+            (os.path.join(home, ".var/app/com.usebottles.bottles/data/bottles/bottles"), 8),
+            (os.path.join(home, ".var/app/com.heroicgameslauncher.hgl/config/heroic"), 6),
+            (os.path.join(home, ".config/heroic"), 6),
+            (os.path.join(home, ".local/share/lutris"), 7),
+            (os.path.join(home, ".local/share/larp"), 8),
+            (os.path.join(home, ".local/share/GoopLauncher/prefixes"), 8),
+            (os.path.join(APP_ROOT, "prefixes"), 8),
+        ]
+        # Extra Steam libraries (other drives) from Steam's own list.
+        for vdf in (os.path.join(home, ".local/share/Steam/steamapps/libraryfolders.vdf"),
+                    os.path.join(home, ".steam/steam/steamapps/libraryfolders.vdf")):
+            try:
+                with open(vdf, encoding="utf-8", errors="replace") as handle:
+                    for library in re.findall(r'"path"\s+"([^"]+)"', handle.read()):
+                        roots.append((os.path.join(library.replace("\\\\", "/"), "steamapps", "common"), 4))
+            except OSError:
+                pass
+        for mount_root in (f"/run/media/{user}", f"/media/{user}", "/mnt"):
+            for mount in sorted(glob.glob(os.path.join(mount_root, "*"))):
+                roots.append((mount, 7))
+        roots.append((home, 7))  # Last resort: the rest of the home folder.
+        seen, result = set(), []
+        for root, depth in roots:
+            root = os.path.abspath(root)
+            if root not in seen and os.path.isdir(root):
+                seen.add(root)
+                result.append((root, depth))
+        return result
+
+    @classmethod
+    def _scan_for_game_executables(cls, deadline, roots=None):
+        """Find game_scarlett_master.exe files. Bounded by depth, skipped folders and time."""
+        found, visited = [], set()
+        target = cls.GAME_EXE_NAME.casefold()
+        for root, max_depth in (roots or cls._game_search_roots()):
+            stack = [(root, 0)]
+            while stack:
+                if time.monotonic() > deadline:
+                    return found, False
+                current, depth = stack.pop()
+                try:
+                    real = os.path.realpath(current)
+                    if real in visited:
+                        continue
+                    visited.add(real)
+                    with os.scandir(current) as entries:
+                        children = []
+                        for entry in entries:
+                            name = entry.name
+                            try:
+                                if entry.is_file(follow_symlinks=False):
+                                    if name.casefold() == target:
+                                        found.append(entry.path)
+                                elif entry.is_dir(follow_symlinks=False) and depth < max_depth:
+                                    lower = name.casefold()
+                                    if name in cls.GAME_SCAN_SKIP_DIRS:
+                                        continue
+                                    if lower == "windows" and os.path.basename(current).casefold() == "drive_c":
+                                        continue  # The Windows system folder inside a prefix is huge and never has the game.
+                                    if name.startswith(".") and current == os.path.expanduser("~") and root == current:
+                                        continue  # Hidden home folders were covered by the targeted roots above.
+                                    children.append((entry.path, depth + 1))
+                            except OSError:
+                                continue
+                        stack.extend(children)
+                except OSError:
+                    continue
+        return found, True
+
+    @staticmethod
+    def _game_folder_for_exe(exe):
+        """The install folder for an exe: …/Grand Theft Auto VI for …/Grand Theft Auto VI/game/exe."""
+        folder = os.path.dirname(exe)
+        if os.path.basename(folder).casefold() in {"game", "bin", "x64", "binaries"}:
+            folder = os.path.dirname(folder)
+        return folder
+
+    @staticmethod
+    def _rank_game_exe(path):
+        lower = path.casefold()
+        score = 0
+        if "grand theft auto vi" in lower or "gta vi" in lower or "gta6" in lower or "gta 6" in lower:
+            score += 4
+        if "/program files" in lower:
+            score += 2
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            size = 0
+        if size < 1024 * 1024:
+            score -= 10  # Real game executables are large; tiny files are stubs or leftovers.
+        try:
+            modified = os.path.getmtime(path)
+        except OSError:
+            modified = 0
+        return (score, modified)
+
+    def find_game_install(self, auto=True):
+        """Search for GTA VI in the background and fill in the game folder and exe."""
+        if getattr(self, "_game_scan_running", False):
+            return
+        self._game_scan_running = True
+        self.game_status.configure(text="🔎 Searching for GTA VI…", text_color=TEXT_MUTED)
+        self.find_game_btn.configure(state="disabled", text="Searching…")
+        if not auto:
+            self.log("🔎 Searching for GTA VI…")
+
+        def worker():
+            started = time.monotonic()
+            try:
+                found, complete = self._scan_for_game_executables(started + self.GAME_SCAN_SECONDS)
+            except Exception as exc:
+                found, complete = [], False
+                self.log(f"⚠️ Game search failed: {exc}")
+            found = sorted(dict.fromkeys(found), key=self._rank_game_exe, reverse=True)
+
+            def done():
+                self._game_scan_running = False
+                self.find_game_btn.configure(state="normal", text="Find automatically")
+                if found:
+                    exe = found[0]
+                    folder = self._game_folder_for_exe(exe)
+                    self.game_folder_entry.delete(0, "end")
+                    self.game_folder_entry.insert(0, folder)
+                    self.game_exe_entry.delete(0, "end")
+                    self.game_exe_entry.insert(0, exe)
+                    self.detected_exe = exe
+                    self.game_status.configure(text=f"✅ Found GTA VI automatically ({time.monotonic() - started:.0f}s)", text_color=SUCCESS)
+                    self.log(f"✨ Found GTA VI: {exe}")
+                    for other in found[1:4]:
+                        self.log(f"   Another copy was found too: {other} (use Browse to pick it instead)")
+                    self.save_config()
+                else:
+                    reason = "" if complete else " before the time limit"
+                    self.game_status.configure(
+                        text=f"⚠️ Couldn't find GTA VI automatically{reason}. Click Browse and pick your GTA VI folder.",
+                        text_color=WARNING,
+                    )
+                    self.log(f"ℹ️ GTA VI wasn't found automatically{reason}. Use Setup → Browse to choose the game folder.")
+                self._refresh_dashboard_hero()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _auto_detect_setup(self):
+        """At startup: find the game if it isn't set (or moved), and reuse an existing port install."""
+        exe = os.path.expanduser(self.game_exe_entry.get().strip())
+        if not (exe and os.path.isfile(exe) and os.path.basename(exe).casefold() == self.GAME_EXE_NAME):
+            folder = os.path.expanduser(self.game_folder_entry.get().strip())
+            quick = self._find_gta_executable(folder) if folder else ""
+            if quick:
+                self.game_folder_entry.delete(0, "end")
+                self.game_folder_entry.insert(0, self._game_folder_for_exe(quick))
+                self.game_exe_entry.delete(0, "end")
+                self.game_exe_entry.insert(0, quick)
+                self.detected_exe = quick
+                self.game_status.configure(text="✅ GTA VI game executable selected", text_color=SUCCESS)
+                self.save_config()
+            else:
+                self.find_game_install(auto=True)
+        launch = os.path.expanduser(self.launch_file_entry.get().strip())
+        if self.preset_var.get() == "LarpCity (Linux)" and not (launch and os.path.isfile(launch)):
+            installs = [path for path in glob.glob(os.path.join(PORTS_DIR, "LarpCity", "*")) if os.path.isdir(path) and not os.path.basename(path).startswith(".")]
+            installs.sort(key=lambda path: _natural_key(os.path.basename(path)), reverse=True)
+            for install in installs:
+                entry = self._find_larp_linux_entry(install)
+                if entry:
+                    console_arg = "series-x" if self.console_var.get() == "Series X" else "series-s"
+                    self.path_entry.delete(0, "end")
+                    self.path_entry.insert(0, install)
+                    self.launch_file_entry.delete(0, "end")
+                    self.launch_file_entry.insert(0, entry)
+                    if not self.runner_args_entry.get().strip():
+                        self.runner_args_entry.insert(0, f'"{{game_exe}}" -- --console {console_arg}')
+                    if self.launch_mode_var.get() == "Auto":
+                        self.launch_mode_var.set("Script")
+                    self.runner_status.configure(text=f"✅ Using your existing LarpCity install ({os.path.basename(install)})", text_color=SUCCESS)
+                    self.log(f"✨ Reusing installed LarpCity {os.path.basename(install)}: {entry}")
+                    self.save_config()
+                    break
+
+    # ---------- Dashboard hero helpers ----------
+    def _draw_hero_art(self):
+        """Paint a Vice City sunset (gradient sky, striped sun, skyline, grid) with
+        rounded corners. Pure Tk canvas drawing, so no image files are needed."""
+        canvas = getattr(self, "hero_art", None)
+        if canvas is None:
+            return
+        try:
+            width = max(200, canvas.winfo_width())
+            height = max(150, canvas.winfo_height())
+            canvas.delete("all")
+            horizon = int(height * 0.68)
+            sky_stops = [(0.0, "#1b0b33"), (0.55, "#6a1a6e"), (1.0, "#ff5aa5")]
+            for y in range(horizon):
+                t = y / max(1, horizon - 1)
+                for (t0, c0), (t1, c1) in zip(sky_stops, sky_stops[1:]):
+                    if t0 <= t <= t1:
+                        color = _blend(c0, c1, (t - t0) / (t1 - t0))
+                        break
+                canvas.create_line(0, y, width, y, fill=color)
+            # Striped sun sitting on the horizon.
+            cx, radius = width * 0.53, height * 0.34
+            cy = horizon - radius * 0.15
+            for y in range(int(cy - radius), horizon):
+                dy = y - cy
+                if abs(dy) > radius:
+                    continue
+                if dy > 0 and int(dy) % 9 > 9 - (2 + dy / radius * 5):
+                    continue  # Retro gaps that widen toward the bottom.
+                half = math.sqrt(radius * radius - dy * dy)
+                t = (y - (cy - radius)) / (radius * 2)
+                canvas.create_line(cx - half, y, cx + half, y, fill=_blend("#ffd77a", PINK, min(1.0, t * 1.4)))
+            # Skyline silhouette.
+            # Skyline silhouette: low buildings on the left and right, leaving the sun open.
+            skyline = [(0.00, 0.07, 0.20), (0.07, 0.12, 0.34), (0.12, 0.17, 0.24), (0.18, 0.23, 0.42),
+                       (0.23, 0.28, 0.18), (0.29, 0.33, 0.28), (0.74, 0.79, 0.30), (0.79, 0.84, 0.46),
+                       (0.84, 0.89, 0.22), (0.89, 0.94, 0.36), (0.94, 1.00, 0.16)]
+            for index, (x0, x1, level) in enumerate(skyline):
+                left_x, right_x = x0 * width, x1 * width - 2
+                top = horizon - level * height * 0.5
+                canvas.create_rectangle(left_x, top, right_x, horizon, fill="#12091f", outline="")
+                for wy in range(int(top) + 6, horizon - 4, 8):
+                    for wx in range(int(left_x) + 4, int(right_x) - 3, 6):
+                        if (wx * 7 + wy * 3 + index) % 5 == 0:
+                            canvas.create_rectangle(wx, wy, wx + 2, wy + 3, fill="#ff7ccf", outline="")
+            # Ground with a perspective grid.
+            canvas.create_rectangle(0, horizon, width, height, fill="#120a20", outline="")
+            for i in range(-8, 9):
+                canvas.create_line(width / 2 + i * width * 0.06, horizon, width / 2 + i * width * 0.45, height, fill="#4a1650")
+            step = 4
+            y = horizon + 2
+            while y < height:
+                canvas.create_line(0, y, width, y, fill="#4a1650")
+                step *= 1.45
+                y += step
+            canvas.create_line(0, horizon, width, horizon, fill=PINK, width=2)
+            # Mask the corners so the art has rounded edges inside the hero card.
+            radius_px = 16
+            for corner_x, corner_y, start in ((0, 0, 90), (width, 0, 0), (0, height, 180), (width, height, 270)):
+                points = [corner_x, corner_y]
+                arc_cx = radius_px if corner_x == 0 else width - radius_px
+                arc_cy = radius_px if corner_y == 0 else height - radius_px
+                for step_index in range(0, 91, 10):
+                    angle = math.radians(start + step_index)
+                    points.extend((arc_cx + radius_px * math.cos(angle), arc_cy - radius_px * math.sin(angle)))
+                canvas.create_polygon(points, fill=HERO_BG, outline=HERO_BG)
+        except Exception:
+            return
+
+    def _hero_primary_action(self):
+        """Play when everything is ready; otherwise take the player to Setup."""
+        if self.hero_play_btn.cget("text").endswith("Finish setup"):
+            self.switch_view("🧰 Setup")
+        else:
+            self.run_runner()
+
+    def _set_chip(self, key, text, tone):
+        chip = self.hero_chips.get(key)
+        if chip is None:
+            return
+        colors = {
+            "ok": (SURFACE_2, SUCCESS),
+            "warn": (SURFACE_2, WARNING),
+            "bad": (DANGER_SOFT, DANGER),
+            "neutral": (SURFACE_2, TEXT_MUTED),
+        }[tone]
+        if chip.cget("text") != f"  {text}  " or chip.cget("text_color") != colors[1]:
+            chip.configure(text=f"  {text}  ", fg_color=colors[0], text_color=colors[1])
+
+    def _refresh_dashboard_hero(self):
+        """Update the hero banner, readiness chips and quick stats (cheap; runs each second)."""
+        if not hasattr(self, "hero_play_btn"):
+            return
+        game_exe = os.path.expanduser(self.game_exe_entry.get().strip() or self.detected_exe)
+        game_ok = bool(game_exe) and os.path.isfile(game_exe) and os.path.basename(game_exe).lower() == "game_scarlett_master.exe"
+        runner = os.path.expanduser(self.launch_file_entry.get().strip())
+        runner_ok = bool(runner) and os.path.isfile(runner)
+        port = self.preset_var.get()
+        proton = self.proton_var.get() if hasattr(self, "proton_var") else "UMU default"
+
+        scanning = getattr(self, "_game_scan_running", False)
+        if scanning and not game_ok:
+            self._set_chip("game", "Searching for GTA VI…", "neutral")
+        else:
+            self._set_chip("game", "✓ Game found" if game_ok else "Game not found", "ok" if game_ok else "bad")
+        self._set_chip("port", f"✓ {port}" if runner_ok else f"{port} · not set up", "ok" if runner_ok else "warn")
+        self._set_chip("proton", "Proton: " + (os.path.basename(proton.rstrip("/")) if proton and proton != "UMU default" else "UMU default"), "neutral")
+        shader_info = getattr(self, "_shader_info", {}) or {}
+        if getattr(self, "_precompiling", False):
+            self._set_chip("shaders", "Compiling shaders…", "warn")
+        elif shader_info.get("pending") and shader_info.get("replay"):
+            self._set_chip("shaders", f"Shaders: {len(shader_info['pending'])} to precompile", "warn")
+        elif shader_info.get("replay") and shader_info.get("recordings"):
+            self._set_chip("shaders", "✓ Shaders precompiled", "ok")
+        elif hasattr(self, "shader_cache_var") and self.shader_cache_var.get():
+            self._set_chip("shaders", "Shader cache on", "neutral")
+        else:
+            self._set_chip("shaders", "Shader cache off", "neutral")
+
+        with self.operation_lock:
+            token = self.active_operation
+        running_game = token is not None and token.get("kind") == "launch"
+        if running_game:
+            with self.perf_lock:
+                session = self.perf_session or {}
+                started = session.get("started_monotonic")
+            elapsed = self._format_duration(time.monotonic() - started) if started else ""
+            title, subtitle = "Now playing", f"GTA VI is running through {port}.  {elapsed}".rstrip()
+            if getattr(self, "_precompiling", False):
+                title, subtitle = "Compiling shaders…", "GTA VI starts as soon as this finishes, so it stutters less while you play."
+            play_text, play_state = "●   Running", "disabled"
+        elif token is not None:
+            title, subtitle = "Working…", f"{token.get('kind', 'A task').capitalize()} in progress. Stop it from here if needed."
+            play_text, play_state = "▶   Play", "disabled"
+        elif game_ok and runner_ok:
+            title, subtitle = "Ready to play", f"Launching with {port}. Every session is saved to the Performance page."
+            play_text, play_state = "▶   Play", "normal"
+        elif scanning and not game_ok:
+            title, subtitle = "Looking for GTA VI…", "Goop is searching your drives, Wine prefixes and game libraries. This usually takes a few seconds."
+            play_text, play_state = "▶   Play", "disabled"
+        else:
+            title = "Let's get you set up"
+            missing = [] if game_ok else ["point Goop at your GTA VI install"]
+            if not runner_ok:
+                missing.append(f"install {port}")
+            subtitle = "Almost there. Open Setup to " + " and ".join(missing) + "."
+            play_text, play_state = "⚙   Finish setup", "normal"
+        if self.hero_title.cget("text") != title:
+            self.hero_title.configure(text=title)
+        if self.hero_subtitle.cget("text") != subtitle:
+            self.hero_subtitle.configure(text=subtitle)
+        if self.hero_play_btn.cget("text") != play_text or self.hero_play_btn.cget("state") != play_state:
+            self.hero_play_btn.configure(
+                text=play_text, state=play_state,
+                fg_color=SUCCESS if running_game else PINK,
+                text_color_disabled=BLACK if running_game else TEXT_FAINT,
+            )
+        stop_color = DANGER if token is not None else TEXT_MUTED
+        if self.hero_stop_btn.cget("text_color") != stop_color:
+            self.hero_stop_btn.configure(
+                text_color=stop_color,
+                border_color=DANGER if token is not None else BORDER_COLOR,
+            )
+
+        items = self.benchmark_history_items or []
+        latest = items[0] if items else None
+        fps = latest.get("benchmark_fps_average") if latest else None
+        stats = {
+            "last_fps": f"{fps:.0f} FPS" if isinstance(fps, (int, float)) else "—",
+            "last_played": str(latest.get("started_at", ""))[:16].replace("T", "  ") if latest else "Never",
+            "sessions": str(len(items)),
+        }
+        for key, value in stats.items():
+            label = self.hero_stats.get(key)
+            if label is not None and label.cget("text") != value:
+                label.configure(text=value)
+
+    @staticmethod
+    def _auto_setup_label(choice):
+        """Text of the main setup button for each port (kept in one place)."""
+        if choice in {"LarpCity (Linux)", "LarpCity (source)"}:
+            return "Install / Update"
+        if choice == "Darner":
+            return "Auto Setup + Build"
+        if choice == "FoxHound":
+            return "Download Source"
+        return "Auto Setup"
+
+    # How each port uses the Console / Resolution settings (must match launch_runner).
+    PORT_SETTINGS_HINTS = {
+        "LarpCity": ("Console is passed to LarpCity as --console on every launch. LarpCity doesn't use the Resolution "
+                     "setting; pick a resolution with a LARP graphics profile below.", False),
+        "Darner": ("Darner doesn't get these settings from Goop automatically. Console only applies if your launch "
+                   "arguments include --console series-x / series-s, and Resolution isn't used.", False),
+        "FoxHound": ("Console and Resolution are passed to FoxHound (as XCL_DEVICE_TYPE and VICTORY_RESOLUTION) when it "
+                     "launches as foxhound.exe. The play-foxhound.ps1 script doesn't receive them.", True),
+        "Custom URL": ("Console and Resolution are passed to Victory/FoxHound-style runners (victory.exe, foxhound.exe), and "
+                       "Console also updates --console in your launch arguments. Other ports may ignore them.", True),
+    }
+
+    def _update_port_settings_hints(self, choice):
+        """Make the Settings page describe the port that's actually selected."""
+        if not hasattr(self, "console_res_hint"):
+            return
+        key = "LarpCity" if choice in {"LarpCity (Linux)", "LarpCity (source)"} else choice
+        text, uses_resolution = self.PORT_SETTINGS_HINTS.get(key, self.PORT_SETTINGS_HINTS["Custom URL"])
+        self.console_res_hint.configure(text=text)
+        self.res_menu.configure(state="normal" if uses_resolution else "disabled")
+        if key == "LarpCity":
+            self.larp_profile_card.grid()
+        else:
+            self.larp_profile_card.grid_remove()
+
+    def on_preset_change(self, choice):
+        is_custom = choice == "Custom URL"
+        is_larp = choice in {"LarpCity (Linux)", "LarpCity (source)"}
+        self._update_port_settings_hints(choice)
+        if is_custom:
+            self.custom_url_entry.grid()
+        else:
+            self.custom_url_entry.grid_remove()
+        if is_larp:
+            self.release_channel_label.grid()
+            self.release_channel_menu.grid()
+            self.install_runner_btn.grid_remove()
+            self.build_runner_btn.grid_remove()
+            self.auto_setup_btn.configure(text="Install / Update")
+            self.runner_status.configure(
+                text="Recommended: downloads the official Linux package, selects linux/run.sh and sets up its Proton prefix.",
+                text_color=TEXT_MUTED,
+            )
+        else:
+            self.release_channel_label.grid_remove()
+            self.release_channel_menu.grid_remove()
+            self.install_runner_btn.grid()
+            self.build_runner_btn.grid()
+            if choice == "Darner":
+                self.auto_setup_btn.configure(text="Auto Setup + Build")
+                self.runner_status.configure(
+                    text="Experimental Linux/Proton support: Goop clones and cross-builds Darner, then configures its Linux wrapper.",
+                    text_color=WARNING,
+                )
+            elif choice == "FoxHound":
+                self.auto_setup_btn.configure(text="Download Source")
+                self.runner_status.configure(
+                    text="Linux/Proton is not tested upstream. Goop downloads source only; it will not guess a launch command.",
+                    text_color=WARNING,
+                )
+            else:
+                self.auto_setup_btn.configure(text="Auto Setup")
+                self.runner_status.configure(
+                    text="Custom repositories are downloaded and inspected; build and launch steps must be reviewed manually.",
+                    text_color=TEXT_MUTED,
+                )
+
+    def browse_game_exe(self):
+        path = filedialog.askopenfilename(
+            title="Select the game executable",
+            filetypes=[("Windows executable", "*.exe"), ("All files", "*.*")],
+        )
+        if path:
+            if os.path.basename(path).lower() != "game_scarlett_master.exe":
+                messagebox.showwarning(
+                    "Select the GTA VI game executable",
+                    "Goop needs game_scarlett_master.exe, not a launcher such as AmericasLauncher.exe.\n\nBrowse to the actual game executable inside the game folder."
+                )
+                return
+            self.game_exe_entry.delete(0, "end")
+            self.game_exe_entry.insert(0, path)
+            self.detected_exe = path
+            self.game_status.configure(text="✅ GTA VI game executable selected", text_color=SUCCESS)
+            self.save_config()
+
+    def browse_runner_folder(self):
+        folder = filedialog.askdirectory(title="Select runner folder")
+        if folder:
+            self.path_entry.delete(0, "end")
+            self.path_entry.insert(0, folder)
+            detected = self.find_runner_entry(folder)
+            if detected:
+                self.launch_file_entry.delete(0, "end")
+                self.launch_file_entry.insert(0, detected)
+            self.save_config()
+
+    def browse_runner_file(self):
+        path = filedialog.askopenfilename(
+            title="Select the runner entry point",
+            filetypes=[("Runner files", "*.sh *.exe *.AppImage *.py *.ps1"), ("All files", "*.*")],
+        )
+        if path:
+            self.launch_file_entry.delete(0, "end")
+            self.launch_file_entry.insert(0, path)
+            self.save_config()
+
+    # ==================== VIEW 2: PERFORMANCE ====================
+    def build_performance_view(self):
+        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
+        self.views["📊 Performance"] = view
+        view.grid_columnconfigure(0, weight=1)
+        self.page_header(
+            view, "Performance",
+            "How GTA VI runs on your PC: live stats while you play, and insights from every session you play through Goop."
+        )
+
+        # --- Session status strip ---
+        session_card = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+        session_card.grid(row=2, column=0, sticky="ew", pady=(0, 16))
+        session_card.grid_columnconfigure(0, weight=1)
+        self.performance_session_label = ctk.CTkLabel(
+            session_card, text="No GTA VI session recorded yet.",
+            font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold"), text_color=TEXT_MUTED, anchor="w"
+        )
+        self.performance_session_label.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 0))
+        self.performance_session_detail = ctk.CTkLabel(
+            session_card, text="Start GTA VI from the Play page to collect session data.",
+            font=(UI_FONT, 12), text_color=TEXT_FAINT, anchor="w"
+        )
+        self.performance_session_detail.grid(row=1, column=0, sticky="ew", padx=18, pady=(2, 14))
+        ctk.CTkButton(
+            session_card, text="Open session files", width=150, height=36, fg_color=SURFACE_2,
+            text_color=TEXT, hover_color=HOVER_BG, command=self.open_performance_history
+        ).grid(row=0, column=1, rowspan=2, padx=18)
+
+        # --- Live metric tiles: game on the first row, hardware on the second ---
+        metrics_frame = ctk.CTkFrame(view, fg_color="transparent")
+        metrics_frame.grid(row=3, column=0, sticky="ew", pady=(0, 10))
+        for col in range(5):
+            metrics_frame.grid_columnconfigure(col, weight=1, uniform="performance_metrics")
+        metric_specs = [
+            ("fps", "CURRENT FPS", "Updates when the port reports a frame sample."),
+            ("fps_avg", "SESSION AVERAGE", "Average of this session's FPS reports."),
+            ("mango_1_low", "1% LOW", "Needs MangoHud capture (Settings)."),
+            ("frame", "FRAME PACING", "Latest p95 / p99 frame time."),
+            ("game_mem", "GAME MEMORY", "RAM used by the game's processes."),
+            ("gpu", "GPU LOAD", "From the GPU driver."),
+            ("gpu_temp", "GPU TEMP", "Hottest GPU sensor exposed."),
+            ("vram", "VIDEO MEMORY", "Dedicated VRAM in use."),
+            ("cpu", "CPU LOAD", "Whole-system CPU load."),
+            ("ram", "SYSTEM RAM", "Used / total physical RAM."),
+        ]
+        for index, (key, title, help_text) in enumerate(metric_specs):
+            row, col = divmod(index, 5)
+            tile = ctk.CTkFrame(metrics_frame, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+            tile.grid(row=row, column=col, sticky="nsew", padx=(0 if col == 0 else 10, 0), pady=(0, 10))
+            ctk.CTkLabel(
+                tile, text=title, font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold"), text_color=TEXT_FAINT
+            ).pack(anchor="w", padx=16, pady=(14, 0))
+            value_label = ctk.CTkLabel(
+                tile, text="—", font=ctk.CTkFont(family=UI_FONT, size=21, weight="bold"), text_color=TEXT
+            )
+            value_label.pack(anchor="w", padx=16, pady=(2, 0))
+            detail_label = ctk.CTkLabel(
+                tile, text=help_text, font=(UI_FONT, 10), text_color=TEXT_MUTED,
+                wraplength=170, justify="left", anchor="w"
+            )
+            detail_label.pack(anchor="w", fill="x", padx=16, pady=(2, 14))
+            self.performance_labels[key] = (value_label, detail_label)
+
+        graph_card = self.create_card(view, "Frame rate", 4, "FPS reported by the port during the current or most recent session.")
+        graph_card.grid_columnconfigure(0, weight=1)
+        self.performance_graph = Canvas(graph_card, height=220, bg=CARD_BG, highlightthickness=0, borderwidth=0)
+        self.performance_graph.grid(row=1, column=0, sticky="ew", padx=12, pady=(4, 14))
+        self.performance_graph.bind("<Configure>", lambda _event: self._draw_performance_graph())
+
+        # --- Insights ---
+        insights_card = self.create_card(view, "Insights", 5)
+        insights_card.grid_columnconfigure(0, weight=1)
+        self.insights_context = ctk.CTkLabel(
+            insights_card, text="", font=(UI_FONT, 12), text_color=TEXT_FAINT, anchor="w"
+        )
+        self.insights_context.grid(row=1, column=0, sticky="ew", padx=15, pady=(0, 8))
+        self.insights_body = ctk.CTkFrame(insights_card, fg_color="transparent")
+        self.insights_body.grid(row=2, column=0, sticky="ew", padx=15, pady=(0, 14))
+        self.insights_body.grid_columnconfigure(0, weight=1)
+        self._insights_signature = None
+        self._live_insights_tick = 0
+
+        # --- Session history ---
+        history_card = self.create_card(view, "Your sessions", 6, "Average FPS per session. Click a bar or a row to see that session's insights.")
+        history_card.grid_columnconfigure(0, weight=1)
+        self.history_chart = Canvas(history_card, height=150, bg=CARD_BG, highlightthickness=0, borderwidth=0)
+        self.history_chart.grid(row=1, column=0, sticky="ew", padx=12, pady=(4, 6))
+        self.history_chart.bind("<Configure>", lambda _event: self._draw_history_chart())
+        self.history_list = ctk.CTkFrame(history_card, fg_color="transparent")
+        self.history_list.grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 12))
+        self.history_list.grid_columnconfigure(0, weight=1)
+        self._selected_history_path = None
+
+        self.refresh_benchmark_history()
+        self._render_performance_metrics({})
+
+    # ---------- Performance insights ----------
+    HISTORY_ROWS = 12
+    HISTORY_BARS = 20
+
+    @staticmethod
+    def _compute_session_insights(summary, previous=None, live=False):
+        """Turn one session summary into plain-language insights.
+
+        Returns a list of (tone, title, detail) with tone in good/info/warn/bad.
+        Only measured values are used; anything missing simply produces no insight.
+        """
+        num = GoopLauncher._safe_number
+        previous = previous or []
+        insights = []
+        mango = summary.get("mangohud_summary") if isinstance(summary.get("mangohud_summary"), dict) else {}
+        mango_ok = bool(mango.get("confidence_eligible")) and num(mango.get("fps_average")) is not None
+        count = int(summary.get("fps_count") or 0)
+        avg = num(summary.get("benchmark_fps_average"))
+        if avg is None:
+            avg = num(summary.get("fps_average"))
+        median = num(summary.get("benchmark_fps_median"))
+        if median is None:
+            median = num(summary.get("fps_median"))
+        environment = summary.get("safe_environment") if isinstance(summary.get("safe_environment"), dict) else {}
+        try:
+            cap = int(str(environment.get("LARP_FRAME_RATE", "")).strip())
+            cap = cap if 1 <= cap <= 1000 else None
+        except ValueError:
+            cap = None
+        gpu = num(summary.get("avg_gpu_percent"))
+        enough_fps = avg is not None and (mango_ok or count >= 5)
+
+        headline = None
+        if not enough_fps:
+            headline = ("info", "Collecting frame-rate data…" if live else "Not enough frame-rate data",
+                        "FPS only appears when the port reports it, and the first warm-up seconds are skipped. "
+                        + ("Keep playing for a few minutes." if live else "Play for a few minutes for FPS insights."))
+        else:
+            tone = "good" if avg >= 58 else "info" if avg >= 45 else "warn" if avg >= 30 else "bad"
+            details = []
+            if median is not None:
+                details.append(f"median {median:.0f} FPS")
+            below_30 = num(summary.get("fps_below_30_pct"))
+            if below_30 is not None:
+                details.append(f"below 30 FPS {below_30:.0f}% of the time" if below_30 >= 1 else "never dropped below 30 FPS")
+            if mango_ok:
+                details.append("measured per frame with MangoHud")
+            text = "; ".join(details)
+            headline = (tone, f"Averaging {avg:.0f} FPS", (text[:1].upper() + text[1:] + ".") if text else "")
+
+        others = []
+        if enough_fps:
+            capped = cap is not None and median is not None and median >= cap * 0.95
+            if capped:
+                if gpu is not None and gpu < 80:
+                    others.append(("info", f"Capped at {cap} FPS",
+                                   f"LARP_FRAME_RATE limits the game to {cap} FPS and the GPU averaged only {gpu:.0f}% busy, so there is headroom. Raise the cap in Settings if your display can show more."))
+                else:
+                    others.append(("info", f"Running at the {cap} FPS cap",
+                                   "LARP_FRAME_RATE is holding the frame rate at its cap. The GPU is busy too, so raising the cap may not add much."))
+            elif gpu is not None and gpu >= 90:
+                others.append(("info" if avg >= 58 else "warn", "Your GPU is the limit",
+                               f"The GPU averaged {gpu:.0f}% busy. A stronger FSR mode (for example Balanced → Performance) or a lower resolution is the most effective way to gain FPS."))
+            elif gpu is not None and gpu <= 65 and avg < 55:
+                others.append(("warn", "The GPU isn't being fully used",
+                               f"The GPU averaged only {gpu:.0f}% busy while FPS stayed below 55. The limit is more likely the CPU, shader compilation or the port itself, so lowering graphics settings may help less than expected."))
+
+            low = num(mango.get("one_percent_low_fps")) if mango_ok else None
+            dip = num(summary.get("fps_dip_pct"))
+            if low is not None and avg > 0:
+                ratio = low / avg
+                if ratio < 0.5:
+                    others.append(("warn", "Noticeable stutter",
+                                   f"Your 1% low was {low:.0f} FPS against a {avg:.0f} FPS average. Stutter like this is often shader compilation (it usually improves on later runs) or video memory running out."))
+                elif ratio >= 0.7:
+                    others.append(("good", "Smooth frame pacing", f"Your 1% low stayed at {low:.0f} FPS, close to the {avg:.0f} FPS average."))
+            elif dip is not None and count >= 10:
+                if dip >= 10:
+                    others.append(("warn", "Frequent FPS dips",
+                                   f"FPS fell below 80% of the median in {dip:.0f}% of reports. Enable MangoHud in Settings to measure 1% lows and see how severe the stutter is."))
+                elif dip <= 3:
+                    others.append(("good", "Steady frame rate", f"FPS stayed within 20% of the median in {100 - dip:.0f}% of reports."))
+            p95 = num(summary.get("mean_reported_p95_ms"))
+            if low is None and p95 is not None and median:
+                typical_ms = 1000.0 / median
+                if p95 >= typical_ms * 1.6:
+                    others.append(("warn", "Uneven frame pacing",
+                                   f"The slowest 5% of frames averaged {p95:.1f} ms against a typical {typical_ms:.1f} ms, which can feel like stutter even at a good average FPS."))
+
+        temp = num(summary.get("max_gpu_temp_c"))
+        if temp is not None:
+            if temp >= 90:
+                others.append(("warn", "GPU running hot",
+                               f"It peaked at {temp:.0f} °C. Sustained heat can make the GPU lower its clocks; check case airflow and fan curves."))
+            else:
+                others.append(("good", "GPU temperature is fine", f"It peaked at {temp:.0f} °C."))
+
+        identity = summary.get("hardware_identity") if isinstance(summary.get("hardware_identity"), dict) else {}
+        vram_used = num(summary.get("max_vram_gib"))
+        vram_total_bytes = num(identity.get("gpu_vram_bytes"))
+        if vram_used is not None and vram_total_bytes:
+            vram_total = vram_total_bytes / (1024 ** 3)
+            if vram_total > 0 and vram_used / vram_total >= 0.92:
+                others.append(("warn", "Video memory nearly full",
+                               f"The game used up to {vram_used:.1f} of {vram_total:.1f} GB. When VRAM runs out, textures stream from system RAM and cause hitches; try lower texture quality or resolution."))
+        ram_used = num(summary.get("max_system_ram_gib"))
+        ram_total_bytes = num(identity.get("system_ram_bytes"))
+        if ram_used is not None and ram_total_bytes:
+            ram_total = ram_total_bytes / (1024 ** 3)
+            if ram_total > 0 and ram_used / ram_total >= 0.9:
+                others.append(("warn", "System RAM nearly full",
+                               f"Your PC used up to {ram_used:.1f} of {ram_total:.1f} GB. Close background apps (browsers, launchers) before playing."))
+
+        baseline_values = [
+            num(item.get("benchmark_fps_average")) for item in previous
+            if num(item.get("benchmark_fps_average")) is not None
+        ]
+        if enough_fps and baseline_values:
+            baseline = statistics.median(baseline_values)
+            if baseline > 0:
+                delta = (avg - baseline) / baseline * 100.0
+                latest = previous[0]
+                settings_changed = (
+                    (latest.get("safe_environment") or {}) != environment
+                    or str(latest.get("resolution")) != str(summary.get("resolution"))
+                    or str(latest.get("port_version")) != str(summary.get("port_version"))
+                )
+                reason = (" Your settings or port version changed since then, which may explain it." if settings_changed
+                          else " Different areas of the map and weather also change FPS.")
+                sessions = f"your last {len(baseline_values)} session" + ("s" if len(baseline_values) != 1 else "")
+                if delta >= 5:
+                    others.append(("good", f"{delta:.0f}% faster than usual", f"Compared with {sessions} ({baseline:.0f} FPS median).{reason}"))
+                elif delta <= -5:
+                    others.append(("warn", f"{abs(delta):.0f}% slower than usual", f"Compared with {sessions} ({baseline:.0f} FPS median).{reason}"))
+                else:
+                    others.append(("info", "In line with your usual performance", f"Within 5% of {sessions} ({baseline:.0f} FPS median)."))
+
+        rank = {"bad": 0, "warn": 1, "info": 2, "good": 3}
+        others.sort(key=lambda item: rank[item[0]])
+        if headline:
+            insights.append(headline)
+        insights.extend(others)
+        return insights
+
+    def _previous_sessions_for(self, summary):
+        """Up to five earlier sessions with the same port and GPU, newest first."""
+        started = str(summary.get("started_at") or "")
+        gpu = str((summary.get("hardware_identity") or {}).get("gpu_model") or "").casefold()
+        result = []
+        for item in self.benchmark_history_items:
+            if item is summary or item.get("path") == summary.get("path"):
+                continue
+            if str(item.get("started_at") or "") >= started or item.get("port") != summary.get("port"):
+                continue
+            if gpu and str((item.get("hardware_identity") or {}).get("gpu_model") or "").casefold() != gpu:
+                continue
+            if int(item.get("benchmark_fps_count") or item.get("fps_count") or 0) < 5:
+                continue
+            result.append(item)
+            if len(result) == 5:
+                break
+        return result
+
+    def _live_session_summary(self):
+        """Summarize the running session so insights can update while you play."""
+        with self.perf_lock:
+            session = self.perf_session
+            if not session or not session.get("active"):
+                return None
+            snapshot = dict(session)
+            snapshot["fps_samples"] = list(session.get("fps_samples", []))
+            snapshot["frame_stats_samples"] = list(session.get("frame_stats_samples", []))
+            snapshot["hardware_samples"] = list(self.perf_history)
+            snapshot["duration_seconds"] = max(0.0, time.monotonic() - session.get("started_monotonic", time.monotonic()))
+        summary = self._summarize_benchmark_session(snapshot)
+        summary["path"] = None
+        return summary
+
+    def _update_insights_panel(self, force=False):
+        if not hasattr(self, "insights_body"):
+            return
+        live = self._live_session_summary()
+        if live is not None:
+            summary, is_live = live, True
+            context = f"Live · current {live.get('port', 'GTA VI')} session · {self._format_duration(live.get('duration_seconds'))} · updates every few seconds"
+        else:
+            summary = next((item for item in self.benchmark_history_items if item.get("path") == self._selected_history_path), None)
+            is_live = False
+            if summary is not None:
+                when = str(summary.get("started_at", ""))[:16].replace("T", " at ")
+                context = f"Session on {when} · {summary.get('port')} {summary.get('port_version') or ''} · {self._format_duration(summary.get('duration_seconds'))}"
+        if summary is None:
+            insights = [("info", "No sessions yet", "Launch GTA VI from the Play page. When you close the game, Goop saves the session and explains how it ran here.")]
+            context = ""
+        else:
+            insights = self._compute_session_insights(summary, self._previous_sessions_for(summary), live=is_live)
+        signature = (context.split(" · ")[0:2] if is_live else context, tuple(insights))
+        if not force and signature == self._insights_signature:
+            if self.insights_context.cget("text") != context:
+                self.insights_context.configure(text=context)
+            return
+        self._insights_signature = signature
+        self.insights_context.configure(text=context)
+        for widget in self.insights_body.winfo_children():
+            widget.destroy()
+        tone_colors = {"good": SUCCESS, "info": PINK, "warn": WARNING, "bad": DANGER}
+        for index, (tone, title, detail) in enumerate(insights):
+            row = ctk.CTkFrame(self.insights_body, fg_color=INPUT_BG, corner_radius=12)
+            row.grid(row=index, column=0, sticky="ew", pady=(0, 8))
+            row.grid_columnconfigure(1, weight=1)
+            ctk.CTkLabel(
+                row, text="●", text_color=tone_colors.get(tone, TEXT_MUTED), width=18,
+                font=ctk.CTkFont(family=UI_FONT, size=14)
+            ).grid(row=0, column=0, rowspan=2, sticky="n", padx=(14, 6), pady=(10, 0))
+            ctk.CTkLabel(
+                row, text=title, text_color=TEXT, anchor="w",
+                font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold")
+            ).grid(row=0, column=1, sticky="w", padx=(0, 14), pady=(10, 0))
+            if detail:
+                ctk.CTkLabel(
+                    row, text=detail, text_color=TEXT_MUTED, anchor="w", justify="left",
+                    wraplength=820, font=(UI_FONT, 12)
+                ).grid(row=1, column=1, sticky="w", padx=(0, 14), pady=(1, 10))
+
+    def select_history_session(self, path):
+        self._selected_history_path = path
+        self._render_history_list()
+        self._draw_history_chart()
+        self._draw_performance_graph()
+        self._update_insights_panel(force=True)
+
+    def _render_history_list(self):
+        if not hasattr(self, "history_list"):
+            return
+        for widget in self.history_list.winfo_children():
+            widget.destroy()
+        items = self.benchmark_history_items[:self.HISTORY_ROWS]
+        if not items:
+            ctk.CTkLabel(
+                self.history_list, text="Sessions you play through Goop will appear here.",
+                text_color=TEXT_FAINT, font=(UI_FONT, 12)
+            ).grid(row=0, column=0, sticky="w", padx=6, pady=(0, 4))
+            return
+        widths = (150, 0, 90, 90, 90, 80)
+        headers = ("DATE", "PORT", "LENGTH", "AVG FPS", "1% LOW", "GPU MAX")
+        header = ctk.CTkFrame(self.history_list, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew")
+        for column, (text, width) in enumerate(zip(headers, widths)):
+            header.grid_columnconfigure(column, weight=1 if width == 0 else 0, minsize=width)
+            ctk.CTkLabel(header, text=text, text_color=TEXT_FAINT, anchor="w",
+                         font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).grid(row=0, column=column, sticky="w", padx=8)
+        for index, item in enumerate(items, start=1):
+            selected = item.get("path") == self._selected_history_path
+            row = ctk.CTkFrame(self.history_list, fg_color=SURFACE_2 if selected else "transparent", corner_radius=10)
+            row.grid(row=index, column=0, sticky="ew", pady=1)
+            mango = item.get("mangohud_summary") if isinstance(item.get("mangohud_summary"), dict) else {}
+            low = mango.get("one_percent_low_fps") if mango.get("confidence_eligible") else None
+            fps = item.get("benchmark_fps_average")
+            temp = item.get("max_gpu_temp_c")
+            values = (
+                str(item.get("started_at", ""))[:16].replace("T", "  "),
+                f"{item.get('port', 'Unknown port')}  {item.get('port_version') if item.get('port_version') not in (None, 'Unknown version') else ''}".strip(),
+                self._format_duration(item.get("duration_seconds")),
+                f"{fps:.0f}" if isinstance(fps, (int, float)) else "—",
+                f"{low:.0f}" if isinstance(low, (int, float)) else "—",
+                f"{temp:.0f} °C" if isinstance(temp, (int, float)) else "—",
+            )
+            path = item.get("path")
+            for column, (text, width) in enumerate(zip(values, widths)):
+                row.grid_columnconfigure(column, weight=1 if width == 0 else 0, minsize=width)
+                label = ctk.CTkLabel(
+                    row, text=text, anchor="w", text_color=PINK if column == 3 and fps is not None else (TEXT if selected else TEXT_MUTED),
+                    font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold" if column in (0, 3) else "normal")
+                )
+                label.grid(row=0, column=column, sticky="w", padx=8, pady=6)
+                label.bind("<Button-1>", lambda _event, p=path: self.select_history_session(p))
+            row.bind("<Button-1>", lambda _event, p=path: self.select_history_session(p))
+
+    def _draw_history_chart(self):
+        canvas = getattr(self, "history_chart", None)
+        if canvas is None:
+            return
+        try:
+            width = max(300, canvas.winfo_width())
+            height = max(100, canvas.winfo_height())
+            canvas.delete("all")
+            items = [item for item in self.benchmark_history_items[:self.HISTORY_BARS] if isinstance(item.get("benchmark_fps_average"), (int, float))]
+            items.reverse()  # Oldest on the left.
+            if not items:
+                canvas.create_text(width / 2, height / 2, text="Your sessions' average FPS will be charted here.", fill=TEXT_FAINT, font=(UI_FONT, 12))
+                return
+            top, bottom, left, right = 22, height - 20, 10, width - 10
+            peak = max(60.0, max(item["benchmark_fps_average"] for item in items))
+            slot = (right - left) / max(len(items), 8)
+            bar = min(44.0, slot * 0.62)
+            for index, item in enumerate(items):
+                fps = item["benchmark_fps_average"]
+                x0 = left + index * slot + (slot - bar) / 2
+                y0 = bottom - (fps / peak) * (bottom - top)
+                selected = item.get("path") == self._selected_history_path
+                tag = f"bar{index}"
+                canvas.create_rectangle(x0, y0, x0 + bar, bottom, fill=PINK if selected else "#5a1f5e", outline="", tags=(tag,))
+                canvas.create_text(x0 + bar / 2, y0 - 9, text=f"{fps:.0f}", fill=TEXT if selected else TEXT_MUTED, font=(UI_FONT, 10, "bold"), tags=(tag,))
+                canvas.create_text(x0 + bar / 2, bottom + 10, text=str(item.get("started_at", ""))[5:10].replace("-", "/"), fill=TEXT_FAINT, font=(UI_FONT, 9), tags=(tag,))
+                canvas.tag_bind(tag, "<Button-1>", lambda _event, p=item.get("path"): self.select_history_session(p))
+            canvas.create_line(left, bottom, right, bottom, fill=CARD_BORDER)
+        except Exception:
+            return
+
+    def _update_history_views(self, select_newest=False):
+        paths = [item.get("path") for item in self.benchmark_history_items]
+        if select_newest or self._selected_history_path not in paths:
+            self._selected_history_path = paths[0] if paths else None
+        self._render_history_list()
+        self._draw_history_chart()
+        self._draw_performance_graph()
+        self._update_insights_panel(force=True)
+
+    # ==================== VIEW: DIAGNOSTICS ====================
+    def build_compatibility_view(self):
+        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
+        self.views["🛠 Compatibility"] = view
+        view.grid_columnconfigure(0, weight=1)
+
+        header = ctk.CTkFrame(view, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 16))
+        header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(header, text="Diagnostics", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT, anchor="w").grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(header, text="Checks everything GTA VI needs on Linux, and explains error messages in plain English.",
+                     font=(UI_FONT, 13), text_color=TEXT_MUTED, anchor="w").grid(row=1, column=0, sticky="w", pady=(2, 0))
+        actions = ctk.CTkFrame(header, fg_color="transparent")
+        actions.grid(row=0, column=1, rowspan=2, sticky="e")
+        ctk.CTkButton(actions, text="Export report", width=120, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      font=(UI_FONT, 13, "bold"), command=self.export_diagnostic_report).pack(side="left", padx=(0, 8))
+        self.diag_run_btn = ctk.CTkButton(actions, text="↻  Run checks", width=140, height=40, fg_color=PINK, text_color=BLACK,
+                                          hover_color=PINK_HOVER, font=(UI_FONT, 13, "bold"), command=self.run_compatibility_check)
+        self.diag_run_btn.pack(side="left")
+
+        summary = ctk.CTkFrame(view, fg_color=HERO_BG, corner_radius=20, border_width=1, border_color=CARD_BORDER)
+        summary.grid(row=1, column=0, sticky="ew", pady=(0, 16))
+        summary.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(summary, text="SYSTEM HEALTH", text_color=PINK, font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")).grid(row=0, column=0, sticky="w", padx=26, pady=(22, 0))
+        self.diag_score_label = ctk.CTkLabel(summary, text="Not checked yet", text_color=TEXT, anchor="w",
+                                             font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"))
+        self.diag_score_label.grid(row=1, column=0, sticky="w", padx=26, pady=(4, 0))
+        self.diag_score_detail = ctk.CTkLabel(summary, text="Run the checks to see whether your setup is ready to play.",
+                                              text_color=TEXT_MUTED, anchor="w", font=(UI_FONT, 13))
+        self.diag_score_detail.grid(row=2, column=0, sticky="w", padx=26, pady=(2, 12))
+        self.diag_progress = ctk.CTkProgressBar(summary, height=12, corner_radius=6, fg_color=SURFACE_2, progress_color=PINK)
+        self.diag_progress.grid(row=3, column=0, sticky="ew", padx=26, pady=(0, 24))
+        self.diag_progress.set(0)
+
+        self.diag_grid = ctk.CTkFrame(view, fg_color="transparent")
+        self.diag_grid.grid(row=2, column=0, sticky="ew", pady=(0, 6))
+        for column in range(3):
+            self.diag_grid.grid_columnconfigure(column, weight=1, uniform="diag_tiles")
+
+        explain = self.create_card(view, "Explain an error", 3, "Paste part of a log, or pull in the activity log. Goop explains every message it recognises.")
+        explain.grid_columnconfigure(0, weight=1)
+        self.compatibility_log_input = ctk.CTkTextbox(explain, height=120, fg_color=INPUT_BG, text_color=TEXT,
+                                                      font=(MONO_FONT, 11), border_width=1, border_color=BORDER_COLOR, corner_radius=10)
+        self.compatibility_log_input.grid(row=1, column=0, sticky="ew", padx=15, pady=(4, 10))
+        buttons = ctk.CTkFrame(explain, fg_color="transparent")
+        buttons.grid(row=2, column=0, sticky="ew", padx=15, pady=(0, 10))
+        ctk.CTkButton(buttons, text="Explain", width=110, height=36, fg_color=PINK, text_color=BLACK, hover_color=PINK_HOVER,
+                      font=(UI_FONT, 13, "bold"), command=self.diagnose_log_excerpt).pack(side="left")
+        ctk.CTkButton(buttons, text="Use activity log", width=140, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=self.diagnose_console_log).pack(side="left", padx=8)
+        ctk.CTkButton(buttons, text="Clear", width=80, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=self._clear_log_explainer).pack(side="left")
+        self.diag_explain_frame = ctk.CTkFrame(explain, fg_color="transparent")
+        self.diag_explain_frame.grid(row=3, column=0, sticky="ew", padx=15, pady=(0, 14))
+        self.diag_explain_frame.grid_columnconfigure(0, weight=1)
+        self._diag_has_run = False
+        self._render_diag_tiles(None)
+
+    DIAG_STATUS_STYLE = {
+        "ok": ("✓  Ready", SUCCESS),
+        "warn": ("!  Attention", WARNING),
+        "fail": ("✕  Fix needed", DANGER),
+        "info": ("i  Info", TEXT_MUTED),
+    }
+
+    def _render_diag_tiles(self, items):
+        for widget in self.diag_grid.winfo_children():
+            widget.destroy()
+        if items is None:
+            placeholder = ["Game folder", "Game executable", "Port launch file", "UMU launcher", "Proton", "Wine prefix",
+                           "Graphics card", "Vulkan", "Free disk space"]
+            items = [{"status": None, "title": title, "detail": "Not checked yet", "fix": ""} for title in placeholder]
+        for index, item in enumerate(items):
+            row, column = divmod(index, 3)
+            status = item.get("status")
+            pill_text, color = self.DIAG_STATUS_STYLE.get(status, ("…  Pending", TEXT_FAINT))
+            tile = ctk.CTkFrame(self.diag_grid, fg_color=CARD_BG, corner_radius=16, border_width=1,
+                                border_color=_blend(CARD_BORDER, color, 0.35) if status in ("fail", "warn") else CARD_BORDER)
+            tile.grid(row=row, column=column, sticky="nsew", padx=(0 if column == 0 else 10, 0), pady=(0, 10))
+            ctk.CTkLabel(tile, text=pill_text, height=24, corner_radius=12, fg_color=_blend(CARD_BG, color, 0.16),
+                         text_color=color, font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).pack(anchor="w", padx=16, pady=(14, 6))
+            ctk.CTkLabel(tile, text=item["title"], text_color=TEXT, anchor="w",
+                         font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold")).pack(anchor="w", padx=16)
+            ctk.CTkLabel(tile, text=item.get("detail") or "", text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=330,
+                         font=(UI_FONT, 11)).pack(anchor="w", fill="x", padx=16, pady=(2, 0 if item.get("fix") else 14))
+            if item.get("fix"):
+                ctk.CTkLabel(tile, text="→ " + item["fix"], text_color=TEXT, anchor="w", justify="left", wraplength=330,
+                             font=(UI_FONT, 11)).pack(anchor="w", fill="x", padx=16, pady=(6, 14))
+
+    def _apply_diag_results(self, items):
+        scored = [item for item in items if item["status"] != "info"]
+        passed = sum(1 for item in scored if item["status"] == "ok")
+        fails = sum(1 for item in scored if item["status"] == "fail")
+        warns = sum(1 for item in scored if item["status"] == "warn")
+        if fails:
+            title, color = f"{fails} thing{'s' if fails != 1 else ''} to fix before playing", DANGER
+        elif warns:
+            title, color = f"Almost ready · {warns} to look at", WARNING
+        else:
+            title, color = "All set · ready to play", SUCCESS
+        self.diag_score_label.configure(text=title)
+        self.diag_score_detail.configure(text=f"{passed} of {len(scored)} checks passed · checked at {datetime.now().strftime('%H:%M')}")
+        self.diag_progress.configure(progress_color=color)
+        self.diag_progress.set(passed / len(scored) if scored else 0)
+        self._render_diag_tiles(items)
+
+    def _clear_log_explainer(self):
+        self.compatibility_log_input.delete("1.0", "end")
+        for widget in self.diag_explain_frame.winfo_children():
+            widget.destroy()
+
+    def apply_larp_graphics_profile(self):
+        name = self.graphics_profile_var.get()
+        profile = LARP_GRAPHICS_PROFILES.get(name)
+        if not profile:
+            self.log("❌ Choose a supported LARP graphics profile first.")
+            return
+        if not messagebox.askyesno(
+            "Apply LARP graphics profile",
+            "This applies documented LARP environment overrides to future launches.\n\n"
+            + "\n".join(f"{key}={value}" for key, value in profile.items())
+            + "\n\nOnly these four LARP variables are replaced. Other environment entries are preserved. Continue?"
+        ):
+            return
+        current_lines = self.env_box.get("1.0", "end").splitlines()
+        managed = set(profile)
+        kept = []
+        for line in current_lines:
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                key = stripped.split("=", 1)[0].strip()
+                if key.startswith("export "):
+                    key = key[len("export "):].strip()
+                if key in managed:
+                    continue
+            kept.append(line)
+        kept = [line for line in kept if line.strip()]
+        kept.extend(f"{key}={value}" for key, value in profile.items())
+        self.env_box.delete("1.0", "end")
+        self.env_box.insert("1.0", "\n".join(kept))
+        self.save_config()
+        self.log(f"✅ Applied LARP profile: {name}. It takes effect on the next launch.")
+
+    def _collect_system_identity(self):
+        os_fields = {}
+        os_release = self._read_text_file("/etc/os-release")
+        for line in os_release.splitlines():
+            if "=" not in line or line.lstrip().startswith("#"):
+                continue
+            key, raw_value = line.split("=", 1)
+            key = key.strip()
+            if not re.fullmatch(r"[A-Z0-9_]+", key):
+                continue
+            try:
+                parsed_value = shlex.split(raw_value, posix=True)
+                os_fields[key] = parsed_value[0] if parsed_value else ""
+            except ValueError:
+                os_fields[key] = raw_value.strip().strip('"').strip("'")
+        os_name = os_fields.get("PRETTY_NAME") or os_fields.get("NAME") or "Unknown Linux distribution"
+        os_id = os_fields.get("ID", "").strip().lower()
+        os_version = os_fields.get("VERSION_ID", "").strip()
+        cpu_model = "Unknown CPU"
+        cpu_info = self._read_text_file("/proc/cpuinfo")
+        for line in cpu_info.splitlines():
+            if line.lower().startswith(("model name", "hardware")) and ":" in line:
+                cpu_model = line.split(":", 1)[1].strip()
+                break
+        gpu = self._read_gpu_metrics(blocking=False)
+        driver = (gpu or {}).get("driver") or "Unknown"
+        if gpu and gpu.get("vendor") == "AMD" and driver == "Unknown":
+            for card_path in glob.glob("/sys/class/drm/card[0-9]*"):
+                device = os.path.join(card_path, "device")
+                if self._read_text_file(os.path.join(device, "vendor")).lower() == "0x1002":
+                    driver_link = os.path.join(device, "driver")
+                    try:
+                        driver = os.path.basename(os.path.realpath(driver_link)) or "Unknown"
+                    except OSError:
+                        pass
+                    break
+        _ram_used, ram_total, _ram_percent = self._read_memory_metrics()
+        return {
+            "os_family": "Linux",
+            "os_id": os_id,
+            "os_version": os_version,
+            "os_name": os_name,
+            "kernel": platform.release(),
+            "architecture": platform.machine(),
+            "cpu_model": cpu_model,
+            "gpu_model": (gpu or {}).get("name", "Unknown GPU"),
+            "gpu_vendor": (gpu or {}).get("vendor", "Unknown"),
+            "gpu_driver": driver,
+            "gpu_vram_bytes": (gpu or {}).get("vram_total"),
+            "system_ram_bytes": ram_total,
+        }
+
+    def _set_textbox(self, widget, value):
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", value)
+        widget.configure(state="disabled")
+
+    def _gather_compat_inputs(self):
+        """Read widget values on the UI thread; the checks themselves run in a worker."""
+        return {
+            "game_dir": os.path.expanduser(self.game_folder_entry.get().strip()),
+            "game_exe": os.path.expanduser(self.game_exe_entry.get().strip() or self.detected_exe),
+            "runner_file": os.path.expanduser(self.launch_file_entry.get().strip()),
+            "prefix": os.path.expanduser(self.wineprefix_entry.get().strip()),
+            "proton": self.proton_var.get(),
+            "gamemode": bool(self.gamemode_var.get()),
+            "mangohud": bool(self.mangohud_var.get()),
+            "port": self.preset_var.get(),
+        }
+
+    def run_compatibility_check(self):
+        """Run the checks in a thread: vulkaninfo can take seconds and froze the window."""
+        if self._compat_running:
+            return
+        inputs = self._gather_compat_inputs()
+        self._compat_running = True
+        self._diag_has_run = True
+        self.diag_run_btn.configure(state="disabled", text="Checking…")
+
+        def worker():
+            try:
+                items, report = self._compute_compatibility_checks(inputs)
+            except Exception as exc:
+                items = [{"status": "fail", "title": "Checks could not run", "detail": str(exc), "fix": ""}]
+                report = None
+
+            def done():
+                self._compat_running = False
+                self.diag_run_btn.configure(state="normal", text="↻  Run checks")
+                if report:
+                    self.last_diagnostic_report = report
+                self._apply_diag_results(items)
+                self.log("🛠 Diagnostics completed.")
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _compute_compatibility_checks(self, inputs):
+        """Return (items, report). Touches no widgets, so it is safe in a thread.
+
+        Each item is {"status": ok|warn|fail|info, "title", "detail", "fix"}.
+        """
+        game_dir = inputs["game_dir"]
+        game_exe = inputs["game_exe"]
+        runner_file = inputs["runner_file"]
+        prefix = inputs["prefix"]
+        proton = inputs["proton"]
+        items = []
+
+        def add(status, title, detail, fix=""):
+            items.append({"status": status, "title": title, "detail": _scrub_home(str(detail)), "fix": fix if status != "ok" else ""})
+
+        game_ok = bool(game_dir and os.path.isdir(game_dir))
+        add("ok" if game_ok else "fail", "Game folder", game_dir or "Not selected", "Open Setup and click Find automatically, or Browse to your GTA VI folder.")
+        exe_ok = bool(game_exe and os.path.isfile(game_exe) and os.path.basename(game_exe).lower() == "game_scarlett_master.exe")
+        add("ok" if exe_ok else "fail", "Game executable",
+            os.path.basename(game_exe) if exe_ok else (f"{os.path.basename(game_exe)} is not game_scarlett_master.exe" if game_exe else "Not selected"),
+            "Open Setup and click Find automatically, or browse to game_scarlett_master.exe (not a launcher EXE).")
+        runner_ok = bool(runner_file and os.path.isfile(runner_file))
+        add("ok" if runner_ok else "fail", "Port launch file",
+            f"{inputs.get('port', 'Port')} · {os.path.basename(runner_file)}" if runner_ok else (runner_file and "File not found") or "Not set up",
+            "Open Setup and click Install / Update (or Auto Setup).")
+        umu = shutil.which("umu-run")
+        add("ok" if umu else "warn", "UMU launcher", umu or "umu-run is not on PATH",
+            "Install umu-launcher, then restart Goop. LarpCity's Linux script needs it.")
+        proton_ok = proton == "UMU default" or (bool(proton) and (not os.path.isabs(proton) or os.path.isdir(proton)))
+        add("ok" if proton_ok else "fail", "Proton",
+            "UMU picks its own Proton" if proton == "UMU default" else os.path.basename(proton.rstrip("/")) + ("" if proton_ok else " (folder missing)"),
+            "Pick another Proton version in Settings, or click Rescan.")
+        prefix_ok = bool(prefix and os.path.abspath(prefix) not in {"/", os.path.abspath(os.path.expanduser("~"))})
+        prefix_detail = (prefix + (" · created" if os.path.isdir(prefix) else " · will be created on first launch")) if prefix else "Not set"
+        add("ok" if prefix_ok else "fail", "Wine prefix", prefix_detail, "Set a dedicated WINEPREFIX folder in Settings.")
+        gpu = self._read_gpu_metrics(blocking=False)
+        add("ok" if gpu else "warn", "Graphics card",
+            f"{gpu.get('name', 'GPU')} · {gpu.get('driver') or gpu.get('vendor', '')}".strip(" ·") if gpu else "Not detected through the driver",
+            "Make sure your GPU driver is installed and loaded (check `lspci -k`).")
+        vulkan = shutil.which("vulkaninfo")
+        if vulkan:
+            try:
+                result = subprocess.run([vulkan, "--summary"], capture_output=True, text=True, timeout=8)
+                output = result.stdout or ""
+                devices = list(dict.fromkeys(name.strip() for name in re.findall(r"deviceName\s*=\s*(.+)", output)))
+                if result.returncode == 0 and devices:
+                    add("ok", "Vulkan", "; ".join(devices)[:160])
+                elif result.returncode == 0:
+                    add("warn", "Vulkan", "vulkaninfo ran but listed no GPUs", "Install the Vulkan driver for your GPU (Mesa for AMD/Intel).")
+                else:
+                    first_error = next((line.strip() for line in (result.stderr or output).splitlines() if line.strip() and not set(line.strip()) <= {"="}), "")
+                    add("fail", "Vulkan", first_error[:160] or f"vulkaninfo exit code {result.returncode}",
+                        "Install or repair your GPU's Vulkan driver, then reboot.")
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                add("fail", "Vulkan", str(exc), "Run `vulkaninfo --summary` in a terminal to see the error.")
+        else:
+            add("info", "Vulkan", "vulkaninfo isn't installed, so Goop can't confirm Vulkan works",
+                "Install it to enable this check: sudo dnf install vulkan-tools")
+        free_targets = [path for path in (game_dir if game_ok else "", os.path.expanduser("~")) if path]
+        lowest = None
+        for path in dict.fromkeys(free_targets):
+            try:
+                free = shutil.disk_usage(path).free
+            except OSError:
+                continue
+            if lowest is None or free < lowest[0]:
+                lowest = (free, path)
+        if lowest:
+            free_gb = lowest[0] / (1024 ** 3)
+            add("ok" if free_gb >= 10 else "warn", "Free disk space", f"{free_gb:.0f} GB free on the drive with {('the game' if lowest[1] == game_dir else 'your home folder')}",
+                "Free up space: shader caches and saves need room, and a full disk crashes games.")
+        audio = shutil.which("wpctl") or shutil.which("pactl")
+        add("ok" if audio else "info", "Audio", "PipeWire / PulseAudio tools found" if audio else "wpctl and pactl not found",
+            "Install wireplumber so Goop can help diagnose sound problems.")
+        if inputs.get("gamemode"):
+            add("ok" if shutil.which("gamemoderun") else "fail", "GameMode", "gamemoderun found" if shutil.which("gamemoderun") else "Turned on, but gamemoderun is missing",
+                "Install it (sudo dnf install gamemode) or turn it off in Settings.")
+        if inputs.get("mangohud"):
+            add("ok" if shutil.which("mangohud") else "fail", "MangoHud", "mangohud found" if shutil.which("mangohud") else "Turned on, but mangohud is missing",
+                "Install it (sudo dnf install mangohud) or turn it off in Settings.")
+        identity = self._collect_system_identity()
+        replay, layer = self._find_fossilize_replay(), self._find_fossilize_layer()
+        add("ok" if replay and layer else "info", "Shader pre-compiler",
+            "Fossilize layer and fossilize-replay found" if replay and layer else
+            "Fossilize isn't installed, so shaders can't be precompiled yet (the dedicated cache still works)",
+            "Install Valve's Fossilize (layer + fossilize-replay) to enable precompiling.")
+        add("info", "System", f"{identity.get('os_name', 'Linux')} · kernel {identity.get('kernel', 'unknown')}")
+        marker = {"ok": "OK", "warn": "CHECK", "fail": "CHECK", "info": "INFO"}
+        report = {
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "goop_version": GOOP_VERSION,
+            "hardware": identity,
+            "checks": [f"[{marker[item['status']]}] {item['title']}: {item['detail']}" for item in items],
+            "items": items,
+        }
+        return items, report
+
+    def diagnose_log_excerpt(self):
+        text = self.compatibility_log_input.get("1.0", "end").strip()
+        for widget in self.diag_explain_frame.winfo_children():
+            widget.destroy()
+        if not text:
+            results = [("info", "Nothing to explain yet", "Paste part of a log above, or click Use activity log.", [])]
+        else:
+            found = _match_known_messages(text)
+            if found:
+                results = [
+                    ("fail" if item["severity"] == "Error" else "warn" if item["severity"] == "Warning" else "info",
+                     item["title"], item["details"], item["actions"]) for item in found
+                ]
+                order = {"fail": 0, "warn": 1, "info": 2}
+                results.sort(key=lambda result: order[result[0]])
+            else:
+                results = [("info", "No known problem found",
+                            "Goop doesn't guess. Look for the first error before the failure, and include the last 30-50 log lines and whether the game window appeared when asking for help.", [])]
+        labels = {"fail": ("Error", DANGER), "warn": ("Warning", WARNING), "info": ("Info", PINK)}
+        for index, (tone, title, detail, actions) in enumerate(results):
+            label, color = labels[tone]
+            card = ctk.CTkFrame(self.diag_explain_frame, fg_color=INPUT_BG, corner_radius=12)
+            card.grid(row=index, column=0, sticky="ew", pady=(0, 8))
+            card.grid_columnconfigure(1, weight=1)
+            ctk.CTkLabel(card, text=label, height=24, width=74, corner_radius=12, fg_color=_blend(INPUT_BG, color, 0.18), text_color=color,
+                         font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).grid(row=0, column=0, sticky="nw", padx=(14, 10), pady=12)
+            ctk.CTkLabel(card, text=title, text_color=TEXT, anchor="w", font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold")).grid(row=0, column=1, sticky="w", pady=(12, 0), padx=(0, 14))
+            ctk.CTkLabel(card, text=detail, text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=760,
+                         font=(UI_FONT, 12)).grid(row=1, column=1, sticky="w", padx=(0, 14), pady=(2, 4 if actions else 12))
+            for action_index, action in enumerate(actions):
+                ctk.CTkLabel(card, text="→ " + action.replace("`", ""), text_color=TEXT, anchor="w", justify="left", wraplength=760,
+                             font=(UI_FONT, 12)).grid(row=2 + action_index, column=1, sticky="w", padx=(0, 14),
+                                                      pady=(2, 12 if action_index == len(actions) - 1 else 0))
+
+    def diagnose_console_log(self):
+        """Send the end of the activity log to the Compatibility page and explain it."""
+        lines = self.log_box.get("1.0", "end").strip().splitlines()[-400:]
+        if not lines:
+            self.log("ℹ️ The activity log is empty; there is nothing to diagnose yet.")
+            return
+        self.compatibility_log_input.delete("1.0", "end")
+        self.compatibility_log_input.insert("1.0", "\n".join(lines))
+        self.switch_view("🛠 Compatibility")
+        self.diagnose_log_excerpt()
+
+    def _log_auto_diagnosis(self, lines):
+        """After a failed run, point out known error signatures found in its output."""
+        findings = [
+            item for item in _match_known_messages("\n".join(lines or []))
+            if not item["severity"].startswith("Informational")
+        ]
+        if findings:
+            self.log("🔎 Goop recognised known problem(s) in that run's output:")
+            for item in findings:
+                self.log(f"   • {item['title']} — {item['actions'][0]}")
+            self.log("   Click Diagnose in the activity log (or open Compatibility) for full details.")
+        else:
+            self.log("🔎 No known error signature matched that run. Click Diagnose to review the output, and look for the first error before the failure.")
+
+    def export_diagnostic_report(self):
+        report = getattr(self, "last_diagnostic_report", None)
+        if not report:
+            try:
+                _checks, report = self._compute_compatibility_checks(self._gather_compat_inputs())
+            except Exception as exc:
+                self.log(f"❌ Could not build the diagnostic report: {exc}")
+                return
+            self.last_diagnostic_report = report
+        path = filedialog.asksaveasfilename(
+            title="Export Goop diagnostic report", defaultextension=".json",
+            initialfile="goop_gta_vi_diagnostics.json", filetypes=[("JSON files", "*.json")]
+        )
+        if not path:
+            return
+        try:
+            # Home-folder paths are written as ~ so the file is safer to share.
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(_scrub_home(report), handle, indent=2)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+            self.log(f"✅ Diagnostic report exported to {path}")
+        except OSError as exc:
+            self.log(f"❌ Could not export diagnostic report: {exc}")
+
+    @staticmethod
+    def _read_text_file(path):
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                return handle.read().strip()
+        except (OSError, UnicodeError):
+            return ""
+
+    @classmethod
+    def _read_int_file(cls, path):
+        raw = cls._read_text_file(path)
+        try:
+            return int(raw, 0) if raw.lower().startswith("0x") else int(raw)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _read_cpu_counters():
+        try:
+            with open("/proc/stat", "r", encoding="ascii") as handle:
+                fields = handle.readline().split()
+            if not fields or fields[0] != "cpu":
+                return None
+            values = [int(value) for value in fields[1:]]
+            total = sum(values)
+            idle = (values[3] if len(values) > 3 else 0) + (values[4] if len(values) > 4 else 0)
+            return total, idle
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def _read_memory_metrics(self):
+        values = {}
+        try:
+            with open("/proc/meminfo", "r", encoding="ascii") as handle:
+                for line in handle:
+                    if ":" not in line:
+                        continue
+                    key, rest = line.split(":", 1)
+                    parts = rest.split()
+                    if parts and key in {"MemTotal", "MemAvailable"}:
+                        values[key] = int(parts[0]) * 1024
+        except (OSError, ValueError):
+            return None, None, None
+        total = values.get("MemTotal")
+        available = values.get("MemAvailable")
+        if not total or available is None:
+            return None, None, None
+        used = max(0, total - available)
+        return used, total, (used / total * 100.0 if total else None)
+
+    def _read_process_group_metrics(self, pgid):
+        if not pgid:
+            return None, None
+        ticks = 0
+        rss_pages = 0
+        found = False
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        try:
+            entries = os.listdir("/proc")
+        except OSError:
+            return None, None
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            stat_text = self._read_text_file(f"/proc/{entry}/stat")
+            if not stat_text:
+                continue
+            # The comm field is parenthesized and may itself contain spaces or ')'.
+            close_paren = stat_text.rfind(")")
+            if close_paren < 0:
+                continue
+            fields = stat_text[close_paren + 1:].split()  # starts with field 3 (state)
+            if len(fields) < 22:
+                continue
+            try:
+                process_group = int(fields[2])  # stat field 5: pgrp
+                if process_group != int(pgid):
+                    continue
+                ticks += int(fields[11]) + int(fields[12])  # utime + stime
+                rss_pages += max(0, int(fields[21]))  # resident pages
+                found = True
+            except (ValueError, IndexError):
+                continue
+        if not found:
+            return None, None
+        return ticks, rss_pages * page_size
+
+    def _read_amd_gpu_metrics(self):
+        candidates = []
+        for card_path in glob.glob("/sys/class/drm/card[0-9]*"):
+            device_path = os.path.join(card_path, "device")
+            vendor = self._read_text_file(os.path.join(device_path, "vendor")).lower()
+            if vendor != "0x1002":
+                continue
+            total = self._read_int_file(os.path.join(device_path, "mem_info_vram_total"))
+            used = self._read_int_file(os.path.join(device_path, "mem_info_vram_used"))
+            busy = self._read_int_file(os.path.join(device_path, "gpu_busy_percent"))
+            product = self._read_text_file(os.path.join(device_path, "product_name"))
+            if not product:
+                device_id = self._read_text_file(os.path.join(device_path, "device"))
+                product = f"AMD GPU {device_id}" if device_id else os.path.basename(card_path)
+            temperature = None
+            temperature_label = "AMD hwmon sensor"
+            for hwmon in glob.glob(os.path.join(device_path, "hwmon", "hwmon*")):
+                sensor_files = sorted(glob.glob(os.path.join(hwmon, "temp*_input")))
+                selected = None
+                selected_label = None
+                for sensor_file in sensor_files:
+                    stem = sensor_file[:-6]
+                    label = self._read_text_file(stem + "_label")
+                    if selected is None:
+                        selected = sensor_file
+                        selected_label = label or "AMD hwmon sensor"
+                    if label and any(term in label.lower() for term in ("edge", "gpu", "junction")):
+                        selected = sensor_file
+                        selected_label = label
+                        break
+                if selected:
+                    raw_temp = self._read_int_file(selected)
+                    if raw_temp is not None:
+                        temperature = raw_temp / 1000.0
+                        temperature_label = selected_label or temperature_label
+                        break
+            candidates.append({
+                "name": product,
+                "vendor": "AMD",
+                "driver": "amdgpu",
+                "vram_total": total,
+                "vram_used": used,
+                "busy": max(0, min(100, busy)) if busy is not None else None,
+                "temperature": temperature,
+                "temperature_label": temperature_label,
+                "card": os.path.basename(card_path),
+            })
+        if not candidates:
+            return None
+        # Prefer the discrete AMD adapter with the largest exposed VRAM pool.
+        return max(candidates, key=lambda item: item.get("vram_total") or 0)
+
+    def _query_nvidia_gpu_metrics(self, timeout=1.5):
+        executable = shutil.which("nvidia-smi")
+        if not executable:
+            return None
+        query = [
+            executable,
+            "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,driver_version",
+            "--format=csv,noheader,nounits",
+        ]
+        result = subprocess.run(query, capture_output=True, text=True, timeout=timeout, check=False)
+        if result.returncode != 0:
+            raise RuntimeError((result.stderr or "nvidia-smi returned an error").strip())
+        rows = []
+        for line in result.stdout.splitlines():
+            fields = [part.strip() for part in line.split(",")]
+            if len(fields) < 6:
+                continue
+
+            def number(value):
+                value = value.strip()
+                if value.lower() in {"n/a", "[n/a]", "not supported", "[not supported]", ""}:
+                    return None
+                try:
+                    parsed = float(value)
+                    return parsed if math.isfinite(parsed) else None
+                except ValueError:
+                    return None
+
+            used_mb, total_mb = number(fields[3]), number(fields[4])
+            rows.append({
+                "name": fields[0] or "NVIDIA GPU",
+                "vendor": "NVIDIA",
+                "driver": fields[5] or "Unknown",
+                "busy": number(fields[1]),
+                "temperature": number(fields[2]),
+                "temperature_label": "NVIDIA GPU temperature",
+                "vram_used": int(used_mb * 1024 * 1024) if used_mb is not None else None,
+                "vram_total": int(total_mb * 1024 * 1024) if total_mb is not None else None,
+            })
+        return max(rows, key=lambda item: item.get("vram_total") or 0) if rows else None
+
+    def _refresh_nvidia_gpu_cache(self):
+        try:
+            metrics = self._query_nvidia_gpu_metrics()
+        except (OSError, subprocess.TimeoutExpired, RuntimeError):
+            metrics = None
+        with self._nvidia_gpu_lock:
+            if metrics is not None:
+                self._nvidia_gpu_cache = metrics
+            self._nvidia_gpu_cache_time = time.monotonic()
+            self._nvidia_gpu_refreshing = False
+
+    def _read_nvidia_gpu_metrics(self, blocking=False):
+        """Use nvidia-smi without blocking the one-second GUI refresh loop."""
+        if not shutil.which("nvidia-smi"):
+            return None
+        if not hasattr(self, "_nvidia_gpu_lock"):
+            self._nvidia_gpu_lock = threading.Lock()
+            self._nvidia_gpu_cache = None
+            self._nvidia_gpu_cache_time = 0.0
+            self._nvidia_gpu_refreshing = False
+
+        now = time.monotonic()
+        with self._nvidia_gpu_lock:
+            cache = dict(self._nvidia_gpu_cache) if self._nvidia_gpu_cache else None
+            fresh = cache is not None and now - self._nvidia_gpu_cache_time < 2.0
+            if not blocking and fresh:
+                return cache
+            if not blocking and not self._nvidia_gpu_refreshing and now - self._nvidia_gpu_cache_time >= 2.0:
+                self._nvidia_gpu_refreshing = True
+                threading.Thread(target=self._refresh_nvidia_gpu_cache, daemon=True).start()
+                return cache
+
+        if blocking:
+            try:
+                metrics = self._query_nvidia_gpu_metrics(timeout=2.5)
+            except (OSError, subprocess.TimeoutExpired, RuntimeError):
+                return cache
+            if metrics is not None:
+                with self._nvidia_gpu_lock:
+                    self._nvidia_gpu_cache = metrics
+                    self._nvidia_gpu_cache_time = time.monotonic()
+                return dict(metrics)
+        return cache
+
+    def _read_sysfs_gpu_identity(self):
+        """Fallback identity for Intel/NVIDIA/AMD adapters even without vendor tools."""
+        vendor_names = {"0x1002": "AMD", "0x10de": "NVIDIA", "0x8086": "Intel"}
+        candidates = []
+        for card_path in glob.glob("/sys/class/drm/card[0-9]*"):
+            device_path = os.path.join(card_path, "device")
+            vendor_id = self._read_text_file(os.path.join(device_path, "vendor")).lower()
+            vendor_name = vendor_names.get(vendor_id)
+            if not vendor_name:
+                continue
+            product = self._read_text_file(os.path.join(device_path, "product_name"))
+            device_id = self._read_text_file(os.path.join(device_path, "device"))
+            if not product:
+                product = f"{vendor_name} GPU {device_id}" if device_id else f"{vendor_name} GPU"
+            try:
+                driver = os.path.basename(os.path.realpath(os.path.join(device_path, "driver"))) or "Unknown"
+            except OSError:
+                driver = "Unknown"
+            candidates.append({
+                "name": product,
+                "vendor": vendor_name,
+                "driver": driver,
+                "vram_total": self._read_int_file(os.path.join(device_path, "mem_info_vram_total")),
+                "vram_used": self._read_int_file(os.path.join(device_path, "mem_info_vram_used")),
+                "busy": self._read_int_file(os.path.join(device_path, "gpu_busy_percent")),
+                "temperature": None,
+                "temperature_label": "Driver temperature telemetry unavailable",
+            })
+        return max(candidates, key=lambda item: item.get("vram_total") or 0) if candidates else None
+
+    def _read_gpu_metrics(self, blocking=False):
+        """Choose the highest-memory visible adapter, with AMD, NVIDIA and sysfs support."""
+        candidates = []
+        amd = self._read_amd_gpu_metrics()
+        if amd:
+            candidates.append(amd)
+        nvidia = self._read_nvidia_gpu_metrics(blocking=blocking)
+        if nvidia:
+            candidates.append(nvidia)
+        if candidates:
+            return max(candidates, key=lambda item: item.get("vram_total") or 0)
+        return self._read_sysfs_gpu_identity()
+
+    @staticmethod
+    def _is_generic_gpu_name(value):
+        name = str(value or "").strip().casefold()
+        return not name or name in {"unknown gpu", "amd gpu", "nvidia gpu", "intel gpu"} or bool(
+            re.fullmatch(r"(?:amd|nvidia|intel) gpu (?:0x)?[0-9a-f]+", name)
+        )
+
+    @staticmethod
+    def _format_bytes_gib(value):
+        if value is None:
+            return "Unavailable"
+        return f"{value / (1024 ** 3):.1f} GB"
+
+    @staticmethod
+    def _format_duration(seconds):
+        seconds = max(0, int(seconds or 0))
+        hours, remainder = divmod(seconds, 3600)
+        minutes, secs = divmod(remainder, 60)
+        return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+    def _start_performance_session(self, runner_file, game_exe, benchmark_profile="", benchmark_scenario="", benchmark_warmup_seconds=60, launch_configuration=None):
+        with self.perf_lock:
+            self.perf_fps_samples.clear()
+            self.perf_frame_samples.clear()
+            self.perf_frame_stats = {}
+            self.perf_history.clear()
+            self.perf_runner_gpu_pct = None
+            self.perf_runner_vram_used_mb = None
+            self._group_cpu_previous = None
+            self.perf_session = {
+                "active": True,
+                "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "started_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "started_monotonic": time.monotonic(),
+                "port": self.preset_var.get(),
+                "runner_file": runner_file,
+                "game_exe": game_exe,
+                "benchmark_profile": benchmark_profile.strip(),
+                "benchmark_scenario": benchmark_scenario.strip(),
+                "benchmark_warmup_seconds": benchmark_warmup_seconds,
+                "launch_configuration": launch_configuration or {},
+                "hardware_identity": self._collect_system_identity(),
+                "observed_game_settings": {},
+                "port_version": None,
+                "pgid": None,
+                "fps_samples": [],
+                "frame_stats_samples": [],
+                "mangohud_requested": bool(launch_configuration.get("mangohud_requested", False)) if isinstance(launch_configuration, dict) else False,
+                "gamemode_requested": bool(launch_configuration.get("gamemode_requested", False)) if isinstance(launch_configuration, dict) else False,
+                "mangohud_csv_dir": launch_configuration.get("mangohud_csv_dir") if isinstance(launch_configuration, dict) else None,
+                "mangohud_summary": None,
+            }
+        self._ui_call(self._render_performance_metrics)
+
+    # About two hours of once-per-second runner telemetry per session.
+    SESSION_FPS_SAMPLE_CAP = 7200
+    SESSION_FRAME_SAMPLE_CAP = 7200
+
+    def _capture_runner_telemetry(self, message):
+        clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", str(message))
+        fps_match = re.search(r"(?P<fps>\d+(?:\.\d+)?)\s+fps,\s*(?P<ms>\d+(?:\.\d+)?)\s*ms/frame", clean, re.I)
+        frame_match = re.search(
+            r"median\s+(\d+(?:\.\d+)?).*?95th percentile\s+(\d+(?:\.\d+)?).*?99th\s+(\d+(?:\.\d+)?)",
+            clean, re.I
+        )
+        gpu_match = re.search(r"card about\s+(\d+(?:\.\d+)?)%\s+busy", clean, re.I)
+        vram_match = re.search(r"card's own in use\s+(\d+(?:\.\d+)?)\s+MB", clean, re.I)
+        version_match = re.search(r"\blarp\s+build\s+(v?\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9._-]+)?)", clean, re.I)
+        adapter_match = re.search(
+            r"selected high-performance adapter\s+adapter=(?P<name>.+?)\s+vendor=(?P<vendor>0x[0-9a-f]+).*?vram_mb=(?P<vram>\d+)",
+            clean, re.I,
+        )
+        options_match = re.search(r"options set:\s*(?:\d+\s+of\s+\d+\s+options set:\s*)?([^;]+)", clean, re.I)
+        fixed_match = re.search(r"fixed by the environment:\s*([^;]+)", clean, re.I)
+        observed_settings = {}
+        for captured in (options_match.group(1) if options_match else "", fixed_match.group(1) if fixed_match else ""):
+            for fragment in captured.split(","):
+                if "=" in fragment:
+                    key, value = fragment.split("=", 1)
+                    key = key.strip().lower()
+                    value = value.strip()
+                    if re.fullmatch(r"[a-z][a-z0-9_]*", key) and value:
+                        observed_settings[key] = value
+        with self.perf_lock:
+            if fps_match:
+                sample = {
+                    "time": datetime.now().astimezone().isoformat(timespec="seconds"),
+                    "elapsed_seconds": max(0.0, time.monotonic() - self.perf_session.get("started_monotonic", time.monotonic())) if self.perf_session else 0.0,
+                    "fps": float(fps_match.group("fps")),
+                    "frame_ms": float(fps_match.group("ms")),
+                }
+                self.perf_fps_samples.append(sample)
+                if self.perf_session and self.perf_session.get("active"):
+                    self.perf_session["fps_samples"].append(sample)
+                    # The old 600-sample cap silently dropped the start of any run
+                    # longer than ~10 minutes, so long benchmarks only averaged their end.
+                    if len(self.perf_session["fps_samples"]) > self.SESSION_FPS_SAMPLE_CAP:
+                        del self.perf_session["fps_samples"][:-self.SESSION_FPS_SAMPLE_CAP]
+            if frame_match:
+                frame_sample = {
+                    "time": datetime.now().astimezone().isoformat(timespec="seconds"),
+                    "elapsed_seconds": max(0.0, time.monotonic() - self.perf_session.get("started_monotonic", time.monotonic())) if self.perf_session else 0.0,
+                    "median_ms": float(frame_match.group(1)),
+                    "p95_ms": float(frame_match.group(2)),
+                    "p99_ms": float(frame_match.group(3)),
+                }
+                self.perf_frame_stats = {key: value for key, value in frame_sample.items() if key != "time"}
+                self.perf_frame_samples.append(frame_sample)
+                if self.perf_session and self.perf_session.get("active"):
+                    self.perf_session["frame_stats_samples"].append(frame_sample)
+                    if len(self.perf_session["frame_stats_samples"]) > self.SESSION_FRAME_SAMPLE_CAP:
+                        del self.perf_session["frame_stats_samples"][:-self.SESSION_FRAME_SAMPLE_CAP]
+            if version_match and self.perf_session and self.perf_session.get("active"):
+                self.perf_session["port_version"] = version_match.group(1)
+            if adapter_match and self.perf_session and self.perf_session.get("active"):
+                vendor_names = {"0x1002": "AMD", "0x10de": "NVIDIA", "0x8086": "Intel"}
+                self.perf_session["observed_gpu_adapter"] = {
+                    "name": adapter_match.group("name").strip(),
+                    "vendor": vendor_names.get(adapter_match.group("vendor").lower(), "Unknown"),
+                    "vendor_id": adapter_match.group("vendor").lower(),
+                    "vram_bytes": int(adapter_match.group("vram")) * 1024 * 1024,
+                }
+            if observed_settings and self.perf_session and self.perf_session.get("active"):
+                self.perf_session.setdefault("observed_game_settings", {}).update(observed_settings)
+            if gpu_match:
+                self.perf_runner_gpu_pct = float(gpu_match.group(1))
+            if vram_match:
+                self.perf_runner_vram_used_mb = float(vram_match.group(1))
+
+    def _collect_performance_metrics(self):
+        cpu_usage = None
+        current_cpu = self._read_cpu_counters()
+        if current_cpu and self._cpu_previous:
+            total_delta = current_cpu[0] - self._cpu_previous[0]
+            idle_delta = current_cpu[1] - self._cpu_previous[1]
+            if total_delta > 0:
+                cpu_usage = max(0.0, min(100.0, (total_delta - idle_delta) / total_delta * 100.0))
+        if current_cpu:
+            self._cpu_previous = current_cpu
+
+        ram_used, ram_total, ram_percent = self._read_memory_metrics()
+        gpu = self._read_gpu_metrics()
+        with self.perf_lock:
+            if self.perf_session and self.perf_session.get("active"):
+                identity = self.perf_session.setdefault("hardware_identity", {})
+                observed_adapter = self.perf_session.get("observed_gpu_adapter")
+                if isinstance(observed_adapter, dict):
+                    identity["gpu_model"] = observed_adapter.get("name") or identity.get("gpu_model")
+                    identity["gpu_vendor"] = observed_adapter.get("vendor") or identity.get("gpu_vendor")
+                    identity["gpu_vram_bytes"] = observed_adapter.get("vram_bytes") or identity.get("gpu_vram_bytes")
+                elif gpu and self._is_generic_gpu_name(identity.get("gpu_model")) and not self._is_generic_gpu_name(gpu.get("name")):
+                    # NVIDIA's nvidia-smi probe is asynchronous. Upgrade the early
+                    # sysfs fallback once its exact adapter name becomes available.
+                    identity["gpu_model"] = gpu.get("name")
+                    identity["gpu_vendor"] = gpu.get("vendor") or identity.get("gpu_vendor")
+                    identity["gpu_driver"] = gpu.get("driver") or identity.get("gpu_driver")
+                    identity["gpu_vram_bytes"] = gpu.get("vram_total") or identity.get("gpu_vram_bytes")
+            session = dict(self.perf_session) if self.perf_session else None
+            fps_samples = list(self.perf_fps_samples)
+            frame_stats = dict(self.perf_frame_stats)
+            fallback_gpu_pct = self.perf_runner_gpu_pct
+            fallback_vram = self.perf_runner_vram_used_mb
+        process_cpu = None
+        process_memory = None
+        pgid = session.get("pgid") if session and session.get("active") else None
+        if pgid:
+            group_ticks, group_memory = self._read_process_group_metrics(pgid)
+            process_memory = group_memory
+            if group_ticks is not None and current_cpu and self._group_cpu_previous:
+                group_delta = group_ticks - self._group_cpu_previous[0]
+                total_delta = current_cpu[0] - self._group_cpu_previous[1]
+                if total_delta > 0:
+                    process_cpu = max(0.0, group_delta / total_delta * (os.cpu_count() or 1) * 100.0)
+            if group_ticks is not None and current_cpu:
+                self._group_cpu_previous = (group_ticks, current_cpu[0])
+        else:
+            self._group_cpu_previous = None
+
+        fps_values = [sample["fps"] for sample in fps_samples if isinstance(sample, dict) and "fps" in sample]
+        latest_fps = fps_values[-1] if fps_values else None
+        average_fps = sum(fps_values) / len(fps_values) if fps_values else None
+        active = bool(session and session.get("active"))
+        elapsed = (time.monotonic() - session.get("started_monotonic", time.monotonic())) if active else (session.get("duration_seconds") if session else None)
+
+        gpu_name = gpu.get("name") if gpu else "No supported GPU telemetry source found"
+        gpu_busy = gpu.get("busy") if gpu else None
+        gpu_temperature = gpu.get("temperature") if gpu else None
+        gpu_temperature_label = gpu.get("temperature_label") if gpu else ""
+        vram_used = gpu.get("vram_used") if gpu else None
+        vram_total = gpu.get("vram_total") if gpu else None
+        observed_adapter = (session or {}).get("observed_gpu_adapter") if isinstance(session, dict) else None
+        if isinstance(observed_adapter, dict):
+            # Prefer the adapter the game layer says it actually selected. The
+            # host's largest-visible-GPU heuristic can be wrong on multi-GPU PCs.
+            gpu_name = observed_adapter.get("name") or gpu_name
+            if fallback_gpu_pct is not None:
+                gpu_busy = fallback_gpu_pct
+            if fallback_vram is not None:
+                vram_used = int(fallback_vram * 1024 * 1024)
+            vram_total = observed_adapter.get("vram_bytes") or vram_total
+            detected_name = str((gpu or {}).get("name") or "").casefold()
+            selected_name = str(observed_adapter.get("name") or "").casefold()
+            if gpu_temperature is not None and detected_name and selected_name and detected_name != selected_name:
+                gpu_temperature = None
+                gpu_temperature_label = "Temperature telemetry belongs to a different detected adapter; game-selected adapter temperature is unavailable"
+        else:
+            if gpu_busy is None:
+                gpu_busy = fallback_gpu_pct
+            if vram_used is None and fallback_vram is not None:
+                vram_used = int(fallback_vram * 1024 * 1024)
+        if not vram_total and vram_used is not None:
+            vram_total = None
+
+        metrics = {
+            "active": active,
+            "session": session,
+            "elapsed": elapsed,
+            "fps": latest_fps,
+            "fps_average": average_fps,
+            "fps_count": len(fps_values),
+            "frame_stats": frame_stats,
+            "mangohud_summary": (session or {}).get("mangohud_summary") if isinstance(session, dict) else None,
+            "cpu": cpu_usage,
+            "process_cpu": process_cpu,
+            "ram_used": ram_used,
+            "ram_total": ram_total,
+            "ram_percent": ram_percent,
+            "process_memory": process_memory,
+            "gpu_name": gpu_name,
+            "gpu_busy": gpu_busy,
+            "gpu_temperature": gpu_temperature,
+            "gpu_temperature_label": gpu_temperature_label,
+            "vram_used": vram_used,
+            "vram_total": vram_total,
+        }
+        if active:
+            with self.perf_lock:
+                self.perf_history.append({
+                    "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "elapsed_seconds": max(0.0, time.monotonic() - session.get("started_monotonic", time.monotonic())),
+                    "cpu_percent": cpu_usage,
+                    "game_cpu_percent": process_cpu,
+                    "ram_used_bytes": ram_used,
+                    "game_memory_bytes": process_memory,
+                    "gpu_percent": gpu_busy,
+                    "gpu_temp_c": metrics["gpu_temperature"],
+                    "vram_used_bytes": vram_used,
+                    "fps": latest_fps,
+                })
+        return metrics
+
+    def _render_performance_metrics(self, metrics=None):
+        if not hasattr(self, "performance_labels"):
+            return
+        if metrics is None:
+            metrics = self._collect_performance_metrics()
+        session = metrics.get("session") or {}
+        active = metrics.get("active", False)
+        if active:
+            port = session.get("port", "GTA VI port")
+            self.performance_session_label.configure(
+                text=f"● SESSION RUNNING  |  {port}", text_color=SUCCESS
+            )
+            self.performance_session_detail.configure(
+                text=f"Elapsed {self._format_duration(metrics.get('elapsed'))}  ·  Started {str(session.get('started_at', 'unknown'))[11:16] or 'just now'}"
+            )
+        elif session:
+            self.performance_session_label.configure(
+                text=f"Last session complete  |  {session.get('port', 'GTA VI port')}", text_color=TEXT_MUTED
+            )
+            self.performance_session_detail.configure(
+                text=f"Duration {self._format_duration(metrics.get('elapsed'))}  ·  History saved under ~/GoopLauncherV2/performance/sessions"
+            )
+        elif self.benchmark_history_items:
+            latest = self.benchmark_history_items[0]
+            fps = latest.get("benchmark_fps_average")
+            when = str(latest.get("started_at", ""))[:16].replace("T", " at ")
+            self.performance_session_label.configure(text=f"Last played {when}", text_color=TEXT)
+            self.performance_session_detail.configure(
+                text=f"{latest.get('port', 'GTA VI')} · {self._format_duration(latest.get('duration_seconds'))}"
+                + (f" · averaged {fps:.0f} FPS" if isinstance(fps, (int, float)) else "")
+                + " · live stats appear here while the game runs"
+            )
+        else:
+            self.performance_session_label.configure(
+                text="No GTA VI session recorded yet.", text_color=TEXT_MUTED
+            )
+            self.performance_session_detail.configure(
+                text="Launch GTA VI from the Play page to start a monitored session."
+            )
+
+        frame = metrics.get("frame_stats") or {}
+        if metrics.get("fps") is None:
+            fps_value, fps_detail = "—", "Waiting for runner FPS telemetry"
+        else:
+            fps_value = f"{metrics['fps']:.1f} FPS"
+            fps_detail = f"Latest LARP sample · {metrics.get('fps_count', 0)} sample(s) this session"
+        if metrics.get("fps_average") is None:
+            avg_value, avg_detail = "—", "No FPS samples received yet"
+        else:
+            avg_value = f"{metrics['fps_average']:.1f} FPS"
+            avg_detail = f"Mean of {metrics.get('fps_count', 0)} reported samples; not a per-frame average"
+        if frame:
+            frame_value = f"{frame['p95_ms']:.1f} / {frame['p99_ms']:.1f} ms"
+            frame_detail = f"Median {frame['median_ms']:.1f} ms · p95 / p99 from latest LARP window"
+        else:
+            frame_value, frame_detail = "—", "Waiting for LARP frame-pacing telemetry"
+
+        gpu_value = f"{metrics['gpu_busy']:.0f}%" if metrics.get("gpu_busy") is not None else "Unavailable"
+        gpu_detail = metrics.get("gpu_name", "No supported GPU telemetry source found")
+        temp_value = f"{metrics['gpu_temperature']:.0f} °C" if metrics.get("gpu_temperature") is not None else "Unavailable"
+        temp_detail = metrics.get("gpu_temperature_label") or "GPU temperature sensor not exposed"
+        if metrics.get("vram_used") is not None:
+            vram_value = self._format_bytes_gib(metrics["vram_used"])
+            if metrics.get("vram_total"):
+                vram_detail = f"of {self._format_bytes_gib(metrics['vram_total'])} dedicated VRAM"
+            else:
+                vram_detail = "VRAM used reported by the available driver telemetry"
+        else:
+            vram_value, vram_detail = "Unavailable", "GPU VRAM counters not exposed"
+        cpu_value = f"{metrics['cpu']:.0f}%" if metrics.get("cpu") is not None else "Unavailable"
+        cpu_detail = f"Game process group: {metrics['process_cpu']:.1f}% CPU" if metrics.get("process_cpu") is not None else "Whole-system CPU usage"
+        if metrics.get("ram_used") is not None:
+            ram_value = f"{self._format_bytes_gib(metrics['ram_used'])} / {self._format_bytes_gib(metrics['ram_total'])}"
+            ram_detail = f"{metrics['ram_percent']:.0f}% physical RAM in use"
+        else:
+            ram_value, ram_detail = "Unavailable", "/proc/meminfo could not be read"
+        game_mem_value = self._format_bytes_gib(metrics.get("process_memory"))
+        game_mem_detail = "Summed RSS for the launched process group; shared pages may be counted more than once" if metrics.get("process_memory") is not None else "Available while the port process group is running"
+        mango_summary = metrics.get("mangohud_summary") if isinstance(metrics.get("mangohud_summary"), dict) else {}
+        mango_one_low = mango_summary.get("one_percent_low_fps")
+        if isinstance(mango_one_low, (int, float)) and mango_summary.get("confidence_eligible"):
+            mango_value = f"{mango_one_low:.1f} FPS"
+            mango_detail = f"MangoHud · {mango_summary.get('frame_time_samples', 0):,} post-warm-up frame-time samples"
+        elif active and session.get("mangohud_requested"):
+            mango_value, mango_detail = "Recording", "MangoHud CSV is imported after the game exits"
+        elif session.get("mangohud_requested") and mango_summary:
+            mango_value = "Insufficient data"
+            mango_detail = f"{mango_summary.get('frame_time_samples', 0):,} frame-time samples; Goop requires {MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS:,} for a confident 1% low"
+        elif session.get("mangohud_requested"):
+            mango_value, mango_detail = "Not captured", "No usable MangoHud frametime CSV was found; check the Vulkan overlay layer and MangoHud logs"
+        else:
+            mango_value, mango_detail = "—", "Turn on MangoHud in Settings → Performance tracking"
+
+        values = {
+            "fps": (fps_value, fps_detail),
+            "fps_avg": (avg_value, avg_detail),
+            "frame": (frame_value, frame_detail),
+            "gpu": (gpu_value, gpu_detail),
+            "gpu_temp": (temp_value, temp_detail),
+            "vram": (vram_value, vram_detail),
+            "cpu": (cpu_value, cpu_detail),
+            "ram": (ram_value, ram_detail),
+            "game_mem": (game_mem_value, game_mem_detail),
+            "mango_1_low": (mango_value, mango_detail),
+        }
+        for key, (value, detail) in values.items():
+            labels = self.performance_labels.get(key)
+            if labels:
+                labels[0].configure(text=value)
+                labels[1].configure(text=detail)
+        self._draw_performance_graph()
+
+    def _draw_performance_graph(self):
+        canvas = getattr(self, "performance_graph", None)
+        if canvas is None:
+            return
+        try:
+            width = max(300, canvas.winfo_width())
+            height = max(160, canvas.winfo_height())
+            canvas.delete("all")
+            left, right, top, bottom = 54, width - 18, 18, height - 32
+            plot_width = max(20, right - left)
+            plot_height = max(20, bottom - top)
+            with self.perf_lock:
+                live = [item for item in self.perf_fps_samples if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))]
+                running = bool(self.perf_session and self.perf_session.get("active"))
+            caption = None
+            if live and (running or not self._selected_history_path):
+                samples = [item["fps"] for item in live][-120:]
+                caption = f"Last {len(samples)} reports from {'the running' if running else 'the most recent'} session"
+            else:
+                # Nothing live: chart the session selected in "Your sessions".
+                selected = next((item for item in self.benchmark_history_items if item.get("path") == self._selected_history_path), None)
+                raw = ((selected or {}).get("session") or {}).get("fps_samples") or []
+                values = [item["fps"] for item in raw if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))]
+                step = max(1, math.ceil(len(values) / 240))
+                samples = [statistics.mean(values[i:i + step]) for i in range(0, len(values), step)]
+                if selected and samples:
+                    duration = self._format_duration(selected.get("duration_seconds"))
+                    caption = f"Whole session from {str(selected.get('started_at', ''))[:16].replace('T', ' ')} · {duration}"
+            if not samples:
+                canvas.create_text(
+                    width / 2, height / 2,
+                    text="Waiting for the port to report FPS…" if running else "Play a session to see its frame rate here.",
+                    fill=TEXT_MUTED, font=(UI_FONT, 12)
+                )
+                return
+            ceiling = max(60.0, math.ceil(max(samples) / 10.0) * 10.0)
+            for step in range(5):
+                y = top + plot_height * step / 4
+                value = ceiling * (1 - step / 4)
+                canvas.create_line(left, y, right, y, fill=BORDER_COLOR, dash=(2, 4))
+                canvas.create_text(left - 9, y, text=f"{value:.0f}", fill=TEXT_MUTED, anchor="e", font=(UI_FONT, 9))
+            canvas.create_text(left, 7, text="FPS", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9, "bold"))
+            visible = samples
+            points = []
+            for index, value in enumerate(visible):
+                x = left + (plot_width * index / max(1, len(visible) - 1))
+                y = bottom - (max(0.0, min(ceiling, value)) / ceiling) * plot_height
+                points.extend((x, y))
+            if len(points) >= 4:
+                # Soft filled area under the line, then the line itself.
+                canvas.create_polygon(left, bottom, *points, points[-2], bottom, fill=PINK_SOFT, outline="")
+                canvas.create_line(*points, fill=PINK, width=2, smooth=False)
+                canvas.create_oval(points[-2] - 4, points[-1] - 4, points[-2] + 4, points[-1] + 4, fill=PINK, outline="")
+            canvas.create_text(left, height - 10, text=caption or "", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9))
+        except Exception:
+            # The graph should never interrupt launching or telemetry collection.
+            return
+
+    @staticmethod
+    def _mangohud_number(value):
+        if value is None:
+            return None
+        text_value = str(value).strip()
+        if not text_value or text_value.casefold() in {"n/a", "na", "none", "-", "nan", "inf", "infinity"}:
+            return None
+        try:
+            number = float(text_value)
+        except (TypeError, ValueError):
+            return None
+        return number if math.isfinite(number) else None
+
+    @staticmethod
+    def _percentile_nearest_rank(values, percentile):
+        if not values:
+            return None
+        ordered = sorted(float(value) for value in values)
+        index = max(0, min(len(ordered) - 1, math.ceil(percentile * len(ordered)) - 1))
+        return ordered[index]
+
+    @staticmethod
+    def _build_mangohud_config(csv_dir):
+        """Build a private MangoHud config with a standard, parseable CSV header."""
+        return "\n".join([
+            "autostart_log=1",
+            "log_duration=0",
+            "log_interval=0",
+            f"output_folder={csv_dir}",
+            # Keep the standard CSV format: log_versioning adds metadata rows
+            # ahead of the column header and has varied across MangoHud versions.
+            "benchmark_percentiles=99,AVG,1,0.1",
+            "fps",
+            "frametime",
+            "gpu_stats",
+            "gpu_temp",
+            "cpu_stats",
+            "cpu_temp",
+            "vram",
+            "ram",
+            "",
+        ])
+
+    def _import_mangohud_csv(self, session):
+        """Import one best-matching MangoHud CSV; never merge multiple process logs.
+
+        Some MangoHud builds prepend version/system metadata before the CSV column
+        header. Scan for the actual metric header rather than assuming it is row 1.
+        """
+        csv_dir = session.get("mangohud_csv_dir") if isinstance(session, dict) else None
+        if not csv_dir or not os.path.isdir(csv_dir):
+            return None
+
+        frame_header_names = {"frametime", "frame_time", "frametime_ms"}
+        fps_header_names = {"fps", "framerate"}
+        candidates = []
+        for path in glob.glob(os.path.join(csv_dir, "*.csv")):
+            try:
+                with open(path, "r", encoding="utf-8-sig", newline="") as handle:
+                    header = None
+                    row_reader = csv.reader(handle)
+                    # Metadata/version rows are ignored until the real metric
+                    # header is found. Requiring at least two fields avoids
+                    # mistaking a one-cell note for a CSV header.
+                    for row in row_reader:
+                        normalized = {str(name).strip().casefold() for name in row if name is not None}
+                        if len(row) >= 2 and (normalized & frame_header_names or normalized & fps_header_names):
+                            header = row
+                            break
+                    if not header:
+                        continue
+                    names = {
+                        str(name).strip().casefold(): name
+                        for name in header if name is not None
+                    }
+                    frame_key = next((names[key] for key in frame_header_names if key in names), None)
+                    fps_key = next((names[key] for key in fps_header_names if key in names), None)
+                    if not frame_key and not fps_key:
+                        continue
+
+                    frame_times = []
+                    fps_values = []
+                    elapsed_ms = 0.0
+                    warmup_ms = max(0, int(session.get("benchmark_warmup_seconds", 0) or 0)) * 1000
+                    reader = csv.DictReader(handle, fieldnames=header)
+                    for row in reader:
+                        frame_ms = self._mangohud_number(row.get(frame_key)) if frame_key else None
+                        fps = self._mangohud_number(row.get(fps_key)) if fps_key else None
+                        if frame_ms is not None and 0 < frame_ms <= 10000:
+                            # Exclude the frame that crosses the warm-up boundary;
+                            # only frames that begin after warm-up enter the result.
+                            after_warmup = elapsed_ms >= warmup_ms
+                            elapsed_ms += frame_ms
+                            if after_warmup:
+                                frame_times.append(frame_ms)
+                                if fps is not None and 0 < fps <= 1000:
+                                    fps_values.append(fps)
+                        elif frame_ms is None and fps is not None and 0 < fps <= 1000:
+                            # FPS-only logs cannot be warm-up filtered accurately without
+                            # a timestamp/frame-time column. Do not include them when a
+                            # warm-up was requested.
+                            if warmup_ms == 0:
+                                fps_values.append(fps)
+
+                if frame_times or fps_values:
+                    basename = os.path.basename(path)
+                    lower_name = basename.casefold()
+                    if "game_scarlett_master" in lower_name:
+                        game_name_score = 2
+                    elif "larp" in lower_name:
+                        game_name_score = 1
+                    else:
+                        game_name_score = 0
+                    try:
+                        modified = os.path.getmtime(path)
+                    except OSError:
+                        modified = 0.0
+                    candidates.append({
+                        "path": path,
+                        "name": basename,
+                        "frame_times": frame_times,
+                        "fps_values": fps_values,
+                        "game_name_score": game_name_score,
+                        "modified": modified,
+                    })
+            except (OSError, csv.Error, UnicodeError):
+                continue
+
+        if not candidates:
+            return None
+
+        # Prefer the actual game executable's log, then the LARP host process,
+        # then the richest remaining trace. Never merge logs from helper processes.
+        selected = max(
+            candidates,
+            key=lambda item: (
+                item["game_name_score"],
+                len(item["frame_times"]),
+                len(item["fps_values"]),
+                item["modified"],
+            ),
+        )
+        all_frame_ms = selected["frame_times"]
+        fps_values = selected["fps_values"]
+        if not all_frame_ms and not fps_values:
+            return None
+
+        result = {
+            "source": "MangoHud CSV",
+            "csv_file": selected["name"],
+            "warmup_seconds": max(0, int(session.get("benchmark_warmup_seconds", 0) or 0)),
+            "frame_time_samples": len(all_frame_ms),
+            "fps_samples": len(fps_values),
+            "fps_average": None,
+            "fps_median": None,
+            "one_percent_low_fps": None,
+            "p95_frame_ms": None,
+            "p99_frame_ms": None,
+            "confidence_threshold": MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS,
+            "confidence_eligible": len(all_frame_ms) >= MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS,
+            "method": "per-frame frametime column" if all_frame_ms else "FPS column only; no 1% low computed",
+            "candidate_csv_count": len(candidates),
+        }
+        if all_frame_ms:
+            mean_frame = statistics.mean(all_frame_ms)
+            median_frame = statistics.median(all_frame_ms)
+            p95_frame = self._percentile_nearest_rank(all_frame_ms, 0.95)
+            p99_frame = self._percentile_nearest_rank(all_frame_ms, 0.99)
+            slowest_count = max(1, math.ceil(len(all_frame_ms) * 0.01))
+            slowest_mean_ms = statistics.mean(sorted(all_frame_ms, reverse=True)[:slowest_count])
+            result.update({
+                "fps_average": 1000.0 / mean_frame if mean_frame > 0 else None,
+                "fps_median": 1000.0 / median_frame if median_frame > 0 else None,
+                "one_percent_low_fps": 1000.0 / slowest_mean_ms if slowest_mean_ms > 0 else None,
+                "p95_frame_ms": p95_frame,
+                "p99_frame_ms": p99_frame,
+            })
+        elif fps_values:
+            result["fps_average"] = statistics.mean(fps_values)
+            result["fps_median"] = statistics.median(fps_values)
+        return result
+
+    def _finish_performance_session(self, token):
+        with self.perf_lock:
+            session_before_finish = self.perf_session
+        # A launch rejected before its session started must not re-import the
+        # previous run's MangoHud CSV or log warnings about it.
+        if not session_before_finish or not session_before_finish.get("active"):
+            return
+        mangohud_summary = self._import_mangohud_csv(session_before_finish) if session_before_finish.get("mangohud_requested") else None
+        if session_before_finish.get("mangohud_requested"):
+            if not mangohud_summary:
+                self.log("⚠️ MangoHud was enabled, but no usable CSV was found. Check that the Vulkan MangoHud layer is installed and enabled.")
+            elif mangohud_summary.get("frame_time_samples", 0) < MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS:
+                self.log(
+                    f"ℹ️ MangoHud captured {mangohud_summary.get('frame_time_samples', 0)} post-warm-up frame-time samples; "
+                    f"{MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS:,} are required for a confident 1% low."
+                )
+        with self.perf_lock:
+            session = self.perf_session
+            if not session or not session.get("active"):
+                return
+            session["active"] = False
+            session["mangohud_summary"] = mangohud_summary
+            session["ended_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+            session["duration_seconds"] = max(0.0, time.monotonic() - session.get("started_monotonic", time.monotonic()))
+            warmup = max(0, int(session.get("benchmark_warmup_seconds", 60) or 0))
+            all_fps_samples = [item for item in session.get("fps_samples", []) if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))]
+            fps_samples = [item for item in all_fps_samples if float(item.get("elapsed_seconds", 0)) >= warmup]
+            fps_values = [float(item["fps"]) for item in fps_samples]
+            hardware_samples = [item for item in list(self.perf_history) if float(item.get("elapsed_seconds", 0)) >= warmup]
+            session["all_fps_sample_count"] = len(all_fps_samples)
+            session["fps_sample_count"] = len(fps_values)
+            session["fps_average"] = (sum(fps_values) / len(fps_values)) if fps_values else None
+            session["fps_min_sample"] = min(fps_values) if fps_values else None
+            session["fps_max_sample"] = max(fps_values) if fps_values else None
+            session["fps_median_sample"] = statistics.median(fps_values) if fps_values else None
+            frame_samples = [item for item in session.get("frame_stats_samples", []) if float(item.get("elapsed_seconds", 0)) >= warmup]
+            p95_values = [item.get("p95_ms") for item in frame_samples if isinstance(item.get("p95_ms"), (int, float))]
+            p99_values = [item.get("p99_ms") for item in frame_samples if isinstance(item.get("p99_ms"), (int, float))]
+            session["latest_frame_pacing_ms"] = dict(self.perf_frame_stats)
+            session["frame_pacing_window_count"] = len(frame_samples)
+            session["benchmark_hardware_sample_count"] = len(hardware_samples)
+            session["mean_reported_p95_ms"] = (sum(p95_values) / len(p95_values)) if p95_values else None
+            session["mean_reported_p99_ms"] = (sum(p99_values) / len(p99_values)) if p99_values else None
+            session["max_reported_p95_ms"] = max(p95_values) if p95_values else None
+            session["max_reported_p99_ms"] = max(p99_values) if p99_values else None
+            proc = token.get("process") if token else None
+            session["runner_exit_code"] = getattr(proc, "returncode", None)
+            session["stopped_by_user"] = bool(token and token.get("cancel_requested"))
+            session["end_status"] = "Stopped by user" if session["stopped_by_user"] else (f"Exited with code {session['runner_exit_code']}" if session["runner_exit_code"] is not None else "Ended")
+            session["hardware_sample_count"] = len(hardware_samples)
+            session["hardware_samples"] = hardware_samples
+            session.pop("started_monotonic", None)
+            self.perf_session = session
+            serializable = dict(session)
+            serializable["fps_samples"] = list(session.get("fps_samples", []))
+            # A launch that died within seconds without any FPS telemetry is not a
+            # benchmark; saving it would only clutter the comparison lists.
+            discard = session["duration_seconds"] < 5.0 and not all_fps_samples
+        if discard:
+            self.log("ℹ️ The run ended within 5 seconds without FPS telemetry, so it was not saved as a benchmark session.")
+            self._ui_call(self._render_performance_metrics)
+            return
+        history_dir = os.path.expanduser("~/GoopLauncherV2/performance/sessions")
+        try:
+            os.makedirs(history_dir, mode=0o700, exist_ok=True)
+            try:
+                os.chmod(history_dir, 0o700)
+            except OSError:
+                pass
+            safe_port = re.sub(r"[^A-Za-z0-9_-]+", "_", session.get("port", "GTA_VI"))[:32]
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            final_path = os.path.join(history_dir, f"{stamp}_{safe_port}.json")
+            temp_path = final_path + ".tmp"
+            with open(temp_path, "w", encoding="utf-8") as handle:
+                json.dump(serializable, handle, indent=2)
+            try:
+                os.chmod(temp_path, 0o600)
+            except OSError:
+                pass
+            os.replace(temp_path, final_path)
+            try:
+                os.chmod(final_path, 0o600)
+            except OSError:
+                pass
+            self.log(f"📊 Performance session saved: {final_path}")
+            self._ui_call(lambda: self.refresh_benchmark_history(select_newest=True))
+        except (OSError, TypeError, ValueError) as exc:
+            self.log(f"⚠️ Could not save performance session history: {exc}")
+        self._ui_call(self._render_performance_metrics)
+
+    def _schedule_performance_refresh(self):
+        if self.closing:
+            return
+        try:
+            self._perf_refresh_after = self.after(1000, self._performance_refresh_tick)
+        except Exception:
+            self._perf_refresh_after = None
+
+    def _performance_refresh_tick(self):
+        if self.closing:
+            return
+        try:
+            # Always sample (session history depends on it), but only redraw the
+            # tiles and graph while the Performance page is on screen.
+            metrics = self._collect_performance_metrics()
+            self._last_perf_metrics = metrics
+            if self._current_view == "📊 Performance":
+                self._render_performance_metrics(metrics)
+                if metrics.get("active"):
+                    self._live_insights_tick = (self._live_insights_tick + 1) % 5
+                    if self._live_insights_tick == 0:
+                        self._update_insights_panel()
+            elif self._current_view == "🏠 Dashboard":
+                self._refresh_dashboard_hero()
+            self._refresh_status_bar()
+        except Exception as exc:
+            # Telemetry failures should not crash the launcher.
+            self.log(f"⚠️ Performance monitor read failed: {exc}")
+        self._schedule_performance_refresh()
+
+    def open_performance_history(self):
+        folder = os.path.expanduser("~/GoopLauncherV2/performance/sessions")
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        try:
+            os.chmod(folder, 0o700)
+        except OSError:
+            pass
+        self._open_with_desktop(folder)
+
+    def _open_with_desktop(self, path):
+        """Open a file or folder with the desktop's default app (xdg-open)."""
+        opener = shutil.which("xdg-open")
+        if not opener:
+            self.log(f"❌ xdg-open is not installed. Open this path manually: {path}")
+            return
+        try:
+            subprocess.Popen([opener, path], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            self.log(f"❌ Could not open {path}: {exc}")
+
+    # ==================== BENCHMARK HISTORY & COMPARISON ====================
+    @staticmethod
+    def _benchmark_history_directory():
+        return os.path.expanduser("~/GoopLauncherV2/performance/sessions")
+
+    @staticmethod
+    def _safe_number(value):
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+
+    def _summarize_benchmark_session(self, session):
+        warmup = max(0, int(session.get("benchmark_warmup_seconds", 0) or 0))
+        all_fps_samples = [
+            item for item in session.get("fps_samples", [])
+            if isinstance(item, dict) and self._safe_number(item.get("fps")) is not None
+        ]
+        fps_sample_items = [item for item in all_fps_samples if float(item.get("elapsed_seconds", 0)) >= warmup]
+        fps_samples = [float(item["fps"]) for item in fps_sample_items]
+        stored_frame_windows = session.get("frame_stats_samples", [])
+        frame_windows = [
+            item for item in stored_frame_windows
+            if isinstance(item, dict) and float(item.get("elapsed_seconds", 0)) >= warmup
+        ]
+        # Legacy V5.7 sessions stored only the latest window; use that only when
+        # there is no per-window history at all, never when warm-up filtered it out.
+        if not stored_frame_windows and warmup == 0 and isinstance(session.get("latest_frame_pacing_ms"), dict):
+            # A legacy V5.7 session did not timestamp frame-pacing windows. It is
+            # only safe to use its one stored window when no warm-up must be cut.
+            frame_windows = [session["latest_frame_pacing_ms"]]
+        hardware = [
+            item for item in session.get("hardware_samples", [])
+            if isinstance(item, dict) and float(item.get("elapsed_seconds", 0)) >= warmup
+        ]
+
+        def values(key):
+            return [float(item[key]) for item in hardware if self._safe_number(item.get(key)) is not None]
+
+        def mean(items):
+            return sum(items) / len(items) if items else None
+
+        def maximum(items):
+            return max(items) if items else None
+
+        p95 = [float(item["p95_ms"]) for item in frame_windows if self._safe_number(item.get("p95_ms")) is not None]
+        p99 = [float(item["p99_ms"]) for item in frame_windows if self._safe_number(item.get("p99_ms")) is not None]
+        config = session.get("launch_configuration") if isinstance(session.get("launch_configuration"), dict) else {}
+        duration = self._safe_number(session.get("duration_seconds"))
+        fps_average = mean(fps_samples)
+        if fps_average is None and not all_fps_samples:
+            # Legacy sessions without raw sample records retain their saved
+            # post-warm-up aggregate. Never fall back when raw samples exist
+            # but every one of them was discarded as warm-up.
+            fps_average = self._safe_number(session.get("fps_average"))
+        mango = session.get("mangohud_summary") if isinstance(session.get("mangohud_summary"), dict) else None
+        mango_frames = int((mango or {}).get("frame_time_samples") or 0)
+        mango_is_confident = (
+            mango_frames >= MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS
+            and bool((mango or {}).get("confidence_eligible"))
+            and self._safe_number((mango or {}).get("fps_average")) is not None
+        )
+        benchmark_fps_average = (mango.get("fps_average") if mango_is_confident else fps_average) if mango else fps_average
+        benchmark_fps_median = (mango.get("fps_median") if mango_is_confident else (statistics.median(fps_samples) if fps_samples else self._safe_number(session.get("fps_median_sample")))) if mango else (statistics.median(fps_samples) if fps_samples else self._safe_number(session.get("fps_median_sample")))
+        benchmark_fps_count = mango_frames if mango_is_confident else (len(fps_samples) if fps_samples else int(session.get("fps_sample_count", 0) or 0))
+        benchmark_fps_source = "MangoHud per-frame CSV" if mango_is_confident else "LARP reported telemetry windows"
+        fps_median_value = statistics.median(fps_samples) if fps_samples else None
+
+        def share(predicate):
+            return (sum(1 for value in fps_samples if predicate(value)) / len(fps_samples) * 100.0) if fps_samples else None
+
+        return {
+            "started_at": session.get("started_at", "Unknown date"),
+            "ended_at": session.get("ended_at", ""),
+            "port": session.get("port", "Unknown port"),
+            "port_version": session.get("port_version") or config.get("runner_version") or "Unknown version",
+            "profile": str(session.get("benchmark_profile") or "").strip(),
+            "scenario": str(session.get("benchmark_scenario") or "").strip(),
+            "warmup_seconds": warmup,
+            "observed_game_settings": session.get("observed_game_settings", {}) if isinstance(session.get("observed_game_settings"), dict) else {},
+            "resolution": config.get("resolution", "Unknown"),
+            "console": config.get("console", "Unknown"),
+            "runtime": config.get("launch_mode", "Unknown"),
+            "proton": config.get("proton", "Unknown"),
+            "game_mode": bool(config.get("gamemode_requested", False)),
+            "mangohud_requested": bool(config.get("mangohud_requested", False)),
+            "safe_environment": config.get("safe_environment", {}) if isinstance(config.get("safe_environment"), dict) else {},
+            "runner_file": os.path.basename(session.get("runner_file", "")),
+            "duration_seconds": duration,
+            "fps_count": len(fps_samples) if fps_samples else int(session.get("fps_sample_count", 0) or 0),
+            "all_fps_count": len(all_fps_samples),
+            "fps_average": fps_average,
+            "fps_median": statistics.median(fps_samples) if fps_samples else self._safe_number(session.get("fps_median_sample")),
+            "benchmark_fps_average": benchmark_fps_average,
+            "benchmark_fps_median": benchmark_fps_median,
+            "benchmark_fps_count": benchmark_fps_count,
+            "benchmark_fps_source": benchmark_fps_source,
+            "mangohud_frame_time_samples": mango_frames,
+            "fps_below_30_pct": share(lambda value: value < 30),
+            "fps_below_60_pct": share(lambda value: value < 58),
+            "fps_dip_pct": share(lambda value: value < fps_median_value * 0.8) if fps_median_value else None,
+            "mangohud_summary": mango,
+            "fps_min_sample": min(fps_samples) if fps_samples else self._safe_number(session.get("fps_min_sample")),
+            "fps_max_sample": max(fps_samples) if fps_samples else self._safe_number(session.get("fps_max_sample")),
+            "mean_reported_p95_ms": mean(p95) if p95 else self._safe_number(session.get("mean_reported_p95_ms")),
+            "mean_reported_p99_ms": mean(p99) if p99 else self._safe_number(session.get("mean_reported_p99_ms")),
+            "max_reported_p95_ms": maximum(p95) if p95 else self._safe_number(session.get("max_reported_p95_ms")),
+            "max_reported_p99_ms": maximum(p99) if p99 else self._safe_number(session.get("max_reported_p99_ms")),
+            "avg_gpu_percent": mean(values("gpu_percent")),
+            "max_gpu_temp_c": maximum(values("gpu_temp_c")),
+            "avg_system_cpu_percent": mean(values("cpu_percent")),
+            "max_vram_gib": (maximum(values("vram_used_bytes")) / (1024 ** 3)) if values("vram_used_bytes") else None,
+            "max_game_memory_gib": (maximum(values("game_memory_bytes")) / (1024 ** 3)) if values("game_memory_bytes") else None,
+            "max_system_ram_gib": (maximum(values("ram_used_bytes")) / (1024 ** 3)) if values("ram_used_bytes") else None,
+            "exit_status": session.get("end_status", "Unknown"),
+            "stopped_by_user": bool(session.get("stopped_by_user", False)),
+            "hardware_identity": session.get("hardware_identity", {}) if isinstance(session.get("hardware_identity"), dict) else {},
+        }
+
+    def _load_benchmark_history(self):
+        folder = self._benchmark_history_directory()
+        os.makedirs(folder, exist_ok=True)
+        items = []
+        seen = set()
+        # Summaries are cached by file modification time and size, so switching to
+        # the Performance page does not re-parse every saved session each time.
+        for path in glob.glob(os.path.join(folder, "*.json")):
+            seen.add(path)
+            signature = None
+            try:
+                file_stat = os.stat(path)
+                signature = (file_stat.st_mtime_ns, file_stat.st_size)
+                cached = self._benchmark_summary_cache.get(path)
+                if cached and cached[0] == signature:
+                    if cached[1] is not None:
+                        items.append(cached[1])
+                    continue
+                with open(path, "r", encoding="utf-8") as handle:
+                    session = json.load(handle)
+                if not isinstance(session, dict):
+                    self._benchmark_summary_cache[path] = (signature, None)
+                    continue
+                summary = self._summarize_benchmark_session(session)
+                summary["path"] = path
+                summary["session"] = session
+                self._benchmark_summary_cache[path] = (signature, summary)
+                items.append(summary)
+            except Exception as exc:
+                # One malformed file (e.g. a null field) must not abort the whole list.
+                # Remember it so the same warning is not logged on every refresh.
+                if signature is not None:
+                    self._benchmark_summary_cache[path] = (signature, None)
+                self.log(f"⚠️ Skipped unreadable benchmark history {os.path.basename(path)}: {exc}")
+        for stale in [known for known in self._benchmark_summary_cache if known not in seen]:
+            del self._benchmark_summary_cache[stale]
+        items.sort(key=lambda item: str(item.get("started_at", "")), reverse=True)
+        return items
+
+    def refresh_benchmark_history(self, select_newest=False):
+        """Reload saved sessions and redraw the history list, chart and insights."""
+        try:
+            self.benchmark_history_items = self._load_benchmark_history()
+            self.benchmark_session_paths = {item["path"]: item for item in self.benchmark_history_items}
+            self._update_history_views(select_newest=select_newest)
+        except Exception as exc:
+            self.log(f"⚠️ Could not refresh session history: {exc}")
+
+    # ==================== GAME-RELATED FOLDERS ====================
+    # Saves and Mods only ever work inside folders that belong to GTA VI, a port,
+    # a Wine/Proton prefix or Goop itself, never Desktop, Documents, Downloads, etc.
+    GAME_PATH_MARKERS = ("gta", "grand theft auto", "rockstar", "larp", "darner", "foxhound", "victory", "goop")
+
+    def _game_related_roots(self):
+        roots = [APP_ROOT, PORTS_DIR, RUNNERS_DIR, os.path.expanduser("~/.local/share/larp"),
+                 os.path.expanduser("~/.local/share/GoopLauncher")]
+        for entry_name in ("game_folder_entry", "path_entry", "wineprefix_entry"):
+            entry = getattr(self, entry_name, None)
+            value = entry.get().strip() if entry is not None else ""
+            if value:
+                roots.append(value)
+        blocked = self._personal_folders()
+        result = []
+        for root in roots:
+            root = os.path.abspath(os.path.expanduser(root))
+            if root not in blocked and root not in result:
+                result.append(root)
+        return result
+
+    @staticmethod
+    def _personal_folders():
+        """/, home and the standard personal folders are never treated as game folders."""
+        home = os.path.abspath(os.path.expanduser("~"))
+        names = ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Public", "Templates")
+        return {"/", home, *(os.path.join(home, name) for name in names)}
+
+    def _is_game_related_folder(self, folder):
+        """True when folder is inside a game/port/prefix/Goop folder, or its own path
+        (below your home folder) names GTA VI, Rockstar or a known port."""
+        folder = os.path.abspath(os.path.expanduser(folder))
+        home = os.path.abspath(os.path.expanduser("~"))
+        if folder in self._personal_folders():
+            return False
+        for root in self._game_related_roots():
+            try:
+                if os.path.commonpath([folder, root]) == root:
+                    return True
+            except ValueError:
+                continue
+        parts = os.path.relpath(folder, home).split(os.sep) if os.path.commonpath([folder, home]) == home else folder.split(os.sep)
+        if any("drive_c" == part.casefold() for part in parts):
+            return True  # Somewhere inside a Wine/Proton prefix.
+        compact = [part.casefold().replace(" ", "").replace("_", "").replace("-", "") for part in parts]
+        return any(marker.replace(" ", "") in part for part in compact for marker in self.GAME_PATH_MARKERS)
+
+    # ==================== VIEW: MODS ====================
+    MOD_SCAN_FILE_LIMIT = 20000
+
+    def build_mods_view(self):
+        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
+        self.views["🧩 Mods"] = view
+        view.grid_columnconfigure(0, weight=1)
+
+        header = ctk.CTkFrame(view, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 16))
+        header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(header, text="Mods", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT, anchor="w").grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(
+            header, text="Add, switch off and remove GTA VI mods. Switched-off mods are moved aside so the game can't load them.",
+            font=(UI_FONT, 13), text_color=TEXT_MUTED, anchor="w"
+        ).grid(row=1, column=0, sticky="w", pady=(2, 0))
+        actions = ctk.CTkFrame(header, fg_color="transparent")
+        actions.grid(row=0, column=1, rowspan=2, sticky="e")
+        ctk.CTkButton(actions, text="Add folder", width=110, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      font=(UI_FONT, 13, "bold"), command=lambda: self.add_mods(folder=True)).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(actions, text="+  Add mod files", width=150, height=40, fg_color=PINK, text_color=BLACK, hover_color=PINK_HOVER,
+                      font=(UI_FONT, 13, "bold"), command=self.add_mods).pack(side="left")
+
+        folder_card = self.create_card(view, "Mods folder", 1, f"Goop's own mods folder is {GOOP_MODS_DIR}. Pick a different one if your port loads mods from elsewhere (check its README).")
+        folder_card.grid_columnconfigure(0, weight=1)
+        self.mods_path_entry = ctk.CTkEntry(folder_card, placeholder_text="Choose your mods folder…", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.mods_path_entry.grid(row=1, column=0, padx=(15, 10), pady=(4, 16), sticky="ew")
+        ctk.CTkButton(folder_card, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=self._browse_mods_folder).grid(row=1, column=1, padx=(0, 8), pady=(4, 16))
+        ctk.CTkButton(folder_card, text="Open", width=80, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=lambda: self.open_custom_folder(self.mods_path_entry)).grid(row=1, column=2, padx=(0, 8), pady=(4, 16))
+        ctk.CTkButton(folder_card, text="Use Goop folder", width=130, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=self._use_goop_mods_folder).grid(row=1, column=3, padx=(0, 15), pady=(4, 16))
+
+        stats = ctk.CTkFrame(view, fg_color="transparent")
+        stats.grid(row=2, column=0, sticky="ew", pady=(0, 16))
+        self.mod_stats = {}
+        for column, (key, title) in enumerate((("total", "INSTALLED"), ("enabled", "SWITCHED ON"), ("size", "TOTAL SIZE"))):
+            stats.grid_columnconfigure(column, weight=1, uniform="mod_stats")
+            tile = ctk.CTkFrame(stats, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+            tile.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 0))
+            ctk.CTkLabel(tile, text=title, text_color=TEXT_FAINT, font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).pack(anchor="w", padx=18, pady=(14, 0))
+            value = ctk.CTkLabel(tile, text="—", text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=22, weight="bold"))
+            value.pack(anchor="w", padx=18, pady=(2, 14))
+            self.mod_stats[key] = value
+
+        list_card = self.create_card(view, "Installed mods", 3)
+        list_card.grid_columnconfigure(0, weight=1)
+        # No textvariable: customtkinter hides the placeholder hint when one is set.
+        self.mods_search_entry = ctk.CTkEntry(list_card, placeholder_text="Search mods…", width=260, height=34,
+                                              fg_color=INPUT_BG, border_color=BORDER_COLOR)
+        self.mods_search_entry.grid(row=0, column=0, sticky="e", padx=15, pady=(14, 6))
+        self.mods_search_entry.bind("<KeyRelease>", lambda _event: self._render_mods())
+        self.mods_list = ctk.CTkFrame(list_card, fg_color="transparent")
+        self.mods_list.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 14))
+        self.mods_list.grid_columnconfigure(0, weight=1)
+        self._mods_items = []
+        self._mods_scanning = False
+        self._mods_busy = False
+
+    def _browse_mods_folder(self):
+        self._browse_game_folder_into(self.mods_path_entry, "Choose your GTA VI mods folder")
+        self.refresh_mods()
+
+    def _browse_game_folder_into(self, entry, title):
+        """Folder picker that only accepts game/port/prefix/Goop folders."""
+        start = next((root for root in self._game_related_roots() if os.path.isdir(root)), os.path.expanduser("~"))
+        chosen = filedialog.askdirectory(title=title, initialdir=start)
+        if not chosen:
+            return False
+        if not self._is_game_related_folder(chosen):
+            messagebox.showwarning(
+                "Not a GTA VI folder",
+                f"{chosen} isn't part of GTA VI, a port, a Wine prefix or Goop.\n\n"
+                "Goop only manages saves and mods inside game folders, so it never touches unrelated files.",
+            )
+            return False
+        entry.delete(0, "end")
+        entry.insert(0, chosen)
+        self.save_config()
+        return True
+
+    def _mods_dirs(self):
+        """Return (mods folder, disabled folder) or (None, reason) when unusable."""
+        raw = self.mods_path_entry.get().strip()
+        if not raw:
+            return None, "Choose your mods folder first."
+        folder = os.path.abspath(os.path.expanduser(raw))
+        home = os.path.abspath(os.path.expanduser("~"))
+        game_dir = os.path.abspath(os.path.expanduser(self.game_folder_entry.get().strip())) if self.game_folder_entry.get().strip() else ""
+        if folder in {"/", home} or folder == game_dir or os.path.isfile(os.path.join(folder, "game_scarlett_master.exe")):
+            # Switching mods off moves items; never do that in home, / or the game's own folder.
+            return None, "Use a dedicated mods folder, not your home folder, / or the main game folder."
+        if not self._is_game_related_folder(folder):
+            return None, (f"{folder} isn't part of GTA VI, a port or Goop. Choose the mods folder inside your game "
+                          "or port folder (for example …/mods) so Goop never touches unrelated files.")
+        disabled = os.path.join(os.path.dirname(folder), os.path.basename(folder) + " (disabled)")
+        return folder, disabled
+
+    def _scan_mod_entry(self, path):
+        try:
+            info = os.lstat(path)
+        except OSError:
+            return None
+        if stat.S_ISLNK(info.st_mode):
+            size, kind = 0, "LINK"
+        elif stat.S_ISDIR(info.st_mode):
+            size, counted = 0, 0
+            for current, _dirs, files in os.walk(path):
+                for name in files:
+                    counted += 1
+                    if counted > self.MOD_SCAN_FILE_LIMIT:
+                        break
+                    try:
+                        size += os.lstat(os.path.join(current, name)).st_size
+                    except OSError:
+                        pass
+                if counted > self.MOD_SCAN_FILE_LIMIT:
+                    break
+            kind = "FOLDER"
+        else:
+            size = info.st_size
+            ext = os.path.splitext(path)[1].lstrip(".").upper()
+            kind = ext[:6] if ext else "FILE"
+        return {"path": path, "name": os.path.basename(path), "size": size, "modified": info.st_mtime, "kind": kind}
+
+    def refresh_mods(self):
+        if not hasattr(self, "mods_list") or self._mods_scanning:
+            return
+        folder, disabled = self._mods_dirs()
+        if folder is None:
+            self._mods_items = []
+            self._mods_message = disabled
+            self._render_mods()
+            return
+        self._mods_scanning = True
+
+        def worker():
+            items = []
+            for directory, enabled in ((folder, True), (disabled, False)):
+                if not os.path.isdir(directory):
+                    continue
+                try:
+                    names = sorted(os.listdir(directory), key=str.casefold)
+                except OSError:
+                    continue
+                for name in names:
+                    if name.startswith("."):
+                        continue
+                    if name == "README.txt" and os.path.abspath(directory) == os.path.abspath(GOOP_MODS_DIR):
+                        continue  # Goop's own help file, not a mod.
+                    entry = self._scan_mod_entry(os.path.join(directory, name))
+                    if entry:
+                        entry["enabled"] = enabled
+                        items.append(entry)
+            items.sort(key=lambda item: item["name"].casefold())
+            message = None if os.path.isdir(folder) else f"The folder {folder} doesn't exist yet. It will be created when you add a mod."
+
+            def done():
+                self._mods_scanning = False
+                self._mods_items = items
+                self._mods_message = message
+                self._render_mods()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    @staticmethod
+    def _human_size(size):
+        size = float(size or 0)
+        for unit in ("B", "KB", "MB", "GB"):
+            if size < 1024 or unit == "GB":
+                return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+            size /= 1024
+        return f"{size:.1f} GB"
+
+    def _render_mods(self):
+        if not hasattr(self, "mods_list"):
+            return
+        for widget in self.mods_list.winfo_children():
+            widget.destroy()
+        items = self._mods_items
+        enabled = [item for item in items if item["enabled"]]
+        values = {"total": str(len(items)), "enabled": f"{len(enabled)} of {len(items)}" if items else "0",
+                  "size": self._human_size(sum(item["size"] for item in items)) if items else "—"}
+        for key, value in values.items():
+            self.mod_stats[key].configure(text=value)
+        query = self.mods_search_entry.get().strip().casefold()
+        shown = [item for item in items if query in item["name"].casefold()] if query else items
+        if not shown:
+            message = getattr(self, "_mods_message", None) or (
+                "No mods match your search." if query else "No mods yet. Click Add mod files to install one."
+            )
+            ctk.CTkLabel(self.mods_list, text=message, text_color=TEXT_FAINT, font=(UI_FONT, 13), wraplength=760, justify="left").grid(row=0, column=0, sticky="w", padx=6, pady=(6, 10))
+            return
+        for index, item in enumerate(shown):
+            row = ctk.CTkFrame(self.mods_list, fg_color=INPUT_BG, corner_radius=12)
+            row.grid(row=index, column=0, sticky="ew", pady=(0, 8))
+            row.grid_columnconfigure(1, weight=1)
+            ctk.CTkLabel(
+                row, text=item["kind"], width=64, height=30, corner_radius=8, fg_color=SURFACE_2 if item["enabled"] else CARD_BG,
+                text_color=PINK if item["enabled"] else TEXT_FAINT, font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")
+            ).grid(row=0, column=0, rowspan=2, padx=(12, 12), pady=12)
+            ctk.CTkLabel(
+                row, text=item["name"], anchor="w", text_color=TEXT if item["enabled"] else TEXT_FAINT,
+                font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold")
+            ).grid(row=0, column=1, sticky="sw", pady=(10, 0))
+            when = datetime.fromtimestamp(item["modified"]).strftime("%b %d, %Y")
+            ctk.CTkLabel(
+                row, text=f"{self._human_size(item['size'])}  ·  updated {when}" + ("" if item["enabled"] else "  ·  switched off"),
+                anchor="w", text_color=TEXT_FAINT, font=(UI_FONT, 11)
+            ).grid(row=1, column=1, sticky="nw", pady=(0, 10))
+            switch = ctk.CTkSwitch(row, text="", width=46, progress_color=PINK, command=lambda it=item: self.toggle_mod(it))
+            switch.grid(row=0, column=2, rowspan=2, padx=(8, 4))
+            if item["enabled"]:
+                switch.select()
+            else:
+                switch.deselect()
+            ctk.CTkButton(
+                row, text="Remove", width=82, height=32, fg_color="transparent", text_color=TEXT_MUTED,
+                hover_color=DANGER_SOFT, border_width=1, border_color=CARD_BORDER, command=lambda it=item: self.remove_mod(it)
+            ).grid(row=0, column=3, rowspan=2, padx=(8, 12))
+
+    def toggle_mod(self, item):
+        folder, disabled = self._mods_dirs()
+        if folder is None:
+            messagebox.showwarning("Mods folder", disabled)
+            self._render_mods()
+            return
+        source = item["path"]
+        target_dir = disabled if item["enabled"] else folder
+        if os.path.dirname(source) not in {folder, disabled}:
+            self._render_mods()
+            return
+        target = os.path.join(target_dir, item["name"])
+        if os.path.lexists(target):
+            messagebox.showwarning("Name already in use", f"Another item called \"{item['name']}\" is already in {target_dir}. Rename or remove one of them first.")
+            self._render_mods()
+            return
+        try:
+            os.makedirs(target_dir, exist_ok=True)
+            os.replace(source, target)
+            self.log(f"🧩 {'Switched off' if item['enabled'] else 'Switched on'} mod: {item['name']}")
+        except OSError as exc:
+            messagebox.showerror("Could not change the mod", str(exc))
+        self.refresh_mods()
+
+    def remove_mod(self, item):
+        folder, disabled = self._mods_dirs()
+        if folder is None or os.path.dirname(item["path"]) not in {folder, disabled}:
+            return
+        if not messagebox.askyesno("Remove mod", f"Remove \"{item['name']}\"?\n\nIt will be moved to your Trash, so you can still get it back."):
+            return
+        gio = shutil.which("gio")
+        moved = False
+        if gio:
+            result = subprocess.run([gio, "trash", "--", item["path"]], capture_output=True, text=True)
+            moved = result.returncode == 0
+        if not moved:
+            if not messagebox.askyesno("Delete permanently?", f"Goop couldn't move \"{item['name']}\" to the Trash.\n\nDelete it permanently instead? This can't be undone."):
+                return
+            try:
+                if os.path.isdir(item["path"]) and not os.path.islink(item["path"]):
+                    shutil.rmtree(item["path"])
+                else:
+                    os.remove(item["path"])
+            except OSError as exc:
+                messagebox.showerror("Could not remove the mod", str(exc))
+                return
+        self.log(f"🗑 Removed mod: {item['name']}")
+        self.refresh_mods()
+
+    def add_mods(self, folder=False):
+        mods_folder, problem = self._mods_dirs()
+        if mods_folder is None:
+            messagebox.showwarning("Mods folder", problem)
+            return
+        if self._mods_busy:
+            return
+        if folder:
+            chosen = filedialog.askdirectory(title="Choose a mod folder to add")
+            sources = [chosen] if chosen else []
+        else:
+            sources = list(filedialog.askopenfilenames(title="Choose mod files to add"))
+        if not sources:
+            return
+        plan = []
+        for source in sources:
+            name = os.path.basename(source.rstrip(os.sep))
+            if source.lower().endswith(".zip") and os.path.isfile(source):
+                answer = messagebox.askyesnocancel(
+                    "Extract the archive?",
+                    f"{name} is a ZIP archive.\n\nYes: extract it into its own folder (most mods expect this)\nNo: copy the .zip as it is",
+                )
+                if answer is None:
+                    continue
+                plan.append((source, "extract" if answer else "copy"))
+            else:
+                plan.append((source, "copy"))
+        if not plan:
+            return
+        self._mods_busy = True
+
+        def worker():
+            added = []
+            for source, action in plan:
+                name = os.path.basename(source.rstrip(os.sep))
+                try:
+                    os.makedirs(mods_folder, exist_ok=True)
+                    if action == "extract":
+                        target = os.path.join(mods_folder, os.path.splitext(name)[0])
+                        if os.path.lexists(target):
+                            raise RuntimeError(f"{os.path.basename(target)} already exists in the mods folder")
+                        self._safe_extract_zip(source, target)
+                        # Many archives wrap everything in one folder; unwrap it.
+                        inner = [entry for entry in os.listdir(target) if not entry.startswith("__MACOSX")]
+                        if len(inner) == 1 and os.path.isdir(os.path.join(target, inner[0])):
+                            wrapper = os.path.join(target, inner[0])
+                            for entry in os.listdir(wrapper):
+                                os.replace(os.path.join(wrapper, entry), os.path.join(target, entry))
+                            os.rmdir(wrapper)
+                    else:
+                        target = os.path.join(mods_folder, name)
+                        if os.path.lexists(target):
+                            raise RuntimeError(f"{name} already exists in the mods folder")
+                        if os.path.isdir(source):
+                            shutil.copytree(source, target, symlinks=True)
+                        else:
+                            shutil.copy2(source, target)
+                    added.append(os.path.basename(target))
+                    self.log(f"🧩 Added mod: {os.path.basename(target)}")
+                except Exception as exc:
+                    self.log(f"❌ Could not add {name}: {exc}")
+                    self._ui_call(lambda n=name, e=str(exc): messagebox.showerror("Could not add mod", f"{n}: {e}"))
+
+            def done():
+                self._mods_busy = False
+                self.refresh_mods()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ==================== VIEW: SAVES ====================
+    SAVE_BACKUP_DIR = os.path.join(GOOP_SAVES_DIR, "Backups")
+    AUTO_BACKUPS_KEPT = 10
+    SAVE_BACKUP_MAX_BYTES = 2 * 1024 * 1024 * 1024
+
+    def build_saves_view(self):
+        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
+        self.views["💾 Saves"] = view
+        view.grid_columnconfigure(0, weight=1)
+
+        header = ctk.CTkFrame(view, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 16))
+        header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(header, text="Saves", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT, anchor="w").grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(header, text="Keep your progress safe with one-click backups you can restore any time.",
+                     font=(UI_FONT, 13), text_color=TEXT_MUTED, anchor="w").grid(row=1, column=0, sticky="w", pady=(2, 0))
+        actions = ctk.CTkFrame(header, fg_color="transparent")
+        actions.grid(row=0, column=1, rowspan=2, sticky="e")
+        ctk.CTkButton(actions, text="Open Goop Saves", width=140, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      font=(UI_FONT, 13, "bold"), command=self._open_goop_saves_folder).pack(side="left", padx=(0, 8))
+        self.backup_now_btn = ctk.CTkButton(actions, text="Back up now", width=140, height=40, fg_color=PINK, text_color=BLACK,
+                                            hover_color=PINK_HOVER, font=(UI_FONT, 13, "bold"), command=self.backup_saves_now)
+        self.backup_now_btn.pack(side="left")
+
+        folder_card = self.create_card(view, "Save folder", 1, f"GTA VI's own save folder. Goop finds it automatically and links it at {GOOP_SAVES_LINK}.")
+        folder_card.grid_columnconfigure(0, weight=1)
+        self.save_path_entry = ctk.CTkEntry(folder_card, placeholder_text="Choose your save folder…", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.save_path_entry.grid(row=1, column=0, padx=(15, 10), pady=(4, 16), sticky="ew")
+        ctk.CTkButton(folder_card, text="Find automatically", width=150, height=38, fg_color=PINK, text_color=BLACK, hover_color=PINK_HOVER,
+                      font=(UI_FONT, 13, "bold"), command=self.find_save_folder).grid(row=1, column=1, padx=(0, 8), pady=(4, 16))
+        ctk.CTkButton(folder_card, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=self._browse_save_folder).grid(row=1, column=2, padx=(0, 15), pady=(4, 16))
+
+        stats = ctk.CTkFrame(view, fg_color="transparent")
+        stats.grid(row=2, column=0, sticky="ew", pady=(0, 16))
+        self.save_stats = {}
+        for column, (key, title) in enumerate((("files", "SAVE FILES"), ("last", "LAST SAVED"), ("backups", "BACKUPS"))):
+            stats.grid_columnconfigure(column, weight=1, uniform="save_stats")
+            tile = ctk.CTkFrame(stats, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+            tile.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 0))
+            ctk.CTkLabel(tile, text=title, text_color=TEXT_FAINT, font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).pack(anchor="w", padx=18, pady=(14, 0))
+            value = ctk.CTkLabel(tile, text="—", text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=22, weight="bold"))
+            value.pack(anchor="w", padx=18, pady=(2, 14))
+            self.save_stats[key] = value
+
+        recent = self.create_card(view, "Recent saves", 3)
+        recent.grid_columnconfigure(0, weight=1)
+        self.saves_list = ctk.CTkFrame(recent, fg_color="transparent")
+        self.saves_list.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 14))
+        self.saves_list.grid_columnconfigure(0, weight=1)
+
+        backups = self.create_card(view, "Backups", 4, "Stored in ~/GoopLauncherV2/Saves/Backups. Restoring first backs up your current saves.")
+        backups.grid_columnconfigure(0, weight=1)
+        options = ctk.CTkFrame(backups, fg_color="transparent")
+        options.grid(row=1, column=0, sticky="ew", padx=15, pady=(2, 8))
+        self.auto_backup_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(options, text=f"Back up automatically every time I press Play (keeps the last {self.AUTO_BACKUPS_KEPT})",
+                        variable=self.auto_backup_var, command=self.save_config, fg_color=PINK, hover_color=PINK_HOVER).pack(side="left")
+        ctk.CTkButton(options, text="Open backups", width=120, height=32, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=self._open_backups_folder).pack(side="right")
+        self.backups_list = ctk.CTkFrame(backups, fg_color="transparent")
+        self.backups_list.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 14))
+        self.backups_list.grid_columnconfigure(0, weight=1)
+        self._saves_busy = False
+
+    def _browse_save_folder(self):
+        if self._browse_game_folder_into(self.save_path_entry, "Choose your GTA VI save folder"):
+            self._update_saves_link(self._save_dir())
+        self.refresh_saves()
+
+    SAVE_FOLDER_NAMES = ("gtavi", "gta6", "grandtheftautovi")
+
+    def _find_save_folder_candidates(self):
+        """Look for a GTA VI save folder inside the Wine prefixes Goop and the ports use."""
+        prefixes = []
+        for candidate in [self.wineprefix_entry.get().strip(), "~/.local/share/larp/pfx",
+                          *glob.glob(os.path.expanduser("~/GoopLauncherV2/prefixes/*")),
+                          *glob.glob(os.path.expanduser("~/.local/share/GoopLauncher/prefixes/*"))]:
+            if candidate:
+                path = os.path.abspath(os.path.expanduser(candidate))
+                if os.path.isdir(os.path.join(path, "drive_c")) and path not in prefixes:
+                    prefixes.append(path)
+        found = []
+        for prefix in prefixes:
+            for user in glob.glob(os.path.join(prefix, "drive_c", "users", "*")):
+                if os.path.basename(user).casefold() == "public":
+                    continue
+                for base in ("Documents", "My Documents", "Saved Games", os.path.join("AppData", "Local"), os.path.join("AppData", "Roaming")):
+                    start = os.path.join(user, base)
+                    if not os.path.isdir(start):
+                        continue
+                    for current, dirs, _files in os.walk(start):
+                        depth = os.path.relpath(current, start).count(os.sep)
+                        if depth >= 3:
+                            dirs[:] = []
+                        name = os.path.basename(current).casefold().replace(" ", "").replace("_", "").replace("-", "")
+                        if any(marker in name for marker in self.SAVE_FOLDER_NAMES):
+                            found.append(current)
+                            dirs[:] = []
+        found.sort(key=lambda path: os.path.getmtime(path), reverse=True)
+        return self._port_save_folders() + [path for path in found if path not in self._port_save_folders()]
+
+    @staticmethod
+    def _port_save_folders():
+        """Save folders ports keep outside the Wine prefix, e.g. LarpCity's
+        ~/.local/share/larp/data/<title id>/saves (or $LARP_HOME/data/...)."""
+        homes = [os.environ.get("LARP_HOME", ""), "~/.local/share/larp"]
+        found = []
+        for home in homes:
+            if not home:
+                continue
+            for path in glob.glob(os.path.join(os.path.abspath(os.path.expanduser(home)), "data", "*", "saves")):
+                if os.path.isdir(path) and not os.path.islink(path) and path not in found:
+                    found.append(path)
+        return found
+
+    def find_save_folder(self):
+        candidates = self._find_save_folder_candidates()
+        if not candidates:
+            messagebox.showinfo(
+                "No save folder found yet",
+                "Goop looked in the port's data folder (~/.local/share/larp/data) and inside your Wine prefixes "
+                "(under Documents, Saved Games and AppData) and didn't find a GTA VI save folder.\n\n"
+                "The game usually creates it the first time it saves. Play once, then try again, or use Browse.",
+            )
+            return
+        self.save_path_entry.delete(0, "end")
+        self.save_path_entry.insert(0, candidates[0])
+        self.save_config()
+        self.log(f"💾 Found GTA VI save folder: {candidates[0]}")
+        self._update_saves_link(candidates[0])
+        for other in candidates[1:4]:
+            self.log(f"   Also found: {other}")
+        self.refresh_saves()
+
+    def _open_backups_folder(self):
+        os.makedirs(self.SAVE_BACKUP_DIR, mode=0o700, exist_ok=True)
+        self._open_with_desktop(self.SAVE_BACKUP_DIR)
+
+    def _save_dir(self):
+        """The save folder, or None when unset or not part of GTA VI/a port/Goop."""
+        folder, _problem = self._save_dir_status()
+        return folder
+
+    def _save_dir_status(self):
+        raw = self.save_path_entry.get().strip()
+        if not raw:
+            return None, "Click Find automatically, or Browse to your GTA VI save folder."
+        folder = os.path.abspath(os.path.expanduser(raw))
+        goop_saves = os.path.realpath(GOOP_SAVES_DIR)
+        real = os.path.realpath(folder)
+        if real == goop_saves or os.path.commonpath([real, os.path.realpath(self.SAVE_BACKUP_DIR)]) == os.path.realpath(self.SAVE_BACKUP_DIR):
+            # Backups live in here, so backing it up would zip the backups into themselves.
+            return None, ("That's Goop's own Saves folder, not the game's save folder. "
+                          "Click Find automatically, or Browse to the GTA VI save folder inside your Wine prefix.")
+        if not self._is_game_related_folder(folder):
+            return None, (f"{folder} isn't a GTA VI save folder. Goop only backs up and lists saves inside the game, "
+                          "a port, a Wine prefix or Goop. Click Find automatically or Browse to fix it.")
+        return folder, None
+
+    def backup_saves(self, kind="manual", folder=None):
+        """Zip the save folder. Returns the backup path, or None when there is nothing to back up.
+        Safe to call from a worker thread (it touches no widgets)."""
+        folder = folder or self._save_dir()
+        if not folder or not os.path.isdir(folder) or not self._is_game_related_folder(folder):
+            return None
+        files, total = [], 0
+        for current, dirs, names in os.walk(folder):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and not os.path.islink(os.path.join(current, d))]
+            for name in names:
+                path = os.path.join(current, name)
+                if name.startswith(".") or os.path.islink(path):
+                    continue
+                try:
+                    total += os.path.getsize(path)
+                except OSError:
+                    continue
+                if total > self.SAVE_BACKUP_MAX_BYTES:
+                    raise RuntimeError("The save folder is larger than 2 GB. Check that it really is the save folder.")
+                files.append(path)
+        if not files:
+            return None
+        os.makedirs(self.SAVE_BACKUP_DIR, mode=0o700, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        final = os.path.join(self.SAVE_BACKUP_DIR, f"{kind}-{stamp}.zip")
+        counter = 1
+        while os.path.exists(final):
+            counter += 1
+            final = os.path.join(self.SAVE_BACKUP_DIR, f"{kind}-{stamp}-{counter}.zip")
+        temp = final + ".part"
+        try:
+            with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for path in files:
+                    archive.write(path, os.path.relpath(path, folder))
+            os.chmod(temp, 0o600)
+            os.replace(temp, final)
+        finally:
+            if os.path.exists(temp):
+                os.remove(temp)
+        if kind == "auto":
+            autos = sorted(glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "auto-*.zip")))
+            for old in autos[:-self.AUTO_BACKUPS_KEPT]:
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+        return final
+
+    def backup_saves_now(self):
+        folder, problem = self._save_dir_status()
+        if not folder or not os.path.isdir(folder):
+            messagebox.showwarning("Save folder", problem or f"{folder} doesn't exist.")
+            return
+        if self._saves_busy:
+            return
+        self._saves_busy = True
+        self.backup_now_btn.configure(state="disabled", text="Backing up…")
+
+        def worker():
+            try:
+                path = self.backup_saves("manual", folder)
+                self.log(f"💾 Saves backed up: {path}" if path else "ℹ️ The save folder is empty; nothing to back up.")
+            except Exception as exc:
+                self.log(f"❌ Save backup failed: {exc}")
+                self._ui_call(lambda e=str(exc): messagebox.showerror("Backup failed", e))
+
+            def done():
+                self._saves_busy = False
+                self.backup_now_btn.configure(state="normal", text="Back up now")
+                self.refresh_saves()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def restore_backup(self, backup):
+        folder, problem = self._save_dir_status()
+        if not folder:
+            messagebox.showwarning("Save folder", problem)
+            return
+        if self._saves_busy:
+            return
+        with self.operation_lock:
+            playing = self.active_operation is not None and self.active_operation.get("kind") == "launch"
+        if playing:
+            messagebox.showwarning("Game is running", "Close GTA VI before restoring saves.")
+            return
+        if not messagebox.askyesno(
+            "Restore this backup?",
+            f"Restore saves from {backup['label']}?\n\nFiles in the backup replace the ones with the same name in your save folder. "
+            "Goop backs up your current saves first, so you can undo this.",
+        ):
+            return
+        self._saves_busy = True
+
+        def worker():
+            try:
+                safety = self.backup_saves("before-restore", folder)
+                if safety:
+                    self.log(f"💾 Current saves backed up first: {safety}")
+                os.makedirs(folder, exist_ok=True)
+                self._safe_extract_zip(backup["path"], folder)
+                self.log(f"✅ Restored saves from {os.path.basename(backup['path'])}")
+            except Exception as exc:
+                self.log(f"❌ Restore failed: {exc}")
+                self._ui_call(lambda e=str(exc): messagebox.showerror("Restore failed", e))
+
+            def done():
+                self._saves_busy = False
+                self.refresh_saves()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def refresh_saves(self):
+        if not hasattr(self, "saves_list"):
+            return
+        folder, problem = self._save_dir_status()
+
+        def worker():
+            saves = []
+            if folder and os.path.isdir(folder):
+                for current, dirs, names in os.walk(folder):
+                    dirs[:] = [d for d in dirs if not d.startswith(".")]
+                    for name in names:
+                        if name.startswith("."):
+                            continue  # Hidden helper files (.directory etc.) are not saves.
+                        path = os.path.join(current, name)
+                        try:
+                            info = os.stat(path)
+                        except OSError:
+                            continue
+                        saves.append({"name": os.path.relpath(path, folder), "size": info.st_size, "modified": info.st_mtime})
+                    if len(saves) > 5000:
+                        break
+            saves.sort(key=lambda item: item["modified"], reverse=True)
+            backups = []
+            labels = {"auto": "Automatic", "manual": "Manual", "before-restore": "Before restore"}
+            for path in glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "*.zip")):
+                try:
+                    info = os.stat(path)
+                except OSError:
+                    continue
+                kind = next((key for key in ("before-restore", "manual", "auto") if os.path.basename(path).startswith(key + "-")), "manual")
+                when = datetime.fromtimestamp(info.st_mtime)
+                backups.append({"path": path, "size": info.st_size, "modified": info.st_mtime, "kind": labels[kind],
+                                "label": when.strftime("%b %d, %Y at %H:%M")})
+            backups.sort(key=lambda item: item["modified"], reverse=True)
+            self._ui_call(lambda: self._render_saves(folder, saves, backups, problem))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_saves(self, folder, saves, backups, problem=None):
+        for widget in self.saves_list.winfo_children() + self.backups_list.winfo_children():
+            widget.destroy()
+        self.save_stats["files"].configure(text=str(len(saves)) if folder else "—")
+        self.save_stats["last"].configure(text=datetime.fromtimestamp(saves[0]["modified"]).strftime("%b %d, %H:%M") if saves else "—")
+        self.save_stats["backups"].configure(text=str(len(backups)))
+        if not folder:
+            message = problem or "Choose your save folder above to see your saves."
+        elif not os.path.isdir(folder):
+            message = f"{folder} doesn't exist. Check the path."
+        elif not saves:
+            message = "This folder has no save files yet."
+        else:
+            message = None
+        if message:
+            ctk.CTkLabel(self.saves_list, text=message, text_color=WARNING if problem and not folder and self.save_path_entry.get().strip() else TEXT_FAINT,
+                         font=(UI_FONT, 13), wraplength=820, justify="left").grid(row=0, column=0, sticky="w", padx=6, pady=(4, 4))
+        for index, item in enumerate(saves[:8]):
+            row = ctk.CTkFrame(self.saves_list, fg_color=INPUT_BG, corner_radius=12)
+            row.grid(row=index, column=0, sticky="ew", pady=(0, 6))
+            row.grid_columnconfigure(0, weight=1)
+            ctk.CTkLabel(row, text=item["name"], anchor="w", text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold")).grid(row=0, column=0, sticky="w", padx=14, pady=10)
+            ctk.CTkLabel(row, text=self._human_size(item["size"]), text_color=TEXT_FAINT, font=(UI_FONT, 12)).grid(row=0, column=1, padx=10)
+            ctk.CTkLabel(row, text=datetime.fromtimestamp(item["modified"]).strftime("%b %d, %Y  %H:%M"), text_color=TEXT_MUTED, font=(UI_FONT, 12)).grid(row=0, column=2, padx=(10, 14))
+        if not backups:
+            ctk.CTkLabel(self.backups_list, text="No backups yet. Click Back up now, or press Play with automatic backups on.",
+                         text_color=TEXT_FAINT, font=(UI_FONT, 13)).grid(row=0, column=0, sticky="w", padx=6, pady=(4, 4))
+        for index, backup in enumerate(backups[:15]):
+            row = ctk.CTkFrame(self.backups_list, fg_color=INPUT_BG, corner_radius=12)
+            row.grid(row=index, column=0, sticky="ew", pady=(0, 6))
+            row.grid_columnconfigure(1, weight=1)
+            ctk.CTkLabel(row, text=backup["kind"], width=110, height=28, corner_radius=8, fg_color=SURFACE_2,
+                         text_color=PINK if backup["kind"] == "Manual" else TEXT_MUTED,
+                         font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).grid(row=0, column=0, padx=(12, 12), pady=10)
+            ctk.CTkLabel(row, text=backup["label"], anchor="w", text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold")).grid(row=0, column=1, sticky="w")
+            ctk.CTkLabel(row, text=self._human_size(backup["size"]), text_color=TEXT_FAINT, font=(UI_FONT, 12)).grid(row=0, column=2, padx=10)
+            ctk.CTkButton(row, text="Restore", width=90, height=32, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                          command=lambda b=backup: self.restore_backup(b)).grid(row=0, column=3, padx=(8, 12))
+
+    # ==================== VIEW 4: PORT STATUS ====================
+    def build_port_view(self):
+        view = ctk.CTkFrame(self.content_area, fg_color="transparent")
+        self.views["🌐 Port Status"] = view
+        view.grid_columnconfigure(0, weight=1)
+        view.grid_rowconfigure(1, weight=1)
+
+        # Header with actions on the right (kept outside the scroll area, which is
+        # cleared and redrawn on every fetch).
+        header = ctk.CTkFrame(view, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            header, text="Port status", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"),
+            text_color=TEXT, anchor="w"
+        ).grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(
+            header, text="The GTA VI ports that are working well right now, ranked by PortWatch's community test score.",
+            font=(UI_FONT, 13), text_color=TEXT_MUTED, anchor="w"
+        ).grid(row=1, column=0, sticky="w", pady=(2, 0))
+        actions = ctk.CTkFrame(header, fg_color="transparent")
+        actions.grid(row=0, column=1, rowspan=2, sticky="e")
+        ctk.CTkButton(
+            actions, text="Open website", width=120, height=40, fg_color=SURFACE_2, text_color=TEXT,
+            hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"),
+            command=lambda: webbrowser.open("https://portwatch-vi.xyz/")
+        ).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(
+            actions, text="↻  Fetch live data", width=150, height=40, fg_color=PINK, text_color=BLACK,
+            hover_color=PINK_HOVER, font=(UI_FONT, 13, "bold"), command=self.fetch_portwatch_data
+        ).pack(side="left")
+
+        self._pw_filter_var = ctk.StringVar(value="All good ports")
+        self._portwatch_data = None
+        self.port_scroll = ctk.CTkScrollableFrame(view, fg_color="transparent")
+        self.port_scroll.grid(row=1, column=0, sticky="nsew")
+        self.port_scroll.grid_columnconfigure(0, weight=1)
+
+        self.port_placeholder = ctk.CTkFrame(self.port_scroll, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+        self.port_placeholder.grid(row=0, column=0, sticky="ew")
+        ctk.CTkLabel(
+            self.port_placeholder, text="No data loaded yet", text_color=TEXT,
+            font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")
+        ).pack(pady=(36, 4))
+        ctk.CTkLabel(
+            self.port_placeholder, text="Click Fetch live data to see the best working ports right now.",
+            text_color=TEXT_MUTED, font=(UI_FONT, 13)
+        ).pack(pady=(0, 36))
+
+    # PortWatch publishes per-build Lab scores (0-100) that its own site uses as the
+    # main progress bar. Goop shows only builds that are good and working right now.
+    PORTWATCH_COMMUNITY_URL = "https://raw.githubusercontent.com/4lwayz/portwatch-vi/main/data/community.json"
+    PORTWATCH_MIN_SCORE = 60          # Lower Lab scores are early or under-tested builds.
+    PORTWATCH_MIN_WORKS_SHARE = 0.75  # At least 3 in 4 testers must say it works.
+    PORTWATCH_MIN_LINUX_REPORTS = 5   # Before Goop shows a Linux FPS figure.
+
+    @staticmethod
+    def _pw_number(value):
+        """Return a finite float, or None for missing/invalid PortWatch values."""
+        if isinstance(value, bool) or value is None:
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return number if math.isfinite(number) else None
+
+    @classmethod
+    def _portwatch_good_builds(cls, data):
+        """Return (good builds best-first, number of builds in active testing)."""
+        builds = data.get("builds") if isinstance(data.get("builds"), dict) else {}
+        num = cls._pw_number
+        good, active = [], 0
+        for build_id, build in builds.items():
+            if not isinstance(build, dict) or build.get("status") != "testing":
+                continue
+            active += 1
+            modes = build.get("modes") if isinstance(build.get("modes"), dict) else {}
+            candidates = [(rt, mode) for rt, mode in modes.items() if isinstance(mode, dict)]
+            if not candidates and isinstance(build.get("lab"), dict):
+                candidates = [(build.get("rt", "off"), build)]
+            best = None
+            best_linux = None  # Best Linux result among this build's qualifying modes.
+            for rt, mode in candidates:
+                lab = mode.get("lab") if isinstance(mode.get("lab"), dict) else {}
+                score = num(lab.get("score"))
+                works = num(mode.get("worksShare"))
+                if lab.get("playable") is not True or score is None or score < cls.PORTWATCH_MIN_SCORE:
+                    continue
+                if works is None or works < cls.PORTWATCH_MIN_WORKS_SHARE:
+                    continue
+                linux = (mode.get("byOs") or {}).get("Linux") if isinstance(mode.get("byOs"), dict) else None
+                linux = linux if isinstance(linux, dict) else {}
+                linux_reports = int(num(linux.get("reports")) or 0)
+                gta = mode.get("gta") if isinstance(mode.get("gta"), dict) else {}
+                entry = {
+                    "id": build_id,
+                    "name": str(build.get("name") or build_id),
+                    "repo": str(build.get("repo") or ""),
+                    "rt": "on" if str(rt).lower() == "on" else "off",
+                    "score": max(0.0, min(100.0, score)),
+                    "works": works,
+                    "crashes": num(mode.get("crashesPerHour")),
+                    "fps": num(mode.get("fps")) if num(mode.get("fps")) is not None else num(gta.get("fps")),
+                    "testers": int(num(mode.get("testers")) or 0),
+                    "linux_reports": linux_reports,
+                    "linux_fps": num(linux.get("fps")) if linux_reports >= cls.PORTWATCH_MIN_LINUX_REPORTS else None,
+                }
+                if best is None or (entry["score"], entry["works"]) > (best["score"], best["works"]):
+                    best = entry
+                if entry["linux_fps"] is not None and (best_linux is None or entry["linux_fps"] > best_linux[0]):
+                    best_linux = (entry["linux_fps"], entry["linux_reports"], entry["rt"])
+            if best:
+                if best["linux_fps"] is None and best_linux:
+                    best["linux_fps"], best["linux_reports"], best["linux_rt"] = best_linux
+                good.append(best)
+        good.sort(key=lambda item: (item["score"], item["works"], item["testers"]), reverse=True)
+        return good, active
+
+    def fetch_portwatch_data(self):
+        if self._portwatch_fetching:
+            return  # A double-click used to start two downloads racing to redraw the page.
+        self._portwatch_fetching = True
+        self.log("🔄 Fetching PortWatch results…")
+        for widget in self.port_scroll.winfo_children():
+            widget.destroy()
+        loading = ctk.CTkFrame(self.port_scroll, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+        loading.grid(row=0, column=0, sticky="ew")
+        ctk.CTkLabel(loading, text="Loading the latest results from PortWatch…", text_color=TEXT_MUTED, font=(UI_FONT, 14)).pack(pady=40)
+
+        def run_fetch():
+            try:
+                request = urllib.request.Request(
+                    self.PORTWATCH_COMMUNITY_URL,
+                    headers={"User-Agent": f"GoopLauncher/{GOOP_VERSION}", "Accept": "application/json"},
+                )
+                with urllib.request.urlopen(request, timeout=25) as response:
+                    data = json.loads(response.read(8 * 1024 * 1024).decode("utf-8-sig"))
+                if not isinstance(data, dict) or not isinstance(data.get("builds"), dict):
+                    raise ValueError("PortWatch returned data in an unexpected format.")
+                self._ui_call(lambda payload=data: self._finish_portwatch_fetch(lambda: self.render_portwatch_dashboard(payload)))
+                self.log("✅ PortWatch results loaded.")
+            except Exception as error:
+                message = str(error)
+                self._ui_call(lambda msg=message: self._finish_portwatch_fetch(lambda: self.show_portwatch_error(msg)))
+                self.log(f"❌ PortWatch fetch error: {message}")
+
+        threading.Thread(target=run_fetch, daemon=True).start()
+
+    def _finish_portwatch_fetch(self, render):
+        self._portwatch_fetching = False
+        try:
+            render()
+        except Exception as exc:
+            self.log(f"❌ Could not display PortWatch data: {exc}")
+
+    def show_portwatch_error(self, err_msg):
+        for widget in self.port_scroll.winfo_children():
+            widget.destroy()
+        card = ctk.CTkFrame(self.port_scroll, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+        card.grid(row=0, column=0, sticky="ew")
+        ctk.CTkLabel(card, text="Couldn't load PortWatch", text_color=DANGER, font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).pack(pady=(30, 4))
+        ctk.CTkLabel(card, text=err_msg, text_color=TEXT_MUTED, font=(UI_FONT, 12), wraplength=760).pack(pady=(0, 30))
+
+    def render_portwatch_dashboard(self, data):
+        self._portwatch_data = data
+        for widget in self.port_scroll.winfo_children():
+            widget.destroy()
+        good, active = self._portwatch_good_builds(data)
+        linux_only = self._pw_filter_var.get() == "Tested on Linux"
+        shown = [item for item in good if item["linux_fps"] is not None] if linux_only else good
+
+        bar = ctk.CTkFrame(self.port_scroll, fg_color="transparent")
+        bar.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        bar.grid_columnconfigure(0, weight=1)
+        updated = str(data.get("updated") or "")
+        try:
+            updated_text = datetime.fromisoformat(updated.replace("Z", "+00:00")).astimezone().strftime("%b %d, %H:%M")
+        except ValueError:
+            updated_text = updated or "unknown"
+        ctk.CTkLabel(bar, text=f"{len(good)} good ports  ·  out of {active} in testing  ·  updated {updated_text}",
+                     text_color=TEXT_MUTED, font=(UI_FONT, 13), anchor="w").grid(row=0, column=0, sticky="w")
+        ctk.CTkSegmentedButton(
+            bar, values=["All good ports", "Tested on Linux"], variable=self._pw_filter_var, height=32,
+            fg_color=CARD_BG, selected_color=HOVER_BG, selected_hover_color=HOVER_BG,
+            unselected_color=CARD_BG, unselected_hover_color=SURFACE_2, text_color=TEXT,
+            font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold"),
+            command=lambda _value: self.render_portwatch_dashboard(self._portwatch_data),
+        ).grid(row=0, column=1, sticky="e")
+
+        if not shown:
+            empty = ctk.CTkFrame(self.port_scroll, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+            empty.grid(row=1, column=0, sticky="ew")
+            ctk.CTkLabel(empty, text="No ports match right now" if good else "No ports meet the bar right now", text_color=TEXT,
+                         font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).pack(pady=(30, 4))
+            ctk.CTkLabel(empty, text="None of the good ports have enough Linux reports yet." if good else "Check back later; PortWatch updates as testers report in.",
+                         text_color=TEXT_MUTED, font=(UI_FONT, 13)).pack(pady=(0, 30))
+        for rank, item in enumerate(shown, start=1):
+            card = ctk.CTkFrame(self.port_scroll, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+            card.grid(row=rank, column=0, sticky="ew", pady=(0, 12))
+            card.grid_columnconfigure(1, weight=1)
+            ctk.CTkLabel(card, text=f"#{rank}", width=46, text_color=PINK if rank <= 3 else TEXT_FAINT,
+                         font=ctk.CTkFont(family=UI_FONT, size=20, weight="bold")).grid(row=0, column=0, rowspan=3, sticky="n", padx=(16, 4), pady=(16, 0))
+            title_row = ctk.CTkFrame(card, fg_color="transparent")
+            title_row.grid(row=0, column=1, sticky="ew", pady=(16, 0))
+            ctk.CTkLabel(title_row, text=item["name"], text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).pack(side="left")
+            chips = [("Ray tracing on" if item["rt"] == "on" else "Ray tracing off", TEXT_MUTED)]
+            if item["linux_fps"] is not None:
+                other_mode = item.get("linux_rt") and item["linux_rt"] != item["rt"]
+                chips.append((f"Linux · {item['linux_fps']:.0f} FPS" + (f" (RT {item['linux_rt']})" if other_mode else ""), SUCCESS))
+            for text, color in chips:
+                ctk.CTkLabel(title_row, text=f"  {text}  ", height=24, corner_radius=12, fg_color=SURFACE_2, text_color=color,
+                             font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).pack(side="left", padx=(10, 0))
+            score_box = ctk.CTkFrame(card, fg_color="transparent")
+            score_box.grid(row=0, column=2, rowspan=2, sticky="ne", padx=18, pady=(14, 0))
+            ctk.CTkLabel(score_box, text=f"{item['score']:.0f}", text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=26, weight="bold")).pack(side="left")
+            ctk.CTkLabel(score_box, text=" / 100", text_color=TEXT_FAINT, font=(UI_FONT, 12)).pack(side="left", anchor="s", pady=(0, 5))
+            progress = ctk.CTkProgressBar(card, height=10, corner_radius=5, fg_color=SURFACE_2,
+                                          progress_color=PINK if item["score"] >= 80 else _blend(PINK, WARNING, 0.5))
+            progress.grid(row=1, column=1, sticky="ew", pady=(10, 6))
+            progress.set(item["score"] / 100.0)
+            facts = [f"Works for {item['works'] * 100:.0f}% of testers"]
+            if item["crashes"] is not None:
+                facts.append(f"{item['crashes']:.1f} crashes / hour")
+            if item["fps"] is not None:
+                facts.append(f"{item['fps']:.0f} FPS on PortWatch's test PC")
+            facts.append(f"{item['testers']:,} testers")
+            ctk.CTkLabel(card, text="  ·  ".join(facts), text_color=TEXT_MUTED, font=(UI_FONT, 12), anchor="w").grid(row=2, column=1, sticky="w", pady=(0, 16))
+            if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", item["repo"]):
+                ctk.CTkButton(card, text="View on GitHub", width=120, height=32, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                              command=lambda repo=item["repo"]: webbrowser.open(f"https://github.com/{repo}")).grid(row=2, column=2, sticky="e", padx=18, pady=(0, 16))
+        reference = data.get("reference")
+        ctk.CTkLabel(
+            self.port_scroll,
+            text=(f"Scores are PortWatch Lab results measured on {reference}. " if reference else "Scores are PortWatch Lab results. ")
+            + f"Only builds that are playable, score {self.PORTWATCH_MIN_SCORE}+ and work for {self.PORTWATCH_MIN_WORKS_SHARE:.0%} of testers are shown.",
+            text_color=TEXT_FAINT, font=(UI_FONT, 11), wraplength=860, justify="left", anchor="w",
+        ).grid(row=len(shown) + 2, column=0, sticky="w", padx=4, pady=(4, 20))
+
+    def detect_proton_versions(self):
+        """Return installed Proton tool directories UMU can use."""
+        home = os.path.expanduser("~")
+        roots = [
+            os.path.join(home, ".local/share/Steam/compatibilitytools.d"),
+            os.path.join(home, ".steam/root/compatibilitytools.d"),
+            os.path.join(home, ".steam/steam/compatibilitytools.d"),
+            os.path.join(home, ".var/app/com.valvesoftware.Steam/.local/share/Steam/compatibilitytools.d"),
+            os.path.join(home, ".local/share/Steam/steamapps/common"),
+            "/usr/share/steam/compatibilitytools.d",
+        ]
+        found = []
+        for root in roots:
+            if not os.path.isdir(root):
+                continue
+            try:
+                for name in sorted(os.listdir(root)):
+                    path = os.path.join(root, name)
+                    if not os.path.isdir(path):
+                        continue
+                    lower = name.lower()
+                    looks_like_proton = "proton" in lower or lower.startswith("ge-")
+                    if looks_like_proton and (os.path.isfile(os.path.join(path, "proton")) or os.path.isdir(os.path.join(path, "files"))):
+                        if path not in found:
+                            found.append(path)
+            except OSError:
+                continue
+        # Newest first by version number ("Proton 9.0" before "Proton 8.0",
+        # "GE-Proton10-1" before "GE-Proton9-27"), so the default pick is the newest.
+        found.sort(key=lambda path: _natural_key(os.path.basename(path)), reverse=True)
+        return found
+
+    def refresh_proton_versions(self):
+        """Rescan for Proton builds installed since Goop started."""
+        current = self.proton_var.get()
+        self.proton_options = ["UMU default"] + self.detect_proton_versions()
+        self.proton_menu.configure(values=self.proton_options)
+        if current not in self.proton_options:
+            self.proton_var.set("UMU default")
+        self.log(f"🔄 Found {len(self.proton_options) - 1} Proton installation(s).")
+
+    # ==================== VIEW 5: SETTINGS ====================
+    def build_settings_view(self):
+        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent")
+        self.views["⚙️ Settings"] = view
+        view.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(view, text="Settings", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT).grid(row=0, column=0, sticky="w", pady=(0, 15))
+
+        card1 = self.create_card(view, "Console & graphics", 1)
+        card1.grid_columnconfigure(1, weight=1)
+        card1.grid_columnconfigure(3, weight=1)
+
+        ctk.CTkLabel(card1, text="Console:", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
+        self.console_var = ctk.StringVar(value="Series X")
+        ctk.CTkOptionMenu(card1, values=CONSOLE_OPTIONS, variable=self.console_var, fg_color=INPUT_BG, button_color=SURFACE_2).grid(row=1, column=1, padx=(0, 20), pady=10, sticky="ew")
+
+        ctk.CTkLabel(card1, text="Resolution:", text_color=TEXT_MUTED).grid(row=1, column=2, padx=(10, 10), pady=10, sticky="w")
+        self.res_var = ctk.StringVar(value="1440p")
+        self.res_menu = ctk.CTkOptionMenu(card1, values=RESOLUTION_OPTIONS, variable=self.res_var, fg_color=INPUT_BG, button_color=SURFACE_2)
+        self.res_menu.grid(row=1, column=3, padx=(0, 15), pady=10, sticky="ew")
+        # Text depends on the selected port; filled in by _update_port_settings_hints().
+        self.console_res_hint = ctk.CTkLabel(
+            card1, text="", font=(UI_FONT, 10), text_color=TEXT_MUTED, wraplength=760, justify="left"
+        )
+        self.console_res_hint.grid(row=2, column=0, columnspan=4, padx=15, pady=(0, 12), sticky="w")
+
+        profile_card = self.create_card(view, "LARP graphics profiles", 2)
+        self.larp_profile_card = profile_card
+        profile_card.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            profile_card, text="Apply profile:", text_color=TEXT_MUTED
+        ).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
+        self.graphics_profile_var = ctk.StringVar(value="Balanced · FSR Balanced · 1440p")
+        ctk.CTkOptionMenu(
+            profile_card, values=list(LARP_GRAPHICS_PROFILES.keys()),
+            variable=self.graphics_profile_var, fg_color=INPUT_BG,
+            button_color=SURFACE_2, height=34
+        ).grid(row=1, column=1, padx=(0, 10), pady=10, sticky="ew")
+        ctk.CTkButton(
+            profile_card, text="Apply to launch", width=135, height=34,
+            fg_color=PINK, text_color=BLACK, hover_color=PINK_HOVER,
+            command=self.apply_larp_graphics_profile
+        ).grid(row=1, column=2, padx=(0, 15), pady=10)
+        ctk.CTkLabel(
+            profile_card,
+            text="Profiles set documented LARP environment overrides for the next launch. They do not edit the game's settings.ini. Applying a profile replaces only these four LARP variables and preserves other environment entries.",
+            font=(UI_FONT, 10), text_color=TEXT_MUTED, wraplength=760, justify="left"
+        ).grid(row=2, column=0, columnspan=3, padx=15, pady=(0, 12), sticky="w")
+
+        card2 = self.create_card(view, "Runner launch backend", 3)
+        card2.grid_columnconfigure(1, weight=1)
+        card2.grid_columnconfigure(3, weight=1)
+
+        ctk.CTkLabel(card2, text="Launch method:", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
+        self.launch_mode_var = ctk.StringVar(value="Auto")
+        ctk.CTkOptionMenu(
+            card2,
+            values=LAUNCH_MODES,
+            variable=self.launch_mode_var,
+            fg_color=INPUT_BG,
+            button_color=SURFACE_2,
+        ).grid(row=1, column=1, padx=(0, 15), pady=10, sticky="ew")
+
+        ctk.CTkLabel(card2, text="UMU GAMEID:", text_color=TEXT_MUTED).grid(row=1, column=2, padx=(10, 10), pady=10, sticky="w")
+        self.gameid_entry = ctk.CTkEntry(card2, fg_color=INPUT_BG, border_color=BORDER_COLOR)
+        self.gameid_entry.insert(0, "umu-default")
+        self.gameid_entry.grid(row=1, column=3, padx=(0, 15), pady=10, sticky="ew")
+
+        ctk.CTkLabel(card2, text="Proton version:", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 10), pady=10, sticky="w")
+        proton_options = ["UMU default"] + self.detect_proton_versions()
+        self.proton_options = proton_options
+        self.proton_var = ctk.StringVar(value=proton_options[1] if len(proton_options) > 1 else "UMU default")
+        proton_row = ctk.CTkFrame(card2, fg_color="transparent")
+        proton_row.grid(row=2, column=1, columnspan=3, padx=(0, 15), pady=10, sticky="ew")
+        proton_row.grid_columnconfigure(0, weight=1)
+        self.proton_menu = ctk.CTkOptionMenu(
+            proton_row,
+            values=proton_options,
+            variable=self.proton_var,
+            fg_color=INPUT_BG,
+            button_color=SURFACE_2,
+        )
+        self.proton_menu.grid(row=0, column=0, sticky="ew", padx=(0, 10))
+        ctk.CTkButton(
+            proton_row, text="↻ Rescan", width=90, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.refresh_proton_versions
+        ).grid(row=0, column=1)
+
+        ctk.CTkLabel(card2, text="WINEPREFIX:", text_color=TEXT_MUTED).grid(row=3, column=0, padx=(15, 10), pady=(0, 15), sticky="w")
+        f1 = ctk.CTkFrame(card2, fg_color="transparent")
+        f1.grid(row=3, column=1, columnspan=3, padx=(0, 15), pady=(0, 15), sticky="ew")
+        self.wineprefix_entry = ctk.CTkEntry(f1, fg_color=INPUT_BG, border_color=BORDER_COLOR)
+        self.wineprefix_entry.insert(0, os.path.expanduser("~/.local/share/GoopLauncher/prefixes/default"))
+        self.wineprefix_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        ctk.CTkButton(f1, text="Init Prefix", width=90, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.init_wineprefix).pack(side="right")
+
+        tracking = self.create_card(view, "Performance tracking", 4, "Optional extras for the Performance page. Both are off by default.")
+        tracking.grid_columnconfigure(1, weight=1)
+        self.gamemode_var = ctk.BooleanVar(value=False)
+        self.mangohud_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(
+            tracking, text="Use GameMode while playing", variable=self.gamemode_var,
+            command=self.save_config, fg_color=PINK, hover_color=PINK_HOVER
+        ).grid(row=1, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
+        ctk.CTkLabel(
+            tracking, text="Asks Linux to favour the game (CPU governor, scheduling). Requires the gamemode package (gamemoderun).",
+            font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w"
+        ).grid(row=2, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
+        ctk.CTkCheckBox(
+            tracking, text="Measure every frame with MangoHud", variable=self.mangohud_var,
+            command=self.save_config, fg_color=PINK, hover_color=PINK_HOVER
+        ).grid(row=3, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
+        ctk.CTkLabel(
+            tracking, text="Shows the MangoHud overlay and records per-frame timing, which unlocks 1% lows and stutter insights. Requires the mangohud package.",
+            font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w", wraplength=760, justify="left"
+        ).grid(row=4, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
+        ctk.CTkLabel(tracking, text="Skip the first", text_color=TEXT_MUTED).grid(row=5, column=0, padx=(15, 8), pady=(4, 16), sticky="w")
+        warmup_row = ctk.CTkFrame(tracking, fg_color="transparent")
+        warmup_row.grid(row=5, column=1, columnspan=2, sticky="w", pady=(4, 16))
+        self.benchmark_warmup_entry = ctk.CTkEntry(warmup_row, width=70, height=34, fg_color=INPUT_BG, border_color=BORDER_COLOR)
+        self.benchmark_warmup_entry.insert(0, "60")
+        self.benchmark_warmup_entry.pack(side="left")
+        ctk.CTkLabel(
+            warmup_row, text="seconds of each session in stats (loading and shader compilation skew the numbers).",
+            text_color=TEXT_MUTED
+        ).pack(side="left", padx=(8, 0))
+
+        card3 = self.create_card(view, "Launcher updates", 5)
+        card3.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(card3, text=f"Goop Launcher {GOOP_VERSION}. Update checking requires a configured release feed; no feed is assumed.", text_color=TEXT_MUTED, wraplength=560, justify="left").grid(row=1, column=0, padx=15, pady=10, sticky="w")
+        ctk.CTkButton(card3, text="🔄 Check for Updates", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.check_updates).grid(row=1, column=1, padx=(0, 15), pady=10, sticky="e")
+
+        card4 = self.create_card(view, "Advanced runner options", 6)
+        card4.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(card4, text="Runner Folder:", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
+        self.path_entry = ctk.CTkEntry(card4, fg_color=INPUT_BG, border_color=BORDER_COLOR)
+        self.path_entry.grid(row=1, column=1, padx=(0, 10), pady=10, sticky="ew")
+        ctk.CTkButton(card4, text="Browse", width=80, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_runner_folder).grid(row=1, column=2, padx=(0, 15), pady=10)
+
+        ctk.CTkLabel(card4, text="Build Command:", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 10), pady=10, sticky="w")
+        self.build_cmd_entry = ctk.CTkEntry(card4, fg_color=INPUT_BG, border_color=BORDER_COLOR)
+        self.build_cmd_entry.grid(row=2, column=1, columnspan=2, padx=(0, 15), pady=10, sticky="ew")
+
+        card5 = self.create_card(view, "System & environment variables", 7)
+        card5.grid_columnconfigure(0, weight=1)
+        self.env_box = ctk.CTkTextbox(card5, height=80, fg_color=INPUT_BG, border_color=BORDER_COLOR, border_width=1, font=(MONO_FONT, 12))
+        self.env_box.grid(row=1, column=0, sticky="ew", padx=15, pady=(0, 10))
+        self.env_box.insert("1.0", "# Optional environment variables; leave blank unless needed")
+
+        f2 = ctk.CTkFrame(card5, fg_color="transparent")
+        f2.grid(row=2, column=0, sticky="ew", padx=15, pady=(0, 15))
+        ctk.CTkButton(f2, text="🔍 Check Dependencies", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.check_deps).pack(side="left", expand=True, padx=(0, 10))
+        ctk.CTkButton(f2, text="📦 Install Basic Packages (Fedora)", fg_color=PINK, text_color=BLACK, command=self.install_deps).pack(side="right", expand=True, padx=(10, 0))
+        ctk.CTkButton(f2, text="💾 Save Settings", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.save_config).pack(side="right", expand=True, padx=(10, 0))
+
+    # ==================== HELPERS & LOGIC ====================
+    def create_card(self, parent, title, row, subtitle=None):
+        """A flat rounded surface with a bold title (and optional caption)."""
+        frame = ctk.CTkFrame(parent, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+        frame.grid(row=row, column=0, sticky="ew", pady=(0, 16))
+        if title:
+            heading = ctk.CTkFrame(frame, fg_color="transparent")
+            heading.grid(row=0, column=0, sticky="w", padx=15, pady=(16, 6), columnspan=6)
+            ctk.CTkLabel(
+                heading, text=title, font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold"),
+                text_color=TEXT, anchor="w"
+            ).pack(anchor="w")
+            if subtitle:
+                ctk.CTkLabel(
+                    heading, text=subtitle, font=(UI_FONT, 12), text_color=TEXT_FAINT, anchor="w"
+                ).pack(anchor="w", pady=(1, 0))
+        return frame
+
+    def page_header(self, view, title, subtitle, row=0):
+        """Large page title plus a muted one-line description."""
+        ctk.CTkLabel(
+            view, text=title, font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"),
+            text_color=TEXT, anchor="w"
+        ).grid(row=row, column=0, sticky="w", pady=(2, 0))
+        ctk.CTkLabel(
+            view, text=subtitle, font=(UI_FONT, 13), text_color=TEXT_MUTED,
+            anchor="w", justify="left", wraplength=860
+        ).grid(row=row + 1, column=0, sticky="w", pady=(2, 18))
+
+    @staticmethod
+    def _os_pretty_name():
+        try:
+            with open("/etc/os-release", encoding="utf-8") as handle:
+                for line in handle:
+                    if line.startswith("PRETTY_NAME="):
+                        return line.split("=", 1)[1].strip().strip('"').strip("'") or "Linux"
+        except OSError:
+            pass
+        return "Linux"
+
+    def _refresh_status_bar(self):
+        """Bottom-bar indicator for what Goop is doing right now."""
+        label = getattr(self, "status_activity_label", None)
+        if label is None:
+            return
+        with self.operation_lock:
+            token = self.active_operation
+        if token is None:
+            text, color = "● Idle", TEXT_FAINT
+        elif token.get("kind") == "launch":
+            with self.perf_lock:
+                started = (self.perf_session or {}).get("started_monotonic")
+            elapsed = self._format_duration(time.monotonic() - started) if started else ""
+            text, color = f"● Playing GTA VI  {elapsed}".rstrip(), SUCCESS
+        else:
+            text, color = f"● {str(token.get('kind', 'Working')).capitalize()}…", PINK
+        if label.cget("text") != text:
+            label.configure(text=text, text_color=color)
+
+    def toggle_log_console(self):
+        self.log_expanded = not self.log_expanded
+        if self.log_expanded:
+            self.log_body.grid()
+            self.log_toggle_btn.configure(text="▾  Activity log", text_color=TEXT)
+        else:
+            self.log_body.grid_remove()
+            self.log_toggle_btn.configure(text="▴  Activity log", text_color=TEXT_MUTED)
+
+    def clear_log(self):
+        self.log_box.delete("1.0", "end")
+        self._log_lines = 0
+        self.log_summary_label.configure(text="Log cleared. The full history is still in the log file.")
+
+    def copy_log_to_clipboard(self):
+        text = self.log_box.get("1.0", "end").strip()
+        if not text:
+            self.log_summary_label.configure(text="The activity log is empty.")
+            return
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+            self.log_summary_label.configure(text=f"Copied {len(text.splitlines())} log lines to the clipboard.")
+        except Exception as exc:
+            self.log_summary_label.configure(text=f"Could not copy the log: {exc}")
+
+    def open_log_file(self):
+        with self._log_file_lock:
+            if self._log_file:
+                try:
+                    self._log_file.flush()
+                except OSError:
+                    pass
+        if os.path.isfile(LOG_FILE):
+            self._open_with_desktop(LOG_FILE)
+        else:
+            self.log(f"ℹ️ No log file has been written yet ({LOG_FILE}).")
+
+    def _init_log_file(self):
+        """Open ~/GoopLauncherV2/logs/goop.log so the history survives a crash or Clear."""
+        try:
+            os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
+            if os.path.isfile(LOG_FILE) and os.path.getsize(LOG_FILE) > LOG_FILE_MAX_START_BYTES:
+                os.replace(LOG_FILE, LOG_FILE + ".1")
+            # Line-buffered so the last lines before a crash are actually on disk.
+            self._log_file = open(LOG_FILE, "a", encoding="utf-8", errors="replace", buffering=1)
+            try:
+                os.chmod(LOG_FILE, 0o600)
+            except OSError:
+                pass
+            self._log_file.write(f"\n===== Goop Launcher {GOOP_VERSION} started {datetime.now().isoformat(timespec='seconds')} =====\n")
+            self._log_file.flush()
+        except OSError:
+            self._log_file = None
+
+    def _write_log_file(self, text):
+        with self._log_file_lock:
+            if not self._log_file:
+                return
+            try:
+                line = f"{datetime.now().strftime('%H:%M:%S')} {text}\n"
+                self._log_file.write(line)
+                self._log_file_bytes += len(line)
+                if self._log_file_bytes > LOG_FILE_MAX_SESSION_BYTES:
+                    self._log_file.write("===== Log size limit reached for this run; further lines appear only on screen =====\n")
+                    self._log_file.close()
+                    self._log_file = None
+            except (OSError, ValueError):
+                self._log_file = None
+
+    def log(self, message):
+        """Thread-safe log entry; also extracts real FPS/frame telemetry when available.
+
+        Lines are queued and drawn by the Tk main loop in batches, so worker
+        threads never call Tk directly and a chatty game cannot flood the UI.
+        """
+        if self.closing:
+            return
+        text = str(message)
+        try:
+            self._capture_runner_telemetry(text)
+        except Exception:
+            pass
+        self._write_log_file(text)
+        self._log_queue.append(text)
+
+    def _drain_log_queue(self):
+        if self.closing:
+            return
+        try:
+            batch = []
+            while self._log_queue and len(batch) < 500:
+                batch.append(self._log_queue.popleft())
+            if batch:
+                self._log_ui_batch(batch)
+        except Exception:
+            pass
+        try:
+            self._log_drain_after = self.after(100, self._drain_log_queue)
+        except Exception:
+            self._log_drain_after = None
+
+    def _log_ui_batch(self, lines):
+        self.log_box.insert("end", "\n".join(lines) + "\n")
+        self._log_lines += sum(line.count("\n") + 1 for line in lines)
+        if self._log_lines > LOG_CONSOLE_MAX_LINES:
+            # Keep the on-screen console fast during long sessions; the log file keeps everything.
+            remove = self._log_lines - (LOG_CONSOLE_MAX_LINES - LOG_CONSOLE_TRIM_LINES)
+            self.log_box.delete("1.0", f"{remove + 1}.0")
+            self._log_lines -= remove
+        self.log_box.see("end")
+        compact = " ".join(lines[-1].split())
+        if len(compact) > 105:
+            compact = compact[:102] + "..."
+        self.log_summary_label.configure(text=compact or "Activity logged.")
+
+    def _log_ui(self, message):
+        self._log_ui_batch([str(message)])
+
+    def check_updates(self):
+        self.log("ℹ️ Goop automatic updates are not configured because no official release feed is set. No update check was performed.")
+
+    def browse_custom_path(self, entry_widget):
+        folder = filedialog.askdirectory()
+        if folder:
+            entry_widget.delete(0, "end")
+            entry_widget.insert(0, folder)
+            self.save_config()
+
+    def open_custom_folder(self, entry_widget):
+        raw = entry_widget.get().strip()
+        if not raw:
+            self.log("❌ Choose a folder first with Browse.")
+            return
+        path = os.path.abspath(os.path.expanduser(raw))
+        if os.path.exists(path):
+            self._open_with_desktop(path)
+        else:
+            self.log(f"❌ Path does not exist: {path}")
+
+    def save_config(self):
+        """Write settings atomically so an interrupted save cannot corrupt config.json."""
+        config_dir = os.path.dirname(CONFIG_FILE)
+        try:
+            os.makedirs(config_dir, exist_ok=True)
+        except OSError as exc:
+            self.log(f"❌ Could not create the settings folder: {exc}")
+            return
+        config = {
+            "version": GOOP_VERSION,
+            "game_folder": self.game_folder_entry.get().strip(),
+            "game_exe": self.game_exe_entry.get().strip() or self.detected_exe,
+            "launch_file": self.launch_file_entry.get().strip(),
+            "runner_args": self.runner_args_entry.get().strip(),
+            "launch_mode": self.launch_mode_var.get(),
+            "gameid": self.gameid_entry.get().strip(),
+            "proton": self.proton_var.get(),
+            "wineprefix": self.wineprefix_entry.get().strip(),
+            "env": self.env_box.get("1.0", "end").strip(),
+            "console": self.console_var.get(),
+            "res": self.res_var.get(),
+            "save_path": self.save_path_entry.get().strip(),
+            "mods_path": self.mods_path_entry.get().strip(),
+            "path": self.path_entry.get().strip(),
+            "build_cmd": self.build_cmd_entry.get().strip(),
+            "custom_url": self.custom_url_entry.get().strip(),
+            "preset": self.preset_var.get(),
+            "larp_release_channel": self.release_channel_var.get(),
+            "benchmark_warmup_seconds": self.benchmark_warmup_entry.get().strip(),
+            "graphics_profile": self.graphics_profile_var.get(),
+            "use_gamemode": bool(self.gamemode_var.get()),
+            "use_mangohud": bool(self.mangohud_var.get()),
+            "auto_backup_saves": bool(self.auto_backup_var.get()),
+            "shader_cache": bool(self.shader_cache_var.get()),
+            "shader_record": bool(self.shader_record_var.get()),
+            "shader_auto_precompile": bool(self.shader_auto_var.get()),
+            "shader_cache_gb": self.shader_size_entry.get().strip(),
+        }
+        temp_file = CONFIG_FILE + ".tmp"
+        try:
+            with open(temp_file, "w", encoding="utf-8") as handle:
+                json.dump(config, handle, indent=2)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.chmod(temp_file, 0o600)
+            except OSError:
+                pass
+            os.replace(temp_file, CONFIG_FILE)
+            try:
+                os.chmod(CONFIG_FILE, 0o600)
+            except OSError:
+                pass
+        except OSError as exc:
+            self.log(f"❌ Could not save settings: {exc}")
+            try:
+                if os.path.exists(temp_file):
+                    os.remove(temp_file)
+            except OSError:
+                pass
+
+    def load_config(self):
+        if not os.path.exists(CONFIG_FILE):
+            return
+        try:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            if not isinstance(cfg, dict):
+                raise TypeError("config.json does not contain a settings object")
+
+            gf = cfg.get("game_folder", "")
+            if gf:
+                self.game_folder_entry.insert(0, gf)
+
+            game_exe = cfg.get("game_exe", "")
+            self.detected_exe = game_exe
+            if game_exe and os.path.basename(game_exe).lower() == "game_scarlett_master.exe":
+                self.game_exe_entry.insert(0, game_exe)
+                self.game_status.configure(text="✅ GTA VI game executable selected", text_color=SUCCESS)
+            elif game_exe:
+                self.game_exe_entry.insert(0, game_exe)
+                self.game_status.configure(text="⚠️ Selected EXE is not game_scarlett_master.exe", text_color=WARNING)
+            elif gf:
+                self.game_status.configure(text="⚠️ Game folder selected; choose the game EXE", text_color=WARNING)
+
+            self.launch_file_entry.insert(0, cfg.get("launch_file", ""))
+            self.runner_args_entry.insert(0, cfg.get("runner_args", ""))
+            old_mode = "Wine" if cfg.get("wine", False) else "Auto"
+            saved_mode = cfg.get("launch_mode", old_mode)
+            # An unknown value used to make every launch fail with "Unsupported launch method".
+            self.launch_mode_var.set(saved_mode if saved_mode in LAUNCH_MODES else "Auto")
+            self.gameid_entry.delete(0, "end")
+            self.gameid_entry.insert(0, cfg.get("gameid", "umu-default"))
+            saved_proton = cfg.get("proton", "UMU default")
+            proton_values = self.proton_options
+            self.proton_var.set(saved_proton if saved_proton in proton_values else "UMU default")
+
+            self.wineprefix_entry.delete(0, "end")
+            self.wineprefix_entry.insert(0, cfg.get("wineprefix", os.path.expanduser("~/.local/share/GoopLauncher/prefixes/default")))
+            saved_console = cfg.get("console", "Series X")
+            self.console_var.set(saved_console if saved_console in CONSOLE_OPTIONS else "Series X")
+            saved_res = cfg.get("res", "1440p")
+            self.res_var.set(saved_res if saved_res in RESOLUTION_OPTIONS else "1440p")
+            self.env_box.delete("1.0", "end")
+            self.env_box.insert("1.0", cfg.get("env", "# Optional environment variables; leave blank unless needed"))
+            self.save_path_entry.insert(0, cfg.get("save_path", ""))
+            self.mods_path_entry.insert(0, cfg.get("mods_path", ""))
+            self.path_entry.insert(0, cfg.get("path", ""))
+            self.build_cmd_entry.insert(0, cfg.get("build_cmd", ""))
+            self.custom_url_entry.insert(0, cfg.get("custom_url", ""))
+            saved_preset = cfg.get("preset", "LarpCity (Linux)")
+            if saved_preset == "LarpCity (source)":
+                saved_preset = "LarpCity (Linux)"
+            if saved_preset in PRESETS:
+                self.preset_var.set(saved_preset)
+                self.on_preset_change(saved_preset)
+            self.release_channel_var.set(cfg.get("larp_release_channel", "Stable (recommended)"))
+            self.benchmark_warmup_entry.delete(0, "end")
+            self.benchmark_warmup_entry.insert(0, str(cfg.get("benchmark_warmup_seconds", "60")))
+            saved_graphics_profile = cfg.get("graphics_profile", "Balanced · FSR Balanced · 1440p")
+            if saved_graphics_profile in LARP_GRAPHICS_PROFILES:
+                self.graphics_profile_var.set(saved_graphics_profile)
+            self.gamemode_var.set(bool(cfg.get("use_gamemode", False)))
+            self.mangohud_var.set(bool(cfg.get("use_mangohud", False)))
+            self.auto_backup_var.set(bool(cfg.get("auto_backup_saves", True)))
+            self.shader_cache_var.set(bool(cfg.get("shader_cache", True)))
+            self.shader_record_var.set(bool(cfg.get("shader_record", True)))
+            self.shader_auto_var.set(bool(cfg.get("shader_auto_precompile", True)))
+            self.shader_size_entry.delete(0, "end")
+            self.shader_size_entry.insert(0, str(cfg.get("shader_cache_gb", "10")))
+        except (OSError, json.JSONDecodeError, TypeError, AttributeError) as exc:
+            self.log(f"⚠️ Could not load config: {exc}")
+
+    @staticmethod
+    def _describe_graphics_settings(env):
+        """e.g. "FSR balanced · 2560x1440 · 60 FPS cap" from the LARP variables in use."""
+        parts = []
+        upscaler = str(env.get("LARP_UPSCALER") or "").strip()
+        scale = str(env.get("LARP_UPSCALER_SCALE") or "").strip()
+        if upscaler.lower() == "off":
+            parts.append("No upscaler")
+        elif upscaler:
+            parts.append(f"{upscaler.upper()} {scale}".strip())
+        if env.get("LARP_RESOLUTION"):
+            parts.append(str(env["LARP_RESOLUTION"]).strip())
+        if env.get("LARP_FRAME_RATE"):
+            parts.append(f"{str(env['LARP_FRAME_RATE']).strip()} FPS cap")
+        return " · ".join(parts)
+
+    def browse_game_folder(self):
+        folder = filedialog.askdirectory(title="Select the GTA VI installation folder")
+        if not folder:
+            return
+        folder = os.path.abspath(os.path.expanduser(folder))
+        self.game_folder_entry.delete(0, "end")
+        self.game_folder_entry.insert(0, folder)
+
+        # This launcher targets GTA VI's actual game process, not a separate launcher EXE.
+        detected = self._find_gta_executable(folder)
+
+        if detected:
+            self.detected_exe = detected
+            self.game_exe_entry.delete(0, "end")
+            self.game_exe_entry.insert(0, detected)
+            self.game_status.configure(text=f"✅ Found {os.path.basename(detected)}", text_color=SUCCESS)
+            self.log(f"✨ Found game executable: {detected}")
+        else:
+            self.game_exe_entry.delete(0, "end")
+            self.detected_exe = ""
+            self.game_status.configure(text="⚠️ Folder selected; locate game_scarlett_master.exe", text_color=WARNING)
+            self.log("ℹ️ Could not find game_scarlett_master.exe. Use Browse beside Game EXE and select that exact file.")
+        self.save_config()
+
+    def install_runner(self):
+        """Clone a runner source repo or fast-forward an existing Git checkout."""
+        choice = self.preset_var.get()
+        url = self.custom_url_entry.get().strip() if choice == "Custom URL" else PRESETS.get(choice, "")
+        if not url:
+            self.log("❌ Enter a Git repository URL first.")
+            return
+        if not shutil.which("git"):
+            self.log("❌ Git is not installed or is not on PATH.")
+            return
+
+        repo_name = url.rstrip("/").split("/")[-1].split("?")[0].removesuffix(".git")
+        repo_name = re.sub(r"[^A-Za-z0-9._-]+", "_", repo_name)
+        if repo_name in {"", ".", ".."}:
+            self.log("❌ Could not determine a safe repository folder name from that URL.")
+            return
+        dest_dir = os.path.join(RUNNERS_DIR, repo_name)
+        token = self._begin_operation("runner source update")
+        if token is None:
+            self.log("⚠️ Another operation is active. Stop it before starting another task.")
+            return
+
+        self.runner_status.configure(text=f"⏳ Getting {choice} source...", text_color=WARNING)
+        self.log(f"📦 Preparing source checkout: {url}")
+
+        def worker():
+            try:
+                if os.path.isdir(os.path.join(dest_dir, ".git")):
+                    command = ["git", "-C", dest_dir, "pull", "--ff-only"]
+                    action = "Updating"
+                elif os.path.exists(dest_dir):
+                    raise RuntimeError(f"{dest_dir} exists but is not a Git checkout. Move it or choose another repository name.")
+                else:
+                    command = ["git", "clone", "--progress", url, dest_dir]
+                    action = "Cloning"
+
+                self.log(f"{action} {choice}...")
+                code = self._run_tracked_command(token, command, cwd=RUNNERS_DIR, env=os.environ.copy())
+                if token["cancel_requested"]:
+                    raise RuntimeError("Operation cancelled.")
+                if code != 0:
+                    raise RuntimeError(f"Git exited with code {code}.")
+                entry = self.find_runner_entry(dest_dir)
+                self._ui_call(lambda: self._runner_source_ready(dest_dir, entry))
+                self.log("✅ Source checkout is ready. Review the runner instructions and build separately if required.")
+            except Exception as exc:
+                message = str(exc)
+                self.log(f"❌ Runner source operation failed: {message}")
+                self._ui_call(lambda msg=message: self.runner_status.configure(text=f"❌ {msg[:90]}", text_color=DANGER))
+            finally:
+                self._finish_operation(token)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ==================== AUTOMATIC PORT SETUP ====================
+    def auto_setup_selected_port(self):
+        """Install a supported Linux package or configure a documented port recipe."""
+        choice = self.preset_var.get()
+        if choice in {"LarpCity (Linux)", "LarpCity (source)"} and self.release_channel_var.get() == "Latest Linux test (experimental)":
+            confirmed = messagebox.askyesno(
+                "Install experimental LarpCity build?",
+                "This channel installs a pre-release Linux test build. It may be less stable than the recommended stable release.\n\nContinue?",
+            )
+            if not confirmed:
+                return
+        elif choice == "Darner":
+            confirmed = messagebox.askyesno(
+                "Set up experimental Darner Linux support?",
+                "Darner's Linux/Proton support is experimental and has only limited public test evidence. It is not confirmed stable on your AMD GPU.\n\nGoop will clone and cross-build it, but a successful build does not guarantee the game will run. Continue?",
+            )
+            if not confirmed:
+                return
+        elif choice == "FoxHound":
+            confirmed = messagebox.askyesno(
+                "Download FoxHound source only?",
+                "FoxHound's maintainers say Linux/Proton is not tested. Goop can download the source, but will not configure or launch it automatically. Continue?",
+            )
+            if not confirmed:
+                return
+        self._setup_game_folder = self.game_folder_entry.get().strip()
+        self._setup_existing_game_exe = self.game_exe_entry.get().strip()
+        self._setup_release_channel = self.release_channel_var.get()
+        self._setup_custom_url = self.custom_url_entry.get().strip()
+        self._setup_wineprefix = self.wineprefix_entry.get().strip()
+        self._setup_proton = self.proton_var.get()
+        self._setup_console = self.console_var.get()
+        self._setup_gameid = self.gameid_entry.get().strip() or "umu-default"
+        token = self._begin_operation("automatic port setup")
+        if token is None:
+            self.log("⚠️ Another setup, build, update or launch is already running.")
+            return
+
+        self.auto_setup_btn.configure(state="disabled", text="Setting up...")
+        self.runner_status.configure(text=f"⏳ Preparing {choice} for Linux...", text_color=WARNING)
+        self.log(f"🧰 Starting automatic setup for {choice}...")
+
+        def worker():
+            try:
+                if choice in {"LarpCity (Linux)", "LarpCity (source)"}:
+                    self._auto_setup_larp(token)
+                elif choice == "Darner":
+                    self._auto_setup_darner(token)
+                elif choice == "FoxHound":
+                    self._auto_setup_foxhound(token)
+                elif choice == "Custom URL":
+                    self._auto_setup_custom(token)
+                else:
+                    raise RuntimeError(f"No setup recipe exists for {choice}.")
+            except Exception as exc:
+                message = str(exc)
+                self.log(f"❌ Automatic setup failed: {message}")
+                self._ui_call(lambda msg=message: self.runner_status.configure(text=f"❌ Setup failed: {msg[:100]}", text_color=DANGER))
+            finally:
+                self._finish_operation(token)
+                self._ui_call(lambda: self.auto_setup_btn.configure(state="normal", text=self._auto_setup_label(self.preset_var.get())))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @staticmethod
+    def _http_json(url):
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": f"GoopLauncher/{GOOP_VERSION}", "Accept": "application/vnd.github+json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code in (403, 429) and exc.headers.get("X-RateLimit-Remaining") == "0":
+                reset = exc.headers.get("X-RateLimit-Reset")
+                when = ""
+                if reset and reset.isdigit():
+                    when = " Try again after " + datetime.fromtimestamp(int(reset)).strftime("%H:%M") + "."
+                raise RuntimeError("GitHub's API rate limit for your network has been reached (60 requests per hour without sign-in)." + when) from None
+            raise RuntimeError(f"GitHub answered HTTP {exc.code} for {url}.") from None
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"Could not reach GitHub: {exc.reason}. Check your internet connection.") from None
+
+    @staticmethod
+    def _safe_extract_zip(archive_path, destination):
+        """Extract a ZIP without path traversal or symlink writes."""
+        destination = os.path.realpath(destination)
+        os.makedirs(destination, exist_ok=True)
+        total_uncompressed = 0
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            infos = archive.infolist()
+            if len(infos) > 50000:
+                raise RuntimeError("The release archive contains an unexpectedly large number of files.")
+            for info in infos:
+                name = info.filename.replace("\\", "/")
+                if not name or name.startswith("/") or re.match(r"^[A-Za-z]:", name):
+                    raise RuntimeError(f"Unsafe path in ZIP archive: {info.filename}")
+                target = os.path.realpath(os.path.join(destination, *name.split("/")))
+                if os.path.commonpath([destination, target]) != destination:
+                    raise RuntimeError(f"ZIP path escapes the install folder: {info.filename}")
+                mode = (info.external_attr >> 16) & 0xFFFF
+                if stat.S_ISLNK(mode):
+                    raise RuntimeError(f"The release archive contains a symlink; refusing unsafe extraction: {info.filename}")
+                total_uncompressed += info.file_size
+                if total_uncompressed > 4 * 1024 * 1024 * 1024:
+                    raise RuntimeError("The release archive expands beyond Goop's 4 GB safety limit.")
+                if info.is_dir():
+                    os.makedirs(target, exist_ok=True)
+                    continue
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with archive.open(info, "r") as source, open(target, "wb") as output:
+                    shutil.copyfileobj(source, output, length=1024 * 1024)
+                if mode & 0o111 or target.lower().endswith((".sh", ".appimage")):
+                    try:
+                        os.chmod(target, 0o755)
+                    except OSError:
+                        pass
+
+    @staticmethod
+    def _hash_file(path):
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    @staticmethod
+    def _find_larp_linux_entry(root):
+        candidates = []
+        for current, dirs, files in os.walk(root):
+            depth = os.path.relpath(current, root).count(os.sep)
+            if depth >= 6:
+                dirs[:] = []
+            if "run.sh" in files:
+                run_path = os.path.join(current, "run.sh")
+                score = 0
+                if os.path.isfile(os.path.join(current, "common.sh")):
+                    score += 10
+                if os.path.isfile(os.path.join(current, "config.example.env")):
+                    score += 5
+                if os.path.basename(current).lower() == "linux":
+                    score += 4
+                if os.path.isfile(os.path.join(current, "README-LINUX.txt")):
+                    score += 2
+                candidates.append((score, run_path))
+        if not candidates:
+            return ""
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        return candidates[0][1]
+
+    @staticmethod
+    def _find_gta_executable(game_dir):
+        if not game_dir or not os.path.isdir(game_dir):
+            return ""
+        preferred = os.path.join(game_dir, "game_scarlett_master.exe")
+        if os.path.isfile(preferred):
+            return preferred
+        # This title commonly keeps the actual executable in a child `game` folder.
+        for child in ("game", "Game", "bin", "Bin"):
+            candidate = os.path.join(game_dir, child, "game_scarlett_master.exe")
+            if os.path.isfile(candidate):
+                return candidate
+        visited = 0
+        for current, dirs, files in os.walk(game_dir):
+            depth = os.path.relpath(current, game_dir).count(os.sep)
+            dirs[:] = [d for d in dirs if d not in {".git", "cache", "shadercache", "__pycache__"}]
+            if depth >= 5:
+                dirs[:] = []
+            visited += 1
+            if visited > 1200:
+                break
+            if "game_scarlett_master.exe" in files:
+                return os.path.join(current, "game_scarlett_master.exe")
+        return ""
+
+    @staticmethod
+    def _release_is_linux_test(release):
+        """Use the release title/tag as well as GitHub's prerelease flag.
+
+        GitHub's prerelease flag is useful, but relying on it alone is brittle:
+        upstream sometimes labels Linux test builds in the title/tag. Conversely,
+        release notes can mention older tests, so the body is intentionally not
+        used to decide the channel.
+        """
+        marker = " ".join(str(release.get(key) or "") for key in ("name", "tag_name")).lower()
+        return bool(re.search(r"\btest\b|\bexperimental\b|\bpre[- ]?release\b|(?:^|[.\-_])rc(?:[.\-_]|$)|(?:^|[.\-_])beta(?:[.\-_]|$)", marker))
+
+    def _select_larp_release(self, releases, channel):
+        testing = channel == "Latest Linux test (experimental)"
+        matches = []
+        for release in releases:
+            if not isinstance(release, dict) or release.get("draft"):
+                continue
+
+            marked_test = self._release_is_linux_test(release)
+            # Select the release channel from upstream's actual title/tag, not
+            # GitHub's boolean `prerelease` bit alone. The latter has not been a
+            # reliable discriminator for this project's unified Linux releases.
+            # This also prevents a regular stable tag from disappearing simply
+            # because GitHub metadata marks it unexpectedly.
+            if testing and not marked_test:
+                continue
+            if not testing and marked_test:
+                continue
+
+            for asset in release.get("assets") or []:
+                if not isinstance(asset, dict):
+                    continue
+                raw_name = str(asset.get("name") or "")
+                tokens = re.findall(r"[a-z0-9]+", raw_name.lower())
+                is_linux = "linux" in tokens or "proton" in tokens and "linux" in tokens
+                is_full = "full" in tokens
+                is_update = "update" in tokens
+                is_zip = raw_name.lower().endswith(".zip")
+                if is_linux and is_full and not is_update and is_zip and asset.get("browser_download_url"):
+                    # Prefer the most explicit Linux/Proton naming if a release
+                    # happens to attach multiple matching archives.
+                    score = 0
+                    if "linux" in tokens:
+                        score += 10
+                    if "proton" in tokens:
+                        score += 2
+                    matches.append((score, release, asset))
+
+        matches.sort(
+            key=lambda item: (item[0], str(item[1].get("published_at") or "")),
+            reverse=True,
+        )
+        return (matches[0][1], matches[0][2]) if matches else (None, None)
+
+    @staticmethod
+    def _describe_larp_releases(releases):
+        """Compact diagnostic inventory used when upstream metadata changes."""
+        lines = []
+        for release in releases[:12]:
+            if not isinstance(release, dict):
+                continue
+            title = release.get("name") or release.get("tag_name") or "(untitled release)"
+            flags = "pre-release" if release.get("prerelease") else "stable flag"
+            linux_assets = [
+                str(asset.get("name")) for asset in (release.get("assets") or [])
+                if isinstance(asset, dict) and "linux" in str(asset.get("name") or "").lower()
+            ]
+            lines.append(f"{title} [{flags}]: {', '.join(linux_assets) if linux_assets else 'no Linux-named assets'}")
+        return lines
+
+    def _auto_setup_larp(self, token):
+        channel = getattr(self, "_setup_release_channel", "Stable (recommended)")
+        self.log(f"🔎 Checking official LarpCity Linux releases ({channel})...")
+        releases = self._http_json(LARP_RELEASES_API)
+        if not isinstance(releases, list):
+            raise RuntimeError("GitHub returned an unexpected release-feed response. Check the Activity Log and try again.")
+        release, asset = self._select_larp_release(releases, channel)
+
+        # GitHub's /releases endpoint and /releases/latest can briefly disagree
+        # during publishing. For Stable only, consult the canonical latest tag
+        # as a second source; it still has to contain a Linux FULL ZIP asset.
+        if (not release or not asset) and channel != "Latest Linux test (experimental)":
+            try:
+                latest = self._http_json("https://api.github.com/repos/larpcity/larp/releases/latest")
+                if isinstance(latest, dict):
+                    release, asset = self._select_larp_release([latest] + releases, channel)
+            except Exception as fallback_error:
+                self.log(f"ℹ️ GitHub latest-release fallback unavailable: {fallback_error}")
+
+        if not release or not asset:
+            self.log(f"⚠️ GitHub returned {len(releases)} release entries, but none matched the selected channel and Linux FULL ZIP rules.")
+            for diagnostic in self._describe_larp_releases(releases):
+                self.log(f"   • {diagnostic}")
+            raise RuntimeError("No matching official Linux FULL ZIP was found. The release feed may have changed; the Activity Log now lists the Linux assets Goop could see. No files were downloaded or changed.")
+
+        tag = release.get("tag_name") or release.get("name") or "unknown"
+        asset_name = os.path.basename(asset.get("name") or "larp-linux-FULL.zip")
+        safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", tag)
+        install_parent = os.path.join(PORTS_DIR, "LarpCity")
+        install_dir = os.path.join(install_parent, safe_tag)
+        existing_entry = self._find_larp_linux_entry(install_dir) if os.path.isdir(install_dir) else ""
+        if existing_entry:
+            self.log(f"✅ LarpCity {tag} is already installed; reusing it without overwriting your files.")
+        else:
+            os.makedirs(install_parent, exist_ok=True)
+            os.makedirs(DOWNLOADS_DIR, exist_ok=True)
+            archive_path = os.path.join(DOWNLOADS_DIR, asset_name)
+            part_path = archive_path + ".part"
+            self.log(f"⬇ Downloading official LarpCity {tag} Linux package ({asset.get('size', 0) / (1024 * 1024):.1f} MiB)...")
+            request = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": f"GoopLauncher/{GOOP_VERSION}"})
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response, open(part_path, "wb") as output:
+                    total = int(response.headers.get("Content-Length") or asset.get("size") or 0)
+                    downloaded = 0
+                    last_report = -10
+                    while True:
+                        if token.get("cancel_requested"):
+                            raise RuntimeError("Download cancelled.")
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        output.write(chunk)
+                        downloaded += len(chunk)
+                        if total:
+                            percent = int(downloaded * 100 / total)
+                            if percent >= last_report + 10:
+                                self.log(f"⬇ LarpCity package: {percent}%")
+                                last_report = percent
+                expected_size = int(asset.get("size") or 0)
+                if expected_size and downloaded != expected_size:
+                    raise RuntimeError(f"Download size mismatch: received {downloaded} bytes, expected {expected_size} bytes.")
+                os.replace(part_path, archive_path)
+            except Exception:
+                try:
+                    if os.path.exists(part_path):
+                        os.remove(part_path)
+                except OSError:
+                    pass
+                raise
+        if not existing_entry:
+            expected = (asset.get("digest") or "").lower().replace("sha256:", "").strip()
+            if not expected:
+                body = release.get("body") or ""
+                match = re.search(re.escape(asset_name) + r"[^\n]{0,120}?([a-fA-F0-9]{64})", body, re.IGNORECASE)
+                if match:
+                    expected = match.group(1).lower()
+            if expected:
+                actual = self._hash_file(archive_path)
+                if actual != expected:
+                    try:
+                        os.remove(archive_path)  # Never leave a corrupt/tampered archive in the cache.
+                    except OSError:
+                        pass
+                    raise RuntimeError(f"SHA-256 verification failed for {asset_name}. The download was deleted and nothing was installed.")
+                self.log("🔐 SHA-256 verified against the release metadata.")
+            else:
+                self.log("⚠️ This GitHub asset did not expose a SHA-256 digest; continuing with safe ZIP validation.")
+
+            staging = tempfile.mkdtemp(prefix=".install-", dir=install_parent)
+            try:
+                self.log("📦 Extracting the LarpCity Linux package safely...")
+                self._safe_extract_zip(archive_path, staging)
+                staged_entry = self._find_larp_linux_entry(staging)
+                if not staged_entry:
+                    raise RuntimeError("The downloaded release did not contain a recognizable Linux run.sh script. Nothing was installed.")
+                if os.path.exists(install_dir):
+                    raise RuntimeError(f"The install folder already exists: {install_dir}. It was not overwritten.")
+                os.replace(staging, install_dir)
+                staging = ""
+            finally:
+                if staging and os.path.isdir(staging):
+                    shutil.rmtree(staging, ignore_errors=True)
+            # The FULL package is large and already extracted; don't let one copy
+            # per release pile up in ~/.cache.
+            try:
+                os.remove(archive_path)
+            except OSError:
+                pass
+
+        entry = self._find_larp_linux_entry(install_dir)
+        if not entry:
+            raise RuntimeError("Install completed, but the Linux run.sh entry point could not be found.")
+        self.log(f"✅ LarpCity {tag} is ready at {install_dir}")
+        console_arg = "series-x" if getattr(self, "_setup_console", "Series X") == "Series X" else "series-s"
+        # LarpCity's Linux wrapper takes the game EXE first, then `--` before
+        # arguments forwarded to its Windows-side larp executable.
+        launch_args = f'"{{game_exe}}" -- --console {console_arg}'
+        larp_prefix = self._get_setup_prefix("LarpCity", prefer_larp_default=True)
+        self._apply_port_configuration(
+            install_dir, entry, launch_args,
+            "Script", f"LarpCity {tag} installed and configured",
+            prefix=larp_prefix,
+        )
+        self._auto_detect_game_exe_for_setup()
+
+        # LarpCity documents linux/setup.sh as a one-time setup step per Proton prefix.
+        # Remember successful setup per prefix so repeated Update clicks do not rerun it.
+        setup_script = ""
+        for current, dirs, files in os.walk(install_dir):
+            if "setup.sh" in files and os.path.basename(current).lower() == "linux":
+                setup_script = os.path.join(current, "setup.sh")
+                break
+        prefix_identity = os.path.realpath(larp_prefix) + "\0" + getattr(self, "_setup_gameid", "umu-default")
+        prefix_key = hashlib.sha256(prefix_identity.encode("utf-8")).hexdigest()[:20]
+        setup_state_dir = os.path.expanduser("~/.local/share/GoopLauncher/state")
+        setup_marker = os.path.join(setup_state_dir, f"larpcity-linux-setup-{prefix_key}.json")
+        prefix_initialized = (
+            os.path.isdir(larp_prefix)
+            and os.path.isfile(os.path.join(larp_prefix, "system.reg"))
+        )
+        if setup_script and os.path.isfile(setup_marker) and prefix_initialized:
+            self.log("✅ LarpCity's Linux setup is already recorded for this prefix; skipping the one-time setup step.")
+        elif setup_script and shutil.which("umu-run"):
+            setup_env = os.environ.copy()
+            setup_env["WINEPREFIX"] = larp_prefix
+            setup_env["GAMEID"] = getattr(self, "_setup_gameid", "umu-default")
+            selected_proton = getattr(self, "_setup_proton", "UMU default")
+            if selected_proton and selected_proton != "UMU default":
+                setup_env["PROTONPATH"] = selected_proton
+            else:
+                setup_env.pop("PROTONPATH", None)
+            os.makedirs(os.path.dirname(larp_prefix), exist_ok=True)
+            self.log("⚙️ Running LarpCity's one-time linux/setup.sh for the selected prefix...")
+            code = self._run_tracked_command(token, ["bash", setup_script], cwd=os.path.dirname(setup_script), env=setup_env)
+            if token.get("cancel_requested"):
+                raise RuntimeError("LarpCity prefix setup was cancelled.")
+            if code != 0:
+                raise RuntimeError(f"LarpCity prefix setup exited with code {code}. Review the console before launching.")
+            os.makedirs(setup_state_dir, exist_ok=True)
+            marker_tmp = setup_marker + ".tmp"
+            with open(marker_tmp, "w", encoding="utf-8") as marker_file:
+                json.dump({
+                    "prefix": os.path.realpath(larp_prefix),
+                    "gameid": getattr(self, "_setup_gameid", "umu-default"),
+                    "completed_at": time.time(),
+                    "release": tag,
+                }, marker_file)
+                marker_file.flush()
+                os.fsync(marker_file.fileno())
+            try:
+                os.chmod(marker_tmp, 0o600)
+            except OSError:
+                pass
+            os.replace(marker_tmp, setup_marker)
+            self.log("✅ LarpCity Proton prefix setup completed and recorded.")
+        elif not setup_script:
+            self.log("⚠️ This package has no linux/setup.sh. Read its README-LINUX.txt before first launch.")
+        else:
+            self.log("⚠️ umu-run is missing, so the Linux prefix setup was skipped. Install UMU, then click Install / Update again.")
+
+        if not shutil.which("umu-run"):
+            self.log("⚠️ umu-run was not found. LarpCity's Linux script requires UMU/Proton on PATH.")
+        elif not self.detect_proton_versions():
+            self.log("ℹ️ No Steam Proton folder detected. UMU may still resolve its managed Proton runtime.")
+        if "experimental" in channel.lower() or bool(release.get("prerelease")):
+            self.log("⚠️ This is a pre-release Linux test build; upstream labels it experimental.")
+        self._ui_call(lambda: self.runner_status.configure(text=f"✅ {tag} installed and configured — review game path, then Launch", text_color=SUCCESS))
+
+    def _auto_detect_game_exe_for_setup(self):
+        raw_game_dir = getattr(self, "_setup_game_folder", "")
+        game_dir = os.path.abspath(os.path.expanduser(raw_game_dir)) if raw_game_dir else ""
+        found = self._find_gta_executable(game_dir)
+        current = getattr(self, "_setup_existing_game_exe", "")
+        if found:
+            self._ui_call(lambda p=found: self._set_game_exe_path(p))
+            self.log(f"🎯 Selected actual GTA VI executable: {found}")
+        elif current and os.path.basename(current).lower() != "game_scarlett_master.exe":
+            self._ui_call(self._clear_invalid_game_exe)
+            self.log("⚠️ The selected EXE is not game_scarlett_master.exe. Goop cleared it; browse to the actual game executable before launching.")
+        else:
+            self.log("⚠️ Could not locate game_scarlett_master.exe automatically. Use Browse beside Game EXE to select it.")
+
+    def _set_game_exe_path(self, path):
+        self.game_exe_entry.delete(0, "end")
+        self.game_exe_entry.insert(0, path)
+        self.detected_exe = path
+        self.game_status.configure(text="✅ Actual GTA VI executable found", text_color=SUCCESS)
+        self.save_config()
+
+    def _clear_invalid_game_exe(self):
+        self.game_exe_entry.delete(0, "end")
+        self.detected_exe = ""
+        self.game_status.configure(text="⚠️ Browse for game_scarlett_master.exe", text_color=WARNING)
+        self.save_config()
+
+    def _clone_or_update_repo(self, token, repo_url, destination):
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        if os.path.isdir(os.path.join(destination, ".git")):
+            command = ["git", "-C", destination, "pull", "--ff-only"]
+            action = "Updating"
+        elif os.path.exists(destination):
+            raise RuntimeError(f"{destination} exists but is not a Git checkout; Goop will not overwrite it.")
+        else:
+            command = ["git", "clone", "--progress", repo_url, destination]
+            action = "Cloning"
+        self.log(f"{action} {repo_url}...")
+        code = self._run_tracked_command(token, command, cwd=os.path.dirname(destination), env=os.environ.copy())
+        if token["cancel_requested"]:
+            raise RuntimeError("Setup cancelled.")
+        if code != 0:
+            raise RuntimeError(f"Git {action.lower()} failed with exit code {code}.")
+
+    def _get_setup_prefix(self, port_name, prefer_larp_default=False):
+        """Keep each port's Proton prefix separate unless the user chose a custom one."""
+        current = os.path.abspath(os.path.expanduser(getattr(self, "_setup_wineprefix", ""))) if getattr(self, "_setup_wineprefix", "") else ""
+        generic_defaults = {
+            os.path.abspath(os.path.expanduser("~/.local/share/GoopLauncher/prefixes/default")),
+            os.path.abspath(os.path.expanduser("~/.wine-goop")),
+        }
+        larp_default = os.path.abspath(os.path.expanduser("~/.local/share/larp/pfx"))
+        if current and current not in generic_defaults:
+            if port_name != "LarpCity" or current != larp_default:
+                return current
+        if prefer_larp_default:
+            return larp_default
+        return os.path.abspath(os.path.expanduser(os.path.join("~/GoopLauncherV2/prefixes", port_name)))
+
+    def _apply_port_configuration(self, folder, entry, arguments, launch_mode, status, prefix=None):
+        def apply():
+            self.path_entry.delete(0, "end")
+            self.path_entry.insert(0, folder)
+            self.launch_file_entry.delete(0, "end")
+            self.launch_file_entry.insert(0, entry or "")
+            self.runner_args_entry.delete(0, "end")
+            self.runner_args_entry.insert(0, arguments or "")
+            self.launch_mode_var.set(launch_mode)
+            if prefix:
+                self.wineprefix_entry.delete(0, "end")
+                self.wineprefix_entry.insert(0, prefix)
+            self.runner_status.configure(text=f"✅ {status}", text_color=SUCCESS)
+            self.save_config()
+        self._ui_call(apply)
+
+    def _auto_setup_darner(self, token):
+        if not shutil.which("git"):
+            raise RuntimeError("Git is required. Install it, then click Auto Setup again.")
+        folder = os.path.join(PORTS_DIR, "Darner")
+        self._clone_or_update_repo(token, PRESETS["Darner"], folder)
+        entry = os.path.join(folder, "scripts", "linux", "darner.sh")
+        build_command = "cargo xwin build --release --locked -p darner --target x86_64-pc-windows-msvc"
+        if not os.path.isfile(entry):
+            entry = self.find_runner_entry(folder)
+        args = '--exe "{runner_binary}" "{game_exe}" --dlss off'
+        darner_prefix = self._get_setup_prefix("Darner", prefer_larp_default=False)
+        self._apply_port_configuration(folder, entry, args, "Script", "Darner source configured", prefix=darner_prefix)
+        self._ui_call(lambda: self._set_build_command(build_command))
+        self._auto_detect_game_exe_for_setup()
+        self.log("📘 Darner's documented Linux build recipe has been filled into Settings → Advanced Runner Options.")
+        if not os.path.isfile(os.path.join(folder, "scripts", "linux", "darner.sh")):
+            self.log("⚠️ This checkout has no scripts/linux/darner.sh. Goop will not invent a launch command for it.")
+            return
+        if not shutil.which("umu-run"):
+            self.log("⚠️ umu-run is missing; install UMU before launching Darner.")
+        missing = []
+        for command in ("cargo", "rustup", "clang", "ld.lld"):
+            if not shutil.which(command):
+                missing.append(command)
+        if missing:
+            self.log("⚠️ Build prerequisites missing: " + ", ".join(missing))
+            self.log("Fedora native build tools can be installed with: sudo dnf install clang lld")
+            self.log("Install Rust via rustup, then run Auto Setup again to build Darner.")
+            self._ui_call(lambda: self.runner_status.configure(text="⚠️ Darner configured; install build prerequisites, then click Auto Setup again", text_color=WARNING))
+            return
+
+        cargo_xwin = subprocess.run([shutil.which("cargo"), "xwin", "--version"], capture_output=True, text=True, env=os.environ.copy())
+        if cargo_xwin.returncode != 0:
+            self.log("📦 Installing cargo-xwin for the documented Windows-target build...")
+            code = self._run_tracked_command(token, [shutil.which("cargo"), "install", "--locked", "cargo-xwin"], cwd=folder, env=os.environ.copy())
+            if token["cancel_requested"]:
+                raise RuntimeError("Setup cancelled while installing cargo-xwin.")
+            if code != 0:
+                raise RuntimeError("cargo-xwin installation failed. Review the build log and retry.")
+
+        rustup = shutil.which("rustup")
+        target_result = subprocess.run([rustup, "target", "list", "--installed"], capture_output=True, text=True, env=os.environ.copy())
+        if "x86_64-pc-windows-msvc" not in target_result.stdout:
+            self.log("📦 Adding Rust's Windows MSVC target...")
+            code = self._run_tracked_command(token, [rustup, "target", "add", "x86_64-pc-windows-msvc"], cwd=folder, env=os.environ.copy())
+            if token["cancel_requested"]:
+                raise RuntimeError("Setup cancelled while adding the Rust target.")
+            if code != 0:
+                raise RuntimeError("Could not install the Windows MSVC Rust target.")
+
+        self.log("🔨 Building Darner for Windows/Proton using its documented Linux recipe...")
+        code = self._run_tracked_command(token, [
+            shutil.which("cargo"), "xwin", "build", "--release", "--locked", "-p", "darner", "--target", "x86_64-pc-windows-msvc"
+        ], cwd=folder, env=os.environ.copy())
+        if token["cancel_requested"]:
+            raise RuntimeError("Darner build cancelled.")
+        binary = os.path.join(folder, "target", "x86_64-pc-windows-msvc", "release", "darner.exe")
+        if code != 0 or not os.path.isfile(binary):
+            self._ui_call(lambda: self.runner_status.configure(text="⚠️ Darner source configured; build failed (see log)", text_color=WARNING))
+            raise RuntimeError("Darner build did not produce darner.exe. See the console for the build error.")
+        self.log(f"✅ Darner built: {binary}")
+        self._ui_call(lambda: self.runner_status.configure(text="✅ Darner built and configured — review game path, then Launch", text_color=SUCCESS))
+        self._ui_call(self.save_config)
+
+    def _set_build_command(self, command):
+        self.build_cmd_entry.delete(0, "end")
+        self.build_cmd_entry.insert(0, command)
+
+    def _auto_setup_foxhound(self, token):
+        if not shutil.which("git"):
+            raise RuntimeError("Git is required. Install it, then click Auto Setup again.")
+        folder = os.path.join(PORTS_DIR, "FoxHound")
+        self._clone_or_update_repo(token, PRESETS["FoxHound"], folder)
+        # Do not preselect or launch any discovered FoxHound entry point: upstream
+        # does not document a verified Linux/Proton launch path for this project.
+        entry = ""
+        self._apply_port_configuration(folder, entry, "", "Auto", "FoxHound source downloaded; Linux launch not verified")
+        self._ui_call(lambda: self._set_build_command(""))
+        self._auto_detect_game_exe_for_setup()
+        self.log("⚠️ FoxHound's upstream project says Linux through Proton/Wine is not tested, and its documented build/launcher flow is Windows PowerShell.")
+        self.log("Goop has downloaded the source, but deliberately has not guessed an unverified Linux launch command or started a build.")
+        self.log("Review the upstream Linux notes before trying it: https://github.com/readmet3xt-lab/foxhound")
+        self._ui_call(lambda: self.runner_status.configure(text="⚠️ FoxHound source ready; Linux launch remains experimental/manual", text_color=WARNING))
+
+    def _auto_setup_custom(self, token):
+        url = getattr(self, "_setup_custom_url", "")
+        if not url or not re.match(r"^https://", url, re.IGNORECASE):
+            raise RuntimeError("Enter an HTTPS Git repository URL first.")
+        if not shutil.which("git"):
+            raise RuntimeError("Git is required. Install it, then click Auto Setup again.")
+        name = url.rstrip("/").split("/")[-1].split("?")[0].removesuffix(".git")
+        name = re.sub(r"[^A-Za-z0-9._-]+", "_", name) or "CustomPort"
+        folder = os.path.join(PORTS_DIR, name)
+        self._clone_or_update_repo(token, url, folder)
+        entry = self.find_runner_entry(folder)
+        mode = "Auto"
+        if entry.lower().endswith((".sh", ".bash")):
+            mode = "Script"
+        elif entry.lower().endswith(".ps1"):
+            mode = "PowerShell"
+        elif entry.lower().endswith(".exe") and shutil.which("umu-run"):
+            mode = "UMU / Proton"
+        self._apply_port_configuration(folder, entry, "", mode, "Custom source downloaded; review launch options")
+        self._auto_detect_game_exe_for_setup()
+        self.log("ℹ️ Custom source is downloaded and entry-point detection has run. Goop has not assumed its build or launch syntax.")
+
+    def _runner_source_ready(self, folder, entry):
+        self.path_entry.delete(0, "end")
+        self.path_entry.insert(0, folder)
+        if entry:
+            self.launch_file_entry.delete(0, "end")
+            self.launch_file_entry.insert(0, entry)
+            self.runner_status.configure(text=f"✅ Source ready — found {os.path.basename(entry)}", text_color=SUCCESS)
+        else:
+            self.runner_status.configure(text="✅ Source ready — choose its launch file / build command", text_color=SUCCESS)
+        self.save_config()
+
+    def find_runner_entry(self, folder):
+        candidates = [
+            os.path.join(folder, "linux", "run.sh"),
+            os.path.join(folder, "run.sh"),
+            os.path.join(folder, "scripts", "linux", "darner.sh"),
+            os.path.join(folder, "run.sh"),
+            os.path.join(folder, "scripts", "play-foxhound.sh"),
+            os.path.join(folder, "scripts", "play-foxhound.ps1"),
+            os.path.join(folder, "bin", "larp.exe"),
+            os.path.join(folder, "darner.exe"),
+            os.path.join(folder, "foxhound.exe"),
+            os.path.join(folder, "Foxhound.exe"),
+            os.path.join(folder, "larp.exe"),
+            os.path.join(folder, "target", "x86_64-pc-windows-msvc", "release", "darner.exe"),
+            os.path.join(folder, "target", "x86_64-pc-windows-msvc", "release", "foxhound.exe"),
+            os.path.join(folder, "target", "x86_64-pc-windows-msvc", "release", "victory.exe"),
+            os.path.join(folder, "target", "release", "darner.exe"),
+            os.path.join(folder, "target", "release", "foxhound.exe"),
+            os.path.join(folder, "target", "release", "victory"),
+        ]
+        return next((path for path in candidates if os.path.isfile(path)), "")
+
+    def find_runner_binary(self, folder, preferred_name=""):
+        """Find common runner build outputs without assuming every project is Darner."""
+        names = []
+        if preferred_name:
+            names.append(preferred_name)
+        names.extend(["darner.exe", "foxhound.exe", "Foxhound.exe", "victory.exe", "victory", "larp.exe"])
+        seen = set()
+        paths = []
+        for name in names:
+            if name in seen:
+                continue
+            seen.add(name)
+            paths.extend([
+                os.path.join(folder, name),
+                os.path.join(folder, "bin", name),
+                os.path.join(folder, "target", "x86_64-pc-windows-msvc", "release", name),
+                os.path.join(folder, "target", "release", name),
+            ])
+        return next((path for path in paths if os.path.isfile(path)), "")
+
+    def build_runner(self):
+        folder = os.path.abspath(os.path.expanduser(self.path_entry.get().strip()))
+        command_text = self.build_cmd_entry.get().strip()
+        if not folder or not os.path.isdir(folder):
+            self.log("❌ Set a valid Runner Folder in Settings before building.")
+            return
+        if not command_text:
+            self.log("❌ Enter a build command in Settings first. Different GTA VI ports need their own documented build commands.")
+            return
+        try:
+            command = shlex.split(command_text)
+        except ValueError as exc:
+            self.log(f"❌ Invalid build command: {exc}")
+            return
+        if not command:
+            self.log("❌ Build command is empty.")
+            return
+        command[0] = os.path.expanduser(command[0])
+        token = self._begin_operation("runner build")
+        if token is None:
+            self.log("⚠️ Another operation is active. Stop it before starting a build.")
+            return
+
+        self.runner_status.configure(text="🔨 Building runner...", text_color=WARNING)
+        self.log(f"🔨 Building in {folder}...")
+
+        def worker():
+            try:
+                code = self._run_tracked_command(token, command, cwd=folder, env=os.environ.copy())
+                cancelled = token["cancel_requested"]
+                if cancelled:
+                    self.log("⏹ Build cancelled.")
+                    self._ui_call(lambda: self.runner_status.configure(text="⏹ Build cancelled", text_color=TEXT_MUTED))
+                elif code == 0:
+                    entry = self.find_runner_entry(folder)
+                    self._ui_call(lambda: self._build_finished(True, entry))
+                    self.log("✅ Build command completed successfully.")
+                    if not entry:
+                        self.log("ℹ️ No known launch file was auto-detected. Browse to the newly built runner file.")
+                else:
+                    self._ui_call(lambda: self._build_finished(False, ""))
+                    self.log(f"❌ Build failed with exit code {code}.")
+            except Exception as exc:
+                message = str(exc)
+                self.log(f"❌ Build could not start: {message}")
+                self._ui_call(lambda: self.runner_status.configure(text="❌ Build failed — inspect the console", text_color=DANGER))
+            finally:
+                self._finish_operation(token)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _build_finished(self, success, entry):
+        if success:
+            if entry:
+                self.launch_file_entry.delete(0, "end")
+                self.launch_file_entry.insert(0, entry)
+            self.runner_status.configure(text="✅ Build finished", text_color=SUCCESS)
+            self.save_config()
+        else:
+            self.runner_status.configure(text="❌ Build failed — inspect the console", text_color=DANGER)
+
+    def run_runner(self):
+        """Validate the GTA VI setup and start the selected port in a managed process group."""
+        runner_file = os.path.expanduser(self.launch_file_entry.get().strip())
+        runner_dir = os.path.abspath(os.path.expanduser(self.path_entry.get().strip())) if self.path_entry.get().strip() else ""
+        game_dir = os.path.abspath(os.path.expanduser(self.game_folder_entry.get().strip())) if self.game_folder_entry.get().strip() else ""
+        game_exe = os.path.abspath(os.path.expanduser(self.game_exe_entry.get().strip() or self.detected_exe)) if (self.game_exe_entry.get().strip() or self.detected_exe) else ""
+        args_text = self.runner_args_entry.get().strip()
+        launch_mode = self.launch_mode_var.get()
+        prefix_input = self.wineprefix_entry.get().strip()
+        proton = self.proton_var.get()
+        gameid = self.gameid_entry.get().strip() or "umu-default"
+        env_text = self.env_box.get("1.0", "end").strip()
+
+        with self.operation_lock:
+            busy = self.active_operation is not None
+        if busy:
+            # Checked up front so a rejected launch doesn't leave an empty MangoHud folder behind.
+            self.log("⚠️ Another operation is active or the game is already running. Stop it before launching again.")
+            return
+        if not game_dir or not os.path.isdir(game_dir):
+            self.log("❌ Select a valid GTA VI installation folder before launching.")
+            return
+        if not game_exe:
+            self.log("❌ Select game_scarlett_master.exe before launching a GTA VI port.")
+            return
+        if not os.path.isfile(game_exe):
+            self.log(f"❌ The selected game executable no longer exists: {game_exe}")
+            return
+        if os.path.basename(game_exe).lower() != "game_scarlett_master.exe":
+            self.log("❌ The selected file is not game_scarlett_master.exe. Goop will not pass a launcher EXE to a GTA VI port.")
+            return
+        try:
+            if os.path.commonpath([game_dir, game_exe]) != game_dir:
+                self.log("❌ The selected game executable is outside the selected GTA VI folder. Select the correct folder or EXE.")
+                return
+        except ValueError:
+            self.log("❌ The selected game executable does not belong to the selected GTA VI folder.")
+            return
+        if not runner_file and runner_dir and os.path.isdir(runner_dir):
+            runner_file = self.find_runner_entry(runner_dir)
+            if runner_file:
+                self.launch_file_entry.delete(0, "end")
+                self.launch_file_entry.insert(0, runner_file)
+        if not runner_file:
+            self.log("❌ Choose a runner launch file first.")
+            return
+        if not os.path.isabs(runner_file) and runner_dir:
+            candidate = os.path.join(runner_dir, runner_file)
+            if os.path.isfile(candidate):
+                runner_file = candidate
+        runner_file = os.path.abspath(os.path.expanduser(runner_file))
+        if not os.path.isfile(runner_file):
+            self.log(f"❌ Runner launch file does not exist: {runner_file}")
+            return
+        if not os.access(runner_file, os.R_OK):
+            self.log(f"❌ Runner launch file is not readable: {runner_file}")
+            return
+
+        try:
+            raw_args = shlex.split(args_text)
+        except ValueError as exc:
+            self.log(f"❌ Could not parse runner arguments: {exc}")
+            return
+
+        runner_binary = self.find_runner_binary(runner_dir) if runner_dir and os.path.isdir(runner_dir) else ""
+        lower_runner = runner_file.lower()
+        default_args = ""
+        if lower_runner.endswith("darner.sh") and not args_text and runner_binary and game_exe:
+            default_args = '--exe "{runner_binary}" "{game_exe}"'
+        elif lower_runner.endswith("play-foxhound.ps1") and not args_text and game_exe:
+            default_args = '-Exe "{game_exe}"'
+        if default_args:
+            args_text = default_args
+            self.runner_args_entry.delete(0, "end")
+            self.runner_args_entry.insert(0, args_text)
+            raw_args = shlex.split(args_text)
+
+        # LarpCity's args are written once at setup ("--console series-x"). Keep them
+        # in sync with the Console setting so changing it in Settings actually applies.
+        console_arg = "series-x" if self.console_var.get() == "Series X" else "series-s"
+        for index in range(len(raw_args) - 1):
+            if raw_args[index] == "--console" and raw_args[index + 1] in {"series-x", "series-s"} and raw_args[index + 1] != console_arg:
+                raw_args[index + 1] = console_arg
+                synced = shlex.join(raw_args).replace("'{game_exe}'", '"{game_exe}"')
+                self.runner_args_entry.delete(0, "end")
+                self.runner_args_entry.insert(0, synced)
+                self.log(f"ℹ️ Launch arguments updated to --console {console_arg} to match the Console setting.")
+
+        substitutions = {
+            "{game_exe}": game_exe,
+            "{game_dir}": game_dir,
+            "{runner_dir}": runner_dir or os.path.dirname(runner_file),
+            "{runner_exe}": runner_file,
+            "{runner_binary}": runner_binary,
+        }
+        args = []
+        for arg in raw_args:
+            for token, value in substitutions.items():
+                arg = arg.replace(token, value)
+            args.append(arg)
+        if "{game_exe}" in args_text and not game_exe:
+            self.log("❌ Your arguments use {game_exe}, but no game EXE is selected.")
+            return
+        if "{runner_binary}" in args_text and not runner_binary:
+            self.log("❌ Your arguments use {runner_binary}, but no built runner binary was found.")
+            return
+
+        extension = os.path.splitext(runner_file)[1].lower()
+        if launch_mode == "Auto":
+            if extension in {".sh", ".bash"}:
+                launch_mode = "Script"
+            elif extension == ".py":
+                launch_mode = "Python"
+            elif extension == ".ps1":
+                launch_mode = "PowerShell"
+            elif extension == ".exe":
+                launch_mode = "UMU / Proton" if shutil.which("umu-run") else "Wine"
+            else:
+                launch_mode = "Native"
+
+        # Parse user-specified variables first. Runtime-critical UMU/Wine values below
+        # intentionally take precedence so stale shell variables cannot hijack a launch.
+        # KEY="value" and `export KEY=value` are accepted; surrounding quotes used to
+        # be passed through literally (e.g. LARP_UPSCALER="fsr" became '"fsr"').
+        env = os.environ.copy()
+        user_env, env_warnings = _parse_env_text(env_text)
+        for warning in env_warnings:
+            self.log(f"⚠️ {warning}")
+        env.update(user_env)
+
+        runner_name = os.path.basename(runner_file).lower()
+        if runner_name in {"victory.exe", "victory", "foxhound.exe", "foxhound"}:
+            env["XCL_DEVICE_TYPE"] = "anaconda" if self.console_var.get() == "Series X" else "lockhart"
+            env["VICTORY_RESOLUTION"] = {
+                "720p": "1280x720",
+                "1080p": "1920x1080",
+                "1440p": "2560x1440",
+                "4K": "3840x2160",
+            }.get(self.res_var.get(), "2560x1440")
+
+        prefix = os.path.abspath(os.path.expanduser(prefix_input or "~/.local/share/GoopLauncher/prefixes/default"))
+        if prefix in {"/", os.path.expanduser("~")} or prefix == game_dir:
+            self.log("❌ Choose a dedicated WINEPREFIX folder, not the filesystem root, home folder, or GTA VI folder.")
+            return
+
+        is_larp_linux_wrapper = os.path.basename(runner_file).lower() == "run.sh" and (
+            os.path.basename(os.path.dirname(runner_file)).lower() == "linux"
+            or "larpcity" in (runner_dir or "").lower()
+        )
+        if lower_runner.endswith("darner.sh") or is_larp_linux_wrapper:
+            env["WINEPREFIX"] = prefix
+            env["GAMEID"] = gameid
+            if proton and proton != "UMU default":
+                if os.path.isabs(proton) and not os.path.isdir(proton):
+                    self.log(f"❌ Selected Proton folder no longer exists: {proton}")
+                    return
+                env["PROTONPATH"] = proton
+            else:
+                # LarpCity/Darner perform their own selection when PROTONPATH is absent.
+                env.pop("PROTONPATH", None)
+
+        if launch_mode == "Script":
+            if not shutil.which("bash"):
+                self.log("❌ bash was not found.")
+                return
+            command = [shutil.which("bash"), runner_file, *args]
+        elif launch_mode == "PowerShell":
+            powershell = shutil.which("pwsh")
+            if not powershell:
+                self.log("❌ PowerShell 7 (pwsh) was not found. Install it or choose another launch method.")
+                return
+            command = [powershell, "-NoProfile", "-File", runner_file, *args]
+        elif launch_mode == "Python":
+            command = [sys.executable, runner_file, *args]
+        elif launch_mode == "Native":
+            if extension == ".exe":
+                self.log("❌ A Windows .exe cannot run natively on Linux. Select UMU / Proton or Wine.")
+                return
+            if not os.access(runner_file, os.X_OK):
+                self.log(f"❌ {runner_file} is not executable. Try: chmod +x {shlex.quote(runner_file)}")
+                return
+            command = [runner_file, *args]
+        elif launch_mode == "Wine":
+            wine = shutil.which("wine")
+            if not wine:
+                self.log("❌ Wine is not installed or not on PATH.")
+                return
+            if extension != ".exe":
+                self.log("❌ Wine mode expects a Windows .exe runner.")
+                return
+            env["WINEPREFIX"] = prefix
+            command = [wine, runner_file, *args]
+        elif launch_mode == "UMU / Proton":
+            umu = shutil.which("umu-run")
+            if not umu:
+                self.log("❌ umu-run was not found. Install/configure UMU or choose another launch method.")
+                return
+            if extension != ".exe":
+                self.log("❌ UMU / Proton mode expects a Windows .exe runner.")
+                return
+            env["WINEPREFIX"] = prefix
+            env["GAMEID"] = gameid
+            if proton and proton != "UMU default":
+                if os.path.isabs(proton) and not os.path.isdir(proton):
+                    self.log(f"❌ Selected Proton folder no longer exists: {proton}")
+                    return
+                env["PROTONPATH"] = proton
+            else:
+                env.pop("PROTONPATH", None)
+            command = [umu, runner_file, *args]
+        else:
+            self.log(f"❌ Unsupported launch method: {launch_mode}")
+            return
+
+        gamemode_enabled = bool(self.gamemode_var.get())
+        mangohud_enabled = bool(self.mangohud_var.get())
+        if gamemode_enabled:
+            gamemoderun = shutil.which("gamemoderun")
+            if not gamemoderun:
+                self.log("❌ GameMode is enabled but gamemoderun was not found. Install GameMode or turn the option off.")
+                return
+            command = [gamemoderun, *command]
+        mangohud_csv_dir = None
+        mangohud_config_path = None
+        if mangohud_enabled:
+            if not shutil.which("mangohud"):
+                self.log("❌ MangoHud is enabled but the mangohud package was not found. Install MangoHud or turn the option off.")
+                return
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "_" + uuid.uuid4().hex[:8]
+            session_root = os.path.join(APP_ROOT, "performance", "mangohud", stamp)
+            mangohud_csv_dir = os.path.join(session_root, "csv")
+            mangohud_config_path = os.path.join(session_root, "MangoHud.conf")
+            try:
+                os.makedirs(mangohud_csv_dir, mode=0o700, exist_ok=False)
+                os.chmod(session_root, 0o700)
+                os.chmod(mangohud_csv_dir, 0o700)
+                config_text = self._build_mangohud_config(mangohud_csv_dir)
+                with open(mangohud_config_path, "x", encoding="utf-8") as handle:
+                    handle.write(config_text)
+                os.chmod(mangohud_config_path, 0o600)
+            except OSError as exc:
+                self.log(f"❌ Could not prepare MangoHud's private CSV capture folder: {exc}")
+                return
+            env["MANGOHUD"] = "1"
+            env["MANGOHUD_CONFIGFILE"] = mangohud_config_path
+
+        working_dir = runner_dir if runner_dir and os.path.isdir(runner_dir) else os.path.dirname(runner_file)
+        if not os.path.isdir(working_dir):
+            self.log(f"❌ Runner working directory does not exist: {working_dir}")
+            return
+        try:
+            os.makedirs(os.path.dirname(prefix), exist_ok=True)
+        except OSError as exc:
+            self.log(f"❌ Could not prepare the WINEPREFIX parent folder: {exc}")
+            return
+
+        # Validate the warm-up before the launch slot is claimed.
+        try:
+            benchmark_warmup_seconds = int(self.benchmark_warmup_entry.get().strip() or "60")
+            if benchmark_warmup_seconds < 0 or benchmark_warmup_seconds > 1800:
+                raise ValueError("warm-up must be between 0 and 1800 seconds")
+        except ValueError as exc:
+            self.log(f"❌ Invalid benchmark warm-up: {exc}")
+            if mangohud_config_path:
+                shutil.rmtree(os.path.dirname(mangohud_config_path), ignore_errors=True)
+            return
+        self.save_config()
+        token = self._begin_operation("launch")
+        if token is None:
+            self.log("⚠️ Another operation is active or the game is already running. Stop it before launching again.")
+            return
+        benchmark_profile = self._describe_graphics_settings(env)
+        benchmark_scenario = ""
+        safe_env_names = {
+            "LARP_FRAME_RATE", "LARP_UPSCALER", "LARP_UPSCALER_SCALE", "LARP_RESOLUTION", "LARP_LINUX_GPU",
+            "DXVK_ASYNC", "WINEESYNC", "WINEFSYNC", "DXVK_HUD",
+        }
+        # Record the resolution the port will actually use: LARP_RESOLUTION overrides
+        # the Settings dropdown for LarpCity, so benchmarks must not be mislabeled.
+        effective_resolution = self.res_var.get()
+        larp_resolution = str(env.get("LARP_RESOLUTION") or "").strip().lower()
+        uses_victory_resolution = runner_name in {"victory.exe", "victory", "foxhound.exe", "foxhound"}
+        if larp_resolution and not uses_victory_resolution:
+            effective_resolution = RESOLUTION_LABELS.get(larp_resolution, larp_resolution)
+        launch_configuration = {
+            "resolution": effective_resolution,
+            "console": self.console_var.get(),
+            "launch_mode": launch_mode,
+            "gameid": gameid,
+            "proton": os.path.basename(proton.rstrip("/")) if proton and proton != "UMU default" else proton,
+            "prefix_name": os.path.basename(prefix.rstrip("/")),
+            "runner_entry": os.path.basename(runner_file),
+            "safe_environment": {key: env[key] for key in sorted(safe_env_names) if key in env},
+            "gamemode_requested": gamemode_enabled,
+            "mangohud_requested": mangohud_enabled,
+            "mangohud_csv_dir": mangohud_csv_dir,
+        }
+        self._start_performance_session(
+            runner_file, game_exe,
+            benchmark_profile=benchmark_profile,
+            benchmark_scenario=benchmark_scenario,
+            benchmark_warmup_seconds=benchmark_warmup_seconds,
+            launch_configuration=launch_configuration,
+        )
+        self.runner_status.configure(text="🚀 Launching GTA VI port...", text_color=WARNING)
+        self.log(f"🚀 Launching via {launch_mode}: {shlex.join(command)}")
+        self.log(f"📁 WINEPREFIX: {prefix}")
+        if launch_mode == "UMU / Proton":
+            self.log(f"🧩 UMU GAMEID: {gameid} | Proton: {proton}")
+        if gamemode_enabled:
+            self.log("⚡ GameMode enabled for this launch.")
+        if mangohud_enabled:
+            self.log(f"📈 MangoHud overlay and per-frame CSV logging enabled. Session CSV folder: {mangohud_csv_dir}")
+
+        auto_backup_folder = self._save_dir() if self.auto_backup_var.get() else None  # None if not a game folder
+        shader_env = self._apply_shader_launch_env(env, user_env)
+        if shader_env:
+            self.log("🧱 Shader cache: " + ("dedicated GTA VI cache" if "MESA_SHADER_CACHE_DIR" in shader_env else "system default")
+                     + (" · recording shaders with Fossilize" if "FOSSILIZE_DUMP_PATH" in shader_env else ""))
+        precompile_files = self._pending_recordings() if (self.shader_auto_var.get() and self._find_fossilize_replay()) else []
+
+        def worker():
+            try:
+                if precompile_files and not token["cancel_requested"]:
+                    self.log(f"🧱 Precompiling {len(precompile_files)} new shader recording(s) before GTA VI starts…")
+                    compiled, failed = self._run_precompile(token, precompile_files)
+                    self.log(f"🧱 Shaders ready ({compiled} compiled" + (f", {failed} failed" if failed else "") + ").")
+                    with self.perf_lock:
+                        # Session time starts when the game does, not when precompiling began.
+                        if self.perf_session and self.perf_session.get("active"):
+                            self.perf_session["started_monotonic"] = time.monotonic()
+                            self.perf_session["started_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                        self.perf_history.clear()
+                    if token["cancel_requested"]:
+                        raise RuntimeError("Launch cancelled while precompiling shaders.")
+                if auto_backup_folder:
+                    try:
+                        backup = self.backup_saves("auto", auto_backup_folder)
+                        if backup:
+                            self.log(f"💾 Saves backed up before launch: {os.path.basename(backup)}")
+                    except Exception as exc:
+                        self.log(f"⚠️ Automatic save backup skipped: {exc}")
+                code = self._run_tracked_command(token, command, cwd=working_dir, env=env)
+                if token["cancel_requested"]:
+                    self.log("⏹ Launch process stopped.")
+                    self._ui_call(lambda: self.runner_status.configure(text="⏹ Stopped", text_color=TEXT_MUTED))
+                else:
+                    self.log(f"⏹ Runner process exited with code {code}.")
+                    self._auto_find_save_folder()  # The first save may have just been created.
+                    color = SUCCESS if code == 0 else DANGER
+                    self._ui_call(lambda c=code, col=color: self.runner_status.configure(text=f"Runner exited ({c})", text_color=col))
+                    if code != 0:
+                        self._log_auto_diagnosis(self.last_command_tail)
+            except Exception as exc:
+                message = str(exc)
+                self.log(f"❌ Failed to launch runner: {message}")
+                self._ui_call(lambda: self.runner_status.configure(text="❌ Launch failed — inspect the console", text_color=DANGER))
+            finally:
+                self._finish_operation(token)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def stop_runner(self):
+        with self.operation_lock:
+            token = self.active_operation
+        if token is None:
+            self.log("ℹ️ Nothing is currently running or being built/installed.")
+            return
+        self._request_operation_stop(token, announce=True)
+        kind = token.get("kind", "operation")
+        self.runner_status.configure(text=f"⏹ Stopping {kind}...", text_color=WARNING)
+
+    def init_wineprefix(self):
+        prefix = os.path.abspath(os.path.expanduser(self.wineprefix_entry.get().strip()))
+        if not self.wineprefix_entry.get().strip():
+            self.log("❌ Enter a WINEPREFIX path first.")
+            return
+        if prefix in {"/", os.path.expanduser("~")}:
+            self.log("❌ Use a dedicated prefix folder, not / or your home folder.")
+            return
+        env = os.environ.copy()
+        env["WINEPREFIX"] = prefix
+        gameid = self.gameid_entry.get().strip() or "umu-default"
+        selected_mode = self.launch_mode_var.get()
+        use_umu = selected_mode == "UMU / Proton" or (selected_mode == "Auto" and shutil.which("umu-run") is not None)
+
+        try:
+            os.makedirs(os.path.dirname(prefix), exist_ok=True)
+        except OSError as exc:
+            self.log(f"❌ Could not create the prefix parent folder: {exc}")
+            return
+
+        if use_umu:
+            umu = shutil.which("umu-run")
+            if not umu:
+                self.log("❌ umu-run was not found. Install/configure UMU first.")
+                return
+            env["GAMEID"] = gameid
+            proton = self.proton_var.get()
+            if proton and proton != "UMU default":
+                if os.path.isabs(proton) and not os.path.isdir(proton):
+                    self.log(f"❌ Selected Proton folder no longer exists: {proton}")
+                    return
+                env["PROTONPATH"] = proton
+            else:
+                env.pop("PROTONPATH", None)
+            # UMU documents `umu-run ""` as the command to create a prefix.
+            command = [umu, ""]
+            operation_name = "UMU prefix initialization"
+        else:
+            wineboot = shutil.which("wineboot")
+            if not wineboot:
+                self.log("❌ wineboot was not found. Install Wine or select UMU / Proton.")
+                return
+            command = [wineboot, "--init"]
+            operation_name = "Wine prefix initialization"
+
+        token = self._begin_operation("prefix initialization")
+        if token is None:
+            self.log("⚠️ Another operation is active. Stop it before initializing a prefix.")
+            return
+        self.log(f"⚙️ Initializing prefix with {operation_name}: {prefix}")
+
+        def worker():
+            try:
+                code = self._run_tracked_command(token, command, cwd=os.path.dirname(prefix), env=env)
+                if token["cancel_requested"]:
+                    self.log("⏹ Prefix initialization cancelled.")
+                elif code == 0:
+                    self.log("✅ Prefix initialization completed.")
+                else:
+                    self.log(f"❌ Prefix initialization failed with exit code {code}.")
+            except Exception as exc:
+                self.log(f"❌ Prefix initialization could not start: {exc}")
+            finally:
+                self._finish_operation(token)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def check_deps(self):
+        self.log("🔍 Checking GTA VI port dependencies on this Linux system...")
+        checks = [
+            ("git", "Runner source downloads/updates"),
+            ("cargo", "Rust runner builds"),
+            ("rustup", "Rust toolchain management"),
+            ("wine", "Direct Wine launch backend"),
+            ("wineboot", "Wine prefix initialization"),
+            ("umu-run", "Recommended Proton launch backend"),
+            ("pwsh", "PowerShell-based port wrappers"),
+            ("vulkaninfo", "Vulkan diagnostics"),
+            ("gamemoderun", "Optional GameMode integration"),
+            ("mangohud", "Optional performance overlay"),
+        ]
+        for command, purpose in checks:
+            location = shutil.which(command)
+            if location:
+                self.log(f"✅ {command}: {location} — {purpose}")
+            else:
+                optional = command in {"gamemoderun", "mangohud", "pwsh", "vulkaninfo"}
+                marker = "ℹ️ Optional" if optional else "❌ Missing"
+                self.log(f"{marker} {command} — {purpose}")
+        dxc = os.environ.get("DXC") or shutil.which("dxc")
+        self.log(f"{'✅' if dxc else 'ℹ️ Optional'} DXC: {dxc or 'not found'}")
+        self.log("ℹ️ Missing tools are reported only; Goop will not install packages or change drivers automatically.")
+
+    def install_deps(self):
+        dnf = shutil.which("dnf")
+        if not dnf:
+            self.log("❌ dnf was not found. This package helper is intended for Fedora Linux.")
+            return
+        pkexec = shutil.which("pkexec")
+        if pkexec:
+            command = [pkexec, dnf, "install", "-y", "git", "cargo", "wine"]
+        else:
+            # sudo needs a terminal for its password prompt. Launch a real terminal
+            # instead of silently starting a detached process with no usable TTY.
+            terminal = shutil.which("konsole") or shutil.which("gnome-terminal") or shutil.which("xterm")
+            if not terminal:
+                self.log("❌ Neither pkexec nor a supported terminal was found. Run manually: sudo dnf install -y git cargo wine")
+                return
+            shell_command = "sudo dnf install -y git cargo wine; echo; read -r -p 'Press Enter to close this window...'"
+            if os.path.basename(terminal) == "gnome-terminal":
+                command = [terminal, "--", "bash", "-lc", shell_command]
+            else:
+                command = [terminal, "-e", "bash", "-lc", shell_command]
+        try:
+            subprocess.Popen(command, start_new_session=True)
+            self.log("📦 Started Fedora package installation for Git, Cargo and Wine. UMU/Proton and GPU drivers are not changed by this action.")
+        except OSError as exc:
+            self.log(f"❌ Could not start dependency installer: {exc}")
+
+if __name__ == "__main__":
+    app = GoopLauncher()
+    app.mainloop()
