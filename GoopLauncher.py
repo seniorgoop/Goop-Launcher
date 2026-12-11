@@ -769,7 +769,7 @@ class GoopLauncher(ctk.CTk):
         )
         self.log_toggle_btn.grid(row=0, column=0, padx=(16, 8), pady=7, sticky="w")
         self.log_summary_label = ctk.CTkLabel(
-            self.log_frame, text="Ready. Choose a game and runner to get started.",
+            self.log_frame, text="Ready.",
             text_color=TEXT_FAINT, font=(UI_FONT, 11), anchor="w"
         )
         self.log_summary_label.grid(row=0, column=1, sticky="ew", padx=(0, 12))
@@ -786,7 +786,7 @@ class GoopLauncher(ctk.CTk):
 
         self.switch_view("🏠 Dashboard")
         self._drain_log_queue()
-        self.log(f"Welcome to Goop Launcher V{GOOP_VERSION}. GTA VI Linux tools are ready.")
+        self.log(f"Welcome to Goop Launcher {GOOP_VERSION}.")
         self.load_config()
         self._setup_goop_folders()
         self._auto_detect_setup()
@@ -827,7 +827,7 @@ class GoopLauncher(ctk.CTk):
             "               Goop finds it for you and re-checks every time the game closes.\n"
             "               It appears after the game has saved at least once.\n"
             "Backups     -> zip backups of your saves (made automatically each time you press Play,\n"
-            "               and whenever you click 'Back up now'). Restore them from Setup > Saves in Goop.\n"
+            "               and whenever you click 'Back up now'). Restore them from Settings → Saves in Goop.\n"
         ),
         GOOP_MODS_DIR: (
             "Goop Launcher - Mods\n"
@@ -1585,8 +1585,8 @@ class GoopLauncher(ctk.CTk):
 
     def precompile_shaders(self):
         if not self._find_fossilize_replay():
-            messagebox.showinfo("Fossilize not found", "Precompiling needs fossilize-replay from Valve's Fossilize project. "
-                                "Install it (see the Shader pre-compiler card), then try again.")
+            messagebox.showinfo("Fossilize not found", "Precompiling needs Fossilize (fossilize-replay). "
+                                "Install it with your package manager, then try again.")
             return
         files = self._pending_recordings() or self._shader_recordings()
         if not files:
@@ -1660,7 +1660,7 @@ class GoopLauncher(ctk.CTk):
         self.shader_auto_var = ctk.BooleanVar(value=True)
         cache_row = ctk.CTkFrame(options, fg_color="transparent")
         cache_row.pack(anchor="w", pady=2)
-        ctk.CTkCheckBox(cache_row, text="Own shader cache, up to", variable=self.shader_cache_var,
+        ctk.CTkCheckBox(cache_row, text="Keep a dedicated shader cache, up to", variable=self.shader_cache_var,
                         command=self._shader_settings_changed, fg_color=ACCENT, hover_color=ACCENT_HOVER).pack(side="left")
         self.shader_size_entry = ctk.CTkEntry(cache_row, width=52, height=28, fg_color=INPUT_BG, border_color=BORDER_COLOR, justify="center")
         self.shader_size_entry.insert(0, "10")
@@ -1766,13 +1766,13 @@ class GoopLauncher(ctk.CTk):
     # Sections of the Setup page: (key, group, title, caption). Groups are split by a line in the rail.
     SETUP_SECTIONS = (
         ("game", "ESSENTIALS", "Game", "Where GTA VI is installed"),
-        ("port", "ESSENTIALS", "Port", "The Linux port that runs it"),
-        ("shaders", "YOUR DATA", "Shaders", "Smoother first launches"),
+        ("port", "ESSENTIALS", "Port", "The Linux version that runs it"),
+        ("shaders", "YOUR DATA", "Shaders", "Less stutter while you play"),
         ("saves", "YOUR DATA", "Saves", "Save folder and backups"),
         ("folders", "YOUR DATA", "Folders", "Open any Goop or game folder"),
-        ("look", "PREFERENCES", "Appearance", "Colour theme"),
+        ("look", "PREFERENCES", "Appearance", "Color theme"),
         ("launch", "PREFERENCES", "Launch", "Console, Proton and tracking"),
-        ("advanced", "PREFERENCES", "Advanced", "Runner build and environment"),
+        ("advanced", "PREFERENCES", "Advanced", "Build options and environment"),
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
     )
     SETUP_DOT_COLORS = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}
@@ -1847,7 +1847,7 @@ class GoopLauncher(ctk.CTk):
         welcome.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(welcome, text="Welcome to Goop", text_color=TEXT, anchor="w",
                      font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold")).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 0))
-        ctk.CTkLabel(welcome, text="Goop has already looked for GTA VI and a port. Once Game and Port have a green dot, you're set.",
+        ctk.CTkLabel(welcome, text="Goop has already looked for GTA VI and a Linux port. When Game and Port both show a green dot, you're ready to play.",
                      text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=560, font=(UI_FONT, 12)).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
         self.finish_setup_btn = ctk.CTkButton(welcome, text="Skip for now", width=150, height=40, fg_color=SURFACE_2, text_color=TEXT,
                                               hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"), command=self._finish_setup)
@@ -1866,7 +1866,7 @@ class GoopLauncher(ctk.CTk):
         self._build_setup_game(self.setup_sections["game"])
         self._build_setup_port(self.setup_sections["port"])
         shaders = self.setup_sections["shaders"]
-        self.section_header(shaders, "Shaders", "Fewer stutters. The defaults suit most people.")
+        self.section_header(shaders, "Shaders", "Games build shaders (small graphics programs) as you play, which causes stutter. Goop keeps and prepares them ahead of time. The defaults suit most people.")
         self._build_shader_card(shaders, 2)
         self.build_saves_view(self.setup_sections["saves"])
         self._build_setup_folders(self.setup_sections["folders"])
@@ -2187,7 +2187,7 @@ class GoopLauncher(ctk.CTk):
         return actions
 
     def _build_setup_game(self, view):
-        actions = self.section_header(view, "Game", "Found automatically. Browse only if Goop missed it.")
+        actions = self.section_header(view, "Game", "Where GTA VI is installed. Goop finds it automatically; use Browse only if it was missed.")
         self.find_game_btn = ctk.CTkButton(actions, text="Find automatically", width=150, height=40, fg_color=ACCENT, text_color=BLACK,
                                            hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=lambda: self.find_game_install(auto=False))
         self.find_game_btn.pack(side="left")
@@ -2199,17 +2199,17 @@ class GoopLauncher(ctk.CTk):
         self.game_folder_entry.grid(row=1, column=1, padx=(0, 10), pady=(18, 8), sticky="ew")
         ctk.CTkButton(card1, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_game_folder).grid(row=1, column=2, padx=(0, 18), pady=(18, 8), sticky="e")
 
-        ctk.CTkLabel(card1, text="Game EXE", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(18, 12), pady=8, sticky="w")
+        ctk.CTkLabel(card1, text="Game executable", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(18, 12), pady=8, sticky="w")
         self.game_exe_entry = ctk.CTkEntry(card1, placeholder_text="Select game_scarlett_master.exe…", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
         self.game_exe_entry.grid(row=2, column=1, padx=(0, 10), pady=8, sticky="ew")
         ctk.CTkButton(card1, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_game_exe).grid(row=2, column=2, padx=(0, 18), pady=8, sticky="e")
 
-        self.game_status = ctk.CTkLabel(card1, text="❌ Game not selected", text_color=DANGER, font=(UI_FONT, 12), wraplength=640, justify="left")
+        self.game_status = ctk.CTkLabel(card1, text="Not selected yet", text_color=DANGER, font=(UI_FONT, 12), wraplength=640, justify="left")
         self.game_status.grid(row=3, column=0, columnspan=3, padx=18, pady=(2, 16), sticky="w")
 
     def _build_setup_port(self, view):
-        actions = self.section_header(view, "Port", "Pick a port, then let Goop install it.")
-        self.auto_setup_btn = ctk.CTkButton(actions, text="Auto Setup", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
+        actions = self.section_header(view, "Port", "GTA VI is a Windows game. A port is a community project that runs it on Linux. Pick one and Goop installs it for you.")
+        self.auto_setup_btn = ctk.CTkButton(actions, text="Set up", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
                                             font=(UI_FONT, 13, "bold"), hover_color=ACCENT_HOVER, command=self.auto_setup_selected_port)
         self.auto_setup_btn.pack(side="left")
 
@@ -2233,7 +2233,7 @@ class GoopLauncher(ctk.CTk):
         self.custom_url_entry.grid(row=2, column=0, columnspan=2, padx=15, pady=8, sticky="ew")
         self.custom_url_entry.grid_remove()
 
-        self.runner_status = ctk.CTkLabel(card2, text="Choose a port, then click Auto Setup. Goop will select its Linux install or launch recipe.", text_color=TEXT_MUTED, font=(UI_FONT, 12), wraplength=640, justify="left")
+        self.runner_status = ctk.CTkLabel(card2, text="Choose a port, then click the button above. Goop downloads it and sets it up for you.", text_color=TEXT_MUTED, font=(UI_FONT, 12), wraplength=640, justify="left")
         self.runner_status.grid(row=3, column=0, columnspan=2, padx=18, pady=(4, 16), sticky="w")
 
         # Advanced options stay folded away; Auto Setup fills them in.
@@ -2245,7 +2245,7 @@ class GoopLauncher(ctk.CTk):
         self.port_advanced_card = advanced
         advanced.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(advanced, text="Launch file", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(18, 12), pady=(18, 8), sticky="w")
-        self.launch_file_entry = ctk.CTkEntry(advanced, placeholder_text="Auto Setup fills this in for supported ports", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.launch_file_entry = ctk.CTkEntry(advanced, placeholder_text="Filled in automatically for supported ports", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
         self.launch_file_entry.grid(row=1, column=1, padx=(0, 10), pady=(18, 8), sticky="ew")
         ctk.CTkButton(advanced, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_runner_file).grid(row=1, column=2, padx=(0, 18), pady=(18, 8), sticky="e")
 
@@ -2258,7 +2258,7 @@ class GoopLauncher(ctk.CTk):
         self.manual_steps_label.grid(row=3, column=0, padx=(18, 12), pady=(8, 16), sticky="w")
         manual = self.manual_steps_frame = ctk.CTkFrame(advanced, fg_color="transparent")
         manual.grid(row=3, column=1, columnspan=2, sticky="w", pady=(8, 16))
-        self.install_runner_btn = ctk.CTkButton(manual, text="Clone / Update", width=130, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.install_runner)
+        self.install_runner_btn = ctk.CTkButton(manual, text="Download / Update", width=130, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.install_runner)
         self.install_runner_btn.grid(row=0, column=0)
         self.build_runner_btn = ctk.CTkButton(manual, text="Build", width=86, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.build_runner)
         self.build_runner_btn.grid(row=0, column=1, padx=(8, 0))
@@ -2430,7 +2430,7 @@ class GoopLauncher(ctk.CTk):
                         text=f"⚠️ Couldn't find GTA VI automatically{reason}. Click Browse and pick your GTA VI folder.",
                         text_color=WARNING,
                     )
-                    self.log(f"ℹ️ GTA VI wasn't found automatically{reason}. Use Setup → Browse to choose the game folder.")
+                    self.log(f"ℹ️ GTA VI wasn't found automatically{reason}. Open Settings → Game and click Browse to choose it.")
                 self._refresh_dashboard_hero()
             self._ui_call(done)
         threading.Thread(target=worker, daemon=True).start()
@@ -2542,22 +2542,28 @@ class GoopLauncher(ctk.CTk):
         base = tkinter.PhotoImage(width=cols, height=rows)
         base.put(" ".join("{" + " ".join(row) + "}" for row in grid))
 
-        # Drips: short ones that just wobble over the title, long ones on the right that let go.
+        # Drips. Right half: long ones that keep letting go. Left half (over the title):
+        # springy strands that rest short, now and then ooze down, sway, then snap back
+        # or drop a blob.
         drips, x = [], rng.randint(2, 6)
         while x < cols - 3:
             right = x > cols * 0.5
-            drips.append({
-                "x": x, "w": rng.choice((2, 2, 3)), "len": 1.0,
-                "max": rng.uniform(5, rows * 0.55) if right else rng.uniform(2, max(3, rows * 0.16)),
-                "speed": rng.uniform(0.08, 0.22) if right else rng.uniform(0.02, 0.05),
-                "drops": right, "wait": rng.randint(0, 40),
-            })
-            drips[-1]["len"] = rng.uniform(1, drips[-1]["max"])  # start mid-drip so the scene is alive at once
+            if right:
+                drip = {"x": x, "w": rng.choice((2, 2, 3)), "max": rng.uniform(5, rows * 0.55),
+                        "speed": rng.uniform(0.08, 0.22), "drops": True, "wait": rng.randint(0, 40)}
+                drip["len"] = rng.uniform(1, drip["max"])  # start mid-drip so the scene is alive at once
+            else:
+                rest = rng.uniform(1.5, 3.5)
+                drip = {"x": x, "w": rng.choice((2, 3, 3)), "drops": False, "kind": "stretch", "wait": 0,
+                        "len": rest, "rest": rest, "target": rest, "vel": 0.0, "k": 0.05, "damp": 0.85,
+                        "state": "rest", "timer": rng.randint(10, 260), "sway": 0.0, "max": rows * 0.24}
+            drips.append(drip)
             x += rng.randint(7, 16)
         bubbles = [{"x": rng.uniform(cols * 0.55, cols - 2), "y": rng.uniform(rows * 0.4, rows), "vy": rng.uniform(0.08, 0.2),
                     "phase": rng.uniform(0, 6.3), "big": rng.random() < 0.35} for _ in range(7)]
         self._goo = {"cols": cols, "rows": rows, "cell": cell, "base": base, "edge": edge, "pal": pal, "rng": rng,
-                     "drips": drips, "drops": [], "splashes": [], "puddles": [], "bubbles": bubbles, "frame": 0}
+                     "drips": drips, "drops": [], "splashes": [], "puddles": [], "bubbles": bubbles, "frame": 0,
+                     "swell": -12.0, "swell_wait": 20, "pops": [], "band": band}
 
         canvas.delete("all")
         self._hero_img_item = canvas.create_image(0, 0, anchor="nw")
@@ -2602,7 +2608,9 @@ class GoopLauncher(ctk.CTk):
                     drip["len"], drip["retract"] = drip["target"], False
                     drip["wait"] = rng.randint(6, 45)
                 continue
-            if drip["drops"]:
+            if drip.get("kind") == "stretch":
+                self._step_stretch_drip(goo, drip)
+            elif drip["drops"]:
                 heavy = drip["len"] > drip["max"] * 0.7
                 drip["len"] += drip["speed"] * (1.8 if heavy else 1.0)  # sags faster once it's heavy
                 if drip["len"] >= drip["max"]:
@@ -2637,11 +2645,53 @@ class GoopLauncher(ctk.CTk):
             elif puddle["age"] > 35:
                 puddle["w"] -= 0.18  # then slowly soaks away
         goo["puddles"] = [p for p in goo["puddles"] if p["w"] >= 1.5]
+        # A slow swell rolls along the band over the title, then rests.
+        if goo["swell_wait"] > 0:
+            goo["swell_wait"] -= 1
+        else:
+            goo["swell"] += 0.32
+            if goo["swell"] > goo["cols"] * 0.62 + 8:
+                goo["swell"], goo["swell_wait"] = -12.0, rng.randint(60, 200)
+        # Bubbles that rise to the band's surface and pop.
+        for pop in goo["pops"]:
+            pop["age"] += 1
+        goo["pops"] = [p for p in goo["pops"] if p["age"] < 26]
+        if len(goo["pops"]) < 2 and rng.random() < 0.025:
+            px = rng.uniform(3, goo["cols"] * 0.6)
+            goo["pops"].append({"x": px, "y": rng.uniform(2, max(3, edge[int(px)] - 3)), "age": 0})
         for bubble in goo["bubbles"]:
             bubble["y"] -= bubble["vy"]
             if bubble["y"] < max(edge) + 3:
                 bubble["y"] = rows + rng.uniform(0, 8)
                 bubble["x"] = rng.uniform(goo["cols"] * 0.55, goo["cols"] - 2)
+
+    def _step_stretch_drip(self, goo, drip):
+        """A springy strand: rest → ooze down → hang and sway → snap back (or let go)."""
+        rng = goo["rng"]
+        drip["vel"] = (drip["vel"] + (drip["target"] - drip["len"]) * drip["k"]) * drip["damp"]
+        drip["len"] = max(1.0, drip["len"] + drip["vel"])
+        drip["timer"] -= 1
+        state = drip["state"]
+        if state == "rest" and drip["timer"] <= 0:
+            drip.update(state="ooze", target=rng.uniform(goo["rows"] * 0.13, drip["max"]), k=0.004, damp=0.93)
+        elif state == "ooze" and abs(drip["target"] - drip["len"]) < 1.2 and abs(drip["vel"]) < 0.08:
+            drip.update(state="hang", timer=rng.randint(25, 70), sway=1.6)
+        elif state == "hang":
+            drip["sway"] *= 0.985
+            if drip["timer"] <= 0:
+                if rng.random() < 0.45:  # lets a blob go, then whips back up
+                    goo["drops"].append({"x": drip["x"] - 1, "y": goo["edge"][drip["x"]] + drip["len"] - 3,
+                                         "vy": 0.3, "w": drip["w"] + 2, "age": 0})
+                    drip["len"] *= 0.55
+                drip.update(state="rest", target=drip["rest"], k=0.09, damp=0.78, sway=0.0,
+                            timer=rng.randint(160, 480))
+
+    def _goo_swell(self, goo, x):
+        """Extra band thickness (in cells) at column x from the rolling swell."""
+        if goo["swell_wait"] > 0:
+            return 0
+        distance = abs(x - goo["swell"])
+        return 0 if distance > 7 else round(3.4 * math.cos(distance / 7 * math.pi / 2) ** 2)
 
     def _goo_splash(self, goo, drop):
         rng = goo["rng"]
@@ -2704,11 +2754,34 @@ class GoopLauncher(ctk.CTk):
             rect(pal["base"], px + 1, rows - 2, px + pw - 1, rows - 1)
             if pw >= 5:
                 rect(pal["light"], px + 2, rows - 2, px + 3, rows - 1)
+        if goo["swell_wait"] <= 0:
+            center = int(goo["swell"])
+            for x in range(max(0, center - 7), min(cols, center + 8)):
+                lift = self._goo_swell(goo, x)
+                if lift:
+                    rect(pal["base"], x, edge[x], x + 1, edge[x] + lift)
+                    rect(pal["shadow"], x, edge[x] + lift - 1, x + 1, edge[x] + lift)
+                    rect(pal["out"], x, edge[x] + lift, x + 1, edge[x] + lift + 1)
+        for pop in goo["pops"]:
+            age, px, py = pop["age"], pop["x"], pop["y"]
+            if age < 18:  # a ring that swells…
+                r = 0 if age < 6 else 1
+                rect(pal["light"], px - r, py - 1 - r, px + 1 + r, py - r)
+                rect(pal["shadow"], px - r, py + 1 + r, px + 1 + r, py + 2 + r)
+                rect(pal["light"], px - 1 - r, py - r, px - r, py + 1 + r)
+                rect(pal["shadow"], px + 1 + r, py - r, px + 2 + r, py + 1 + r)
+                rect(pal["shine"], px - r, py - r, px - r + 1, py - r + 1)
+            else:  # …then pops into specks
+                spread = 2 + (age - 18) // 2
+                for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                    rect(pal["shine"], px + dx * spread, py + dy * spread, px + dx * spread + 1, py + dy * spread + 1)
         for drip in goo["drips"]:
             x0, w, length = drip["x"], drip["w"], int(drip["len"])
-            top = edge[min(x0, cols - 1)]
+            top = edge[min(x0, cols - 1)] + self._goo_swell(goo, x0 + w // 2)
             bottom = top + length
-            heavy = drip["drops"] and not drip.get("retract") and drip["len"] > drip["max"] * 0.7
+            heavy = ((drip["drops"] and not drip.get("retract") and drip["len"] > drip["max"] * 0.7)
+                     or drip.get("state") == "hang")
+            sway = round(math.sin(frame * 0.12 + x0) * drip.get("sway", 0.0)) if drip.get("sway") else 0
             # Gooey shoulder where the drip leaves the band.
             rect(pal["out"], x0 - 2, top + 1, x0 + w + 2, top + 2)
             rect(pal["base"], x0 - 1, top, x0 + w + 1, top + 1)
@@ -2722,14 +2795,25 @@ class GoopLauncher(ctk.CTk):
             neck_end = bottom - bulb_h
             # Thick at the top, pinching to a thin neck just before a heavy bulb lets go.
             pinch = neck_end - 2 if heavy and length > 6 else neck_end
-            rect(pal["out"], x0 - 1, top + 1, x0 + w + 1, pinch)
-            rect(pal["base"], x0, top, x0 + w, pinch)
-            rect(pal["light"], x0, top, x0 + 1, pinch)
+            if drip.get("kind") == "stretch" and pinch - top > 5:
+                # Stretched goo thins out toward the bulb.
+                waist = top + (pinch - top) // 2
+                rect(pal["out"], x0 - 1, top + 1, x0 + w + 1, waist)
+                rect(pal["base"], x0, top, x0 + w, waist)
+                rect(pal["light"], x0, top, x0 + 1, waist)
+                nx, nw = x0 + (1 if w > 2 else 0) + (sway if pinch - waist > 3 else 0), max(1, w - 1)
+                rect(pal["out"], nx - 1, waist, nx + nw + 1, pinch)
+                rect(pal["base"], nx, waist - 1, nx + nw, pinch)
+                rect(pal["light"], nx, waist - 1, nx + 1, pinch)
+            else:
+                rect(pal["out"], x0 - 1, top + 1, x0 + w + 1, pinch)
+                rect(pal["base"], x0, top, x0 + w, pinch)
+                rect(pal["light"], x0, top, x0 + 1, pinch)
             if pinch < neck_end:
-                mid = x0 + w // 2
+                mid = x0 + w // 2 + sway
                 rect(pal["out"], mid - 1, pinch, mid + 2, neck_end)
                 rect(pal["base"], mid, pinch, mid + 1, neck_end)
-            blob(x0 - (bulb_w - w) // 2, neck_end, bulb_w, bulb_h)
+            blob(x0 - (bulb_w - w) // 2 + sway, neck_end, bulb_w, bulb_h)
         for drop in goo["drops"]:
             x0, w, y0 = drop["x"], drop["w"], drop["y"]
             tail = 1 + int(drop["vy"] * 1.2)  # a teardrop that stretches as it speeds up
@@ -2884,15 +2968,15 @@ class GoopLauncher(ctk.CTk):
         if choice in {"LarpCity (Linux)", "LarpCity (source)"}:
             return "Install / Update"
         if choice == "Darner":
-            return "Auto Setup + Build"
+            return "Install & build"
         if choice == "FoxHound":
-            return "Download Source"
-        return "Auto Setup"
+            return "Download"
+        return "Set up"
 
     # How each port uses the Console / Resolution settings (must match launch_runner).
     PORT_SETTINGS_HINTS = {
-        "LarpCity": ("Console is passed to LarpCity as --console on every launch. LarpCity doesn't use the Resolution "
-                     "setting; pick a resolution with a LARP graphics profile below.", False),
+        "LarpCity": ("LarpCity uses the Console setting on every launch. It ignores Resolution; choose a resolution "
+                     "with a graphics preset below.", False),
         "Darner": ("Darner doesn't get these settings from Goop automatically. Console only applies if your launch "
                    "arguments include --console series-x / series-s, and Resolution isn't used.", False),
         "FoxHound": ("Console and Resolution are passed to FoxHound (as XCL_DEVICE_TYPE and VICTORY_RESOLUTION) when it "
@@ -2931,7 +3015,7 @@ class GoopLauncher(ctk.CTk):
             self.manual_steps_frame.grid_remove()
             self.auto_setup_btn.configure(text="Install / Update")
             self.runner_status.configure(
-                text="Recommended: downloads the official Linux package, selects linux/run.sh and sets up its Proton prefix.",
+                text="Recommended. Downloads the official Linux release and sets everything up for you.",
                 text_color=TEXT_MUTED,
             )
         else:
@@ -2942,21 +3026,21 @@ class GoopLauncher(ctk.CTk):
             self.manual_steps_label.grid()
             self.manual_steps_frame.grid()
             if choice == "Darner":
-                self.auto_setup_btn.configure(text="Auto Setup + Build")
+                self.auto_setup_btn.configure(text="Install & build")
                 self.runner_status.configure(
-                    text="Experimental Linux/Proton support: Goop clones and cross-builds Darner, then configures its Linux wrapper.",
+                    text="Experimental. Goop downloads and builds Darner for you (this takes a few minutes). It may not run on every system.",
                     text_color=WARNING,
                 )
             elif choice == "FoxHound":
-                self.auto_setup_btn.configure(text="Download Source")
+                self.auto_setup_btn.configure(text="Download")
                 self.runner_status.configure(
-                    text="Linux/Proton is not tested upstream. Goop downloads source only; it will not guess a launch command.",
+                    text="Not tested on Linux by its developers. Goop downloads it, but you'll need to set up launching yourself.",
                     text_color=WARNING,
                 )
             else:
-                self.auto_setup_btn.configure(text="Auto Setup")
+                self.auto_setup_btn.configure(text="Set up")
                 self.runner_status.configure(
-                    text="Custom repositories are downloaded and inspected; build and launch steps must be reviewed manually.",
+                    text="For advanced users. Goop downloads the project; you set its build and launch steps yourself.",
                     text_color=TEXT_MUTED,
                 )
 
@@ -2979,7 +3063,7 @@ class GoopLauncher(ctk.CTk):
             self.save_config()
 
     def browse_runner_folder(self):
-        folder = filedialog.askdirectory(title="Select runner folder")
+        folder = filedialog.askdirectory(title="Select the port folder")
         if folder:
             self.path_entry.delete(0, "end")
             self.path_entry.insert(0, folder)
@@ -2991,8 +3075,8 @@ class GoopLauncher(ctk.CTk):
 
     def browse_runner_file(self):
         path = filedialog.askopenfilename(
-            title="Select the runner entry point",
-            filetypes=[("Runner files", "*.sh *.exe *.AppImage *.py *.ps1"), ("All files", "*.*")],
+            title="Select the port's launch file",
+            filetypes=[("Launch files", "*.sh *.exe *.AppImage *.py *.ps1"), ("All files", "*.*")],
         )
         if path:
             self.launch_file_entry.delete(0, "end")
@@ -3446,7 +3530,7 @@ class GoopLauncher(ctk.CTk):
         buttons.grid(row=2, column=0, sticky="ew", padx=18, pady=(0, 10))
         ctk.CTkButton(buttons, text="Explain", width=100, height=34, fg_color=ACCENT, text_color=BLACK, hover_color=ACCENT_HOVER,
                       font=(UI_FONT, 13, "bold"), command=self.diagnose_log_excerpt).pack(side="left")
-        ctk.CTkButton(buttons, text="Use activity log", width=130, height=34, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+        ctk.CTkButton(buttons, text="Read from activity log", width=130, height=34, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       command=self.diagnose_console_log).pack(side="left", padx=8)
         self.diag_explain_frame = ctk.CTkFrame(explain, fg_color="transparent", height=1)
         self.diag_explain_frame.grid(row=3, column=0, sticky="ew", padx=18, pady=(0, 14))
@@ -3514,13 +3598,13 @@ class GoopLauncher(ctk.CTk):
         name = self.graphics_profile_var.get()
         profile = LARP_GRAPHICS_PROFILES.get(name)
         if not profile:
-            self.log("❌ Choose a supported LARP graphics profile first.")
+            self.log("❌ Choose a graphics preset first.")
             return
         if not messagebox.askyesno(
-            "Apply LARP graphics profile",
-            "This applies documented LARP environment overrides to future launches.\n\n"
+            "Apply graphics preset?",
+            f"Use the \"{name}\" preset from the next launch?\n\n"
             + "\n".join(f"{key}={value}" for key, value in profile.items())
-            + "\n\nOnly these four LARP variables are replaced. Other environment entries are preserved. Continue?"
+            + "\n\nOnly these settings change. Your other environment variables stay as they are."
         ):
             return
         current_lines = self.env_box.get("1.0", "end").splitlines()
@@ -3540,7 +3624,7 @@ class GoopLauncher(ctk.CTk):
         self.env_box.delete("1.0", "end")
         self.env_box.insert("1.0", "\n".join(kept))
         self.save_config()
-        self.log(f"✅ Applied LARP profile: {name}. It takes effect on the next launch.")
+        self.log(f"✅ Graphics preset \"{name}\" applied. It takes effect on the next launch.")
 
     def _collect_system_identity(self):
         os_fields = {}
@@ -3655,15 +3739,15 @@ class GoopLauncher(ctk.CTk):
             items.append({"status": status, "title": title, "detail": _scrub_home(str(detail)), "fix": fix if status != "ok" else ""})
 
         game_ok = bool(game_dir and os.path.isdir(game_dir))
-        add("ok" if game_ok else "fail", "Game folder", game_dir or "Not selected", "Open Setup and click Find automatically, or Browse to your GTA VI folder.")
+        add("ok" if game_ok else "fail", "Game folder", game_dir or "Not selected", "Open Settings → Game and click Find automatically, or Browse to your GTA VI folder.")
         exe_ok = bool(game_exe and os.path.isfile(game_exe) and os.path.basename(game_exe).lower() == "game_scarlett_master.exe")
         add("ok" if exe_ok else "fail", "Game executable",
             os.path.basename(game_exe) if exe_ok else (f"{os.path.basename(game_exe)} is not game_scarlett_master.exe" if game_exe else "Not selected"),
-            "Open Setup and click Find automatically, or browse to game_scarlett_master.exe (not a launcher EXE).")
+            "Open Settings → Game and click Find automatically, or browse to game_scarlett_master.exe (not a launcher EXE).")
         runner_ok = bool(runner_file and os.path.isfile(runner_file))
         add("ok" if runner_ok else "fail", "Port launch file",
             f"{inputs.get('port', 'Port')} · {os.path.basename(runner_file)}" if runner_ok else (runner_file and "File not found") or "Not set up",
-            "Open Setup and click Install / Update (or Auto Setup).")
+            "Open Settings → Port and click the setup button.")
         umu = shutil.which("umu-run")
         add("ok" if umu else "warn", "UMU launcher", umu or "umu-run is not on PATH",
             "Install umu-launcher, then restart Goop. LarpCity's Linux script needs it.")
@@ -3789,10 +3873,10 @@ class GoopLauncher(ctk.CTk):
             if not item["severity"].startswith("Informational")
         ]
         if findings:
-            self.log("🔎 Goop recognised known problem(s) in that run's output:")
+            self.log("🔎 Goop recognized known problems in that run's output:")
             for item in findings:
                 self.log(f"   • {item['title']} — {item['actions'][0]}")
-            self.log("   Click Diagnose in the activity log (or open Setup > Troubleshoot) for full details.")
+            self.log("   Click Diagnose in the activity log, or open Settings → Troubleshoot, for details.")
         else:
             self.log("🔎 No known error signature matched that run. Click Diagnose to review the output, and look for the first error before the failure.")
 
@@ -4366,14 +4450,14 @@ class GoopLauncher(ctk.CTk):
         if active:
             port = session.get("port", "GTA VI port")
             self.performance_session_label.configure(
-                text=f"● SESSION RUNNING  |  {port}", text_color=SUCCESS
+                text=f"● Playing  ·  {port}", text_color=SUCCESS
             )
             self.performance_session_detail.configure(
                 text=f"Elapsed {self._format_duration(metrics.get('elapsed'))}  ·  Started {str(session.get('started_at', 'unknown'))[11:16] or 'just now'}"
             )
         elif session:
             self.performance_session_label.configure(
-                text=f"Last session complete  |  {session.get('port', 'GTA VI port')}", text_color=TEXT_MUTED
+                text=f"Last session  ·  {session.get('port', 'GTA VI port')}", text_color=TEXT_MUTED
             )
             self.performance_session_detail.configure(
                 text=f"Duration {self._format_duration(metrics.get('elapsed'))}  ·  History saved under ~/GoopLauncherV2/performance/sessions"
@@ -4398,7 +4482,7 @@ class GoopLauncher(ctk.CTk):
 
         frame = metrics.get("frame_stats") or {}
         if metrics.get("fps") is None:
-            fps_value, fps_detail = "—", "Waiting for runner FPS telemetry"
+            fps_value, fps_detail = "—", "Waiting for FPS data from the game"
         else:
             fps_value = f"{metrics['fps']:.1f} FPS"
             fps_detail = f"Latest LARP sample · {metrics.get('fps_count', 0)} sample(s) this session"
@@ -5743,7 +5827,7 @@ class GoopLauncher(ctk.CTk):
             command=lambda: webbrowser.open("https://portwatch-vi.xyz/")
         ).pack(side="left", padx=(0, 8))
         ctk.CTkButton(
-            actions, text="↻  Fetch live data", width=150, height=40, fg_color=ACCENT, text_color=BLACK,
+            actions, text="↻  Refresh", width=150, height=40, fg_color=ACCENT, text_color=BLACK,
             hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.fetch_portwatch_data
         ).pack(side="left")
 
@@ -5760,7 +5844,7 @@ class GoopLauncher(ctk.CTk):
             font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")
         ).pack(pady=(36, 4))
         ctk.CTkLabel(
-            self.port_placeholder, text="Click Fetch live data to see the best working ports right now.",
+            self.port_placeholder, text="Click Refresh to see which ports work best right now.",
             text_color=TEXT_MUTED, font=(UI_FONT, 13)
         ).pack(pady=(0, 36))
 
@@ -5999,35 +6083,35 @@ class GoopLauncher(ctk.CTk):
     def build_settings_view(self):
         """Fills the Appearance, Launch and Advanced sections of the Setup/Settings page."""
         look = self.setup_sections["look"]
-        self.section_header(look, "Appearance", "Pick a colour scheme. Goop restarts to apply it.")
+        self.section_header(look, "Appearance", "Pick a color scheme. Goop restarts to apply it.")
         self.build_theme_card(look, 2)
 
         view = self.setup_sections["launch"]
-        self.section_header(view, "Launch", "How the game starts. Settings save when you press Play or close Goop.")
+        self.section_header(view, "Launch", "How the game starts. Changes are saved when you press Play or close Goop.")
 
         card1 = self.create_card(view, "Console & graphics", 2)
         card1.grid_columnconfigure(1, weight=1)
         card1.grid_columnconfigure(3, weight=1)
 
-        ctk.CTkLabel(card1, text="Console:", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
+        ctk.CTkLabel(card1, text="Console", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
         self.console_var = ctk.StringVar(value="Series X")
         ctk.CTkOptionMenu(card1, values=CONSOLE_OPTIONS, variable=self.console_var, fg_color=INPUT_BG, button_color=SURFACE_2).grid(row=1, column=1, padx=(0, 20), pady=10, sticky="ew")
 
-        ctk.CTkLabel(card1, text="Resolution:", text_color=TEXT_MUTED).grid(row=1, column=2, padx=(10, 10), pady=10, sticky="w")
+        ctk.CTkLabel(card1, text="Resolution", text_color=TEXT_MUTED).grid(row=1, column=2, padx=(10, 10), pady=10, sticky="w")
         self.res_var = ctk.StringVar(value="1440p")
         self.res_menu = ctk.CTkOptionMenu(card1, values=RESOLUTION_OPTIONS, variable=self.res_var, fg_color=INPUT_BG, button_color=SURFACE_2)
         self.res_menu.grid(row=1, column=3, padx=(0, 15), pady=10, sticky="ew")
         # Text depends on the selected port; filled in by _update_port_settings_hints().
         self.console_res_hint = ctk.CTkLabel(
-            card1, text="", font=(UI_FONT, 10), text_color=TEXT_MUTED, wraplength=760, justify="left"
+            card1, text="", font=(UI_FONT, 11), text_color=TEXT_MUTED, wraplength=760, justify="left"
         )
         self.console_res_hint.grid(row=2, column=0, columnspan=4, padx=15, pady=(0, 12), sticky="w")
 
-        profile_card = self.create_card(view, "LARP graphics profiles", 3)
+        profile_card = self.create_card(view, "LarpCity graphics presets", 3)
         self.larp_profile_card = profile_card
         profile_card.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(
-            profile_card, text="Apply profile:", text_color=TEXT_MUTED
+            profile_card, text="Preset", text_color=TEXT_MUTED
         ).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
         self.graphics_profile_var = ctk.StringVar(value="Balanced · FSR Balanced · 1440p")
         ctk.CTkOptionMenu(
@@ -6042,15 +6126,17 @@ class GoopLauncher(ctk.CTk):
         ).grid(row=1, column=2, padx=(0, 15), pady=10)
         ctk.CTkLabel(
             profile_card,
-            text="Profiles set documented LARP environment overrides for the next launch. They do not edit the game's settings.ini. Applying a profile replaces only these four LARP variables and preserves other environment entries.",
-            font=(UI_FONT, 10), text_color=TEXT_MUTED, wraplength=760, justify="left"
+            text="Quick graphics presets for LarpCity, used from the next launch. They don't change the game's own settings file, "
+                 "and only replace the LARP_ lines under Settings → Advanced → Environment variables.",
+            font=(UI_FONT, 11), text_color=TEXT_MUTED, wraplength=760, justify="left"
         ).grid(row=2, column=0, columnspan=3, padx=15, pady=(0, 12), sticky="w")
 
-        card2 = self.create_card(view, "Proton & prefix", 4)
+        card2 = self.create_card(view, "Proton & prefix", 4, "Proton lets Windows games run on Linux. The prefix is a private folder that "
+                                 "holds the game's Windows files. The defaults work for most people.")
         card2.grid_columnconfigure(1, weight=1)
         card2.grid_columnconfigure(3, weight=1)
 
-        ctk.CTkLabel(card2, text="Launch method:", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
+        ctk.CTkLabel(card2, text="Launch method", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
         self.launch_mode_var = ctk.StringVar(value="Auto")
         ctk.CTkOptionMenu(
             card2,
@@ -6060,12 +6146,12 @@ class GoopLauncher(ctk.CTk):
             button_color=SURFACE_2,
         ).grid(row=1, column=1, padx=(0, 15), pady=10, sticky="ew")
 
-        ctk.CTkLabel(card2, text="UMU GAMEID:", text_color=TEXT_MUTED).grid(row=1, column=2, padx=(10, 10), pady=10, sticky="w")
+        ctk.CTkLabel(card2, text="Game ID (UMU)", text_color=TEXT_MUTED).grid(row=1, column=2, padx=(10, 10), pady=10, sticky="w")
         self.gameid_entry = ctk.CTkEntry(card2, fg_color=INPUT_BG, border_color=BORDER_COLOR)
         self.gameid_entry.insert(0, "umu-default")
         self.gameid_entry.grid(row=1, column=3, padx=(0, 15), pady=10, sticky="ew")
 
-        ctk.CTkLabel(card2, text="Proton version:", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 10), pady=10, sticky="w")
+        ctk.CTkLabel(card2, text="Proton version", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 10), pady=10, sticky="w")
         proton_options = ["UMU default"] + self.detect_proton_versions()
         self.proton_options = proton_options
         self.proton_var = ctk.StringVar(value=proton_options[1] if len(proton_options) > 1 else "UMU default")
@@ -6084,13 +6170,13 @@ class GoopLauncher(ctk.CTk):
             proton_row, text="↻ Rescan", width=90, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.refresh_proton_versions
         ).grid(row=0, column=1)
 
-        ctk.CTkLabel(card2, text="WINEPREFIX:", text_color=TEXT_MUTED).grid(row=3, column=0, padx=(15, 10), pady=(0, 15), sticky="w")
+        ctk.CTkLabel(card2, text="Wine prefix", text_color=TEXT_MUTED).grid(row=3, column=0, padx=(15, 10), pady=(0, 15), sticky="w")
         f1 = ctk.CTkFrame(card2, fg_color="transparent")
         f1.grid(row=3, column=1, columnspan=3, padx=(0, 15), pady=(0, 15), sticky="ew")
         self.wineprefix_entry = ctk.CTkEntry(f1, fg_color=INPUT_BG, border_color=BORDER_COLOR)
         self.wineprefix_entry.insert(0, os.path.expanduser("~/.local/share/GoopLauncher/prefixes/default"))
         self.wineprefix_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        ctk.CTkButton(f1, text="Init Prefix", width=90, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.init_wineprefix).pack(side="right")
+        ctk.CTkButton(f1, text="Create prefix", width=90, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.init_wineprefix).pack(side="right")
 
         tracking = self.create_card(view, "Performance tracking", 5, "Optional. Both are off by default.")
         tracking.grid_columnconfigure(1, weight=1)
@@ -6101,7 +6187,7 @@ class GoopLauncher(ctk.CTk):
             command=self.save_config, fg_color=ACCENT, hover_color=ACCENT_HOVER
         ).grid(row=1, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
         ctk.CTkLabel(
-            tracking, text="Asks Linux to favour the game (CPU governor, scheduling). Requires the gamemode package (gamemoderun).",
+            tracking, text="Lets Linux prioritize the game while it runs. Needs the gamemode package.",
             font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w"
         ).grid(row=2, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
         ctk.CTkCheckBox(
@@ -6109,7 +6195,7 @@ class GoopLauncher(ctk.CTk):
             command=self.save_config, fg_color=ACCENT, hover_color=ACCENT_HOVER
         ).grid(row=3, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
         ctk.CTkLabel(
-            tracking, text="Shows the MangoHud overlay and records per-frame timing, which unlocks 1% lows and stutter insights. Requires the mangohud package.",
+            tracking, text="Shows an FPS overlay in-game and records every frame, which unlocks 1% lows and stutter insights. Needs the mangohud package.",
             font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w", wraplength=760, justify="left"
         ).grid(row=4, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
         ctk.CTkLabel(tracking, text="Skip the first", text_color=TEXT_MUTED).grid(row=5, column=0, padx=(15, 8), pady=(4, 16), sticky="w")
@@ -6119,21 +6205,21 @@ class GoopLauncher(ctk.CTk):
         self.benchmark_warmup_entry.insert(0, "60")
         self.benchmark_warmup_entry.pack(side="left")
         ctk.CTkLabel(
-            warmup_row, text="seconds of each session in stats (loading and shader compilation skew the numbers).",
+            warmup_row, text="seconds of each session in stats (loading screens skew the numbers).",
             text_color=TEXT_MUTED
         ).pack(side="left", padx=(8, 0))
 
         view = self.setup_sections["advanced"]
-        self.section_header(view, "Advanced", "Rarely needed. Leave these alone unless a port's guide asks for them.")
-        card4 = self.create_card(view, "Runner folder & build", 2)
+        self.section_header(view, "Advanced", "Rarely needed. Only change these if a port's guide tells you to.")
+        card4 = self.create_card(view, "Port folder & build", 2)
         card4.grid_columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(card4, text="Runner Folder:", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
+        ctk.CTkLabel(card4, text="Port folder", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
         self.path_entry = ctk.CTkEntry(card4, fg_color=INPUT_BG, border_color=BORDER_COLOR)
         self.path_entry.grid(row=1, column=1, padx=(0, 10), pady=10, sticky="ew")
         ctk.CTkButton(card4, text="Browse", width=80, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_runner_folder).grid(row=1, column=2, padx=(0, 15), pady=10)
 
-        ctk.CTkLabel(card4, text="Build Command:", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 10), pady=10, sticky="w")
+        ctk.CTkLabel(card4, text="Build command", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 10), pady=10, sticky="w")
         self.build_cmd_entry = ctk.CTkEntry(card4, fg_color=INPUT_BG, border_color=BORDER_COLOR)
         self.build_cmd_entry.grid(row=2, column=1, columnspan=2, padx=(0, 15), pady=10, sticky="ew")
 
@@ -6155,7 +6241,7 @@ class GoopLauncher(ctk.CTk):
     def build_theme_card(self, view, row):
         card = self.create_card(view, "Theme", row, "Changing it restarts Goop.")
         card.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(card, text="Color scheme:", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 10), pady=(4, 6), sticky="w")
+        ctk.CTkLabel(card, text="Color scheme", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 10), pady=(4, 6), sticky="w")
         self.theme_var = ctk.StringVar(value=ACTIVE_THEME)
         ctk.CTkOptionMenu(card, values=list(THEMES.keys()), variable=self.theme_var, command=self._on_theme_pick,
                           fg_color=INPUT_BG, button_color=SURFACE_2, height=34).grid(row=2, column=1, padx=(0, 10), pady=(4, 6), sticky="ew")
@@ -6602,9 +6688,9 @@ class GoopLauncher(ctk.CTk):
             self.log("❌ Could not determine a safe repository folder name from that URL.")
             return
         dest_dir = os.path.join(RUNNERS_DIR, repo_name)
-        token = self._begin_operation("runner source update")
+        token = self._begin_operation("port download")
         if token is None:
-            self.log("⚠️ Another operation is active. Stop it before starting another task.")
+            self.log("⚠️ Something else is running. Stop it before starting another task.")
             return
 
         self.runner_status.configure(text=f"⏳ Getting {choice} source...", text_color=WARNING)
@@ -6629,10 +6715,10 @@ class GoopLauncher(ctk.CTk):
                     raise RuntimeError(f"Git exited with code {code}.")
                 entry = self.find_runner_entry(dest_dir)
                 self._ui_call(lambda: self._runner_source_ready(dest_dir, entry))
-                self.log("✅ Source checkout is ready. Review the runner instructions and build separately if required.")
+                self.log("✅ Download complete. Check the port's instructions and build it if they say to.")
             except Exception as exc:
                 message = str(exc)
-                self.log(f"❌ Runner source operation failed: {message}")
+                self.log(f"❌ Download failed: {message}")
                 self._ui_call(lambda msg=message: self.runner_status.configure(text=f"❌ {msg[:90]}", text_color=DANGER))
             finally:
                 self._finish_operation(token)
@@ -7072,7 +7158,7 @@ class GoopLauncher(ctk.CTk):
             self.log("ℹ️ No Steam Proton folder detected. UMU may still resolve its managed Proton runtime.")
         if "experimental" in channel.lower() or bool(release.get("prerelease")):
             self.log("⚠️ This is a pre-release Linux test build; upstream labels it experimental.")
-        self._ui_call(lambda: self.runner_status.configure(text=f"✅ {tag} installed and configured — review game path, then Launch", text_color=SUCCESS))
+        self._ui_call(lambda: self.runner_status.configure(text=f"✅ {tag} is installed and ready. Press Play to start.", text_color=SUCCESS))
 
     def _auto_detect_game_exe_for_setup(self):
         raw_game_dir = getattr(self, "_setup_game_folder", "")
@@ -7151,7 +7237,7 @@ class GoopLauncher(ctk.CTk):
 
     def _auto_setup_darner(self, token):
         if not shutil.which("git"):
-            raise RuntimeError("Git is required. Install it, then click Auto Setup again.")
+            raise RuntimeError("Git is required. Install it (sudo dnf install git), then try again.")
         folder = os.path.join(PORTS_DIR, "Darner")
         self._clone_or_update_repo(token, PRESETS["Darner"], folder)
         entry = os.path.join(folder, "scripts", "linux", "darner.sh")
@@ -7176,8 +7262,8 @@ class GoopLauncher(ctk.CTk):
         if missing:
             self.log("⚠️ Build prerequisites missing: " + ", ".join(missing))
             self.log("Fedora native build tools can be installed with: sudo dnf install clang lld")
-            self.log("Install Rust via rustup, then run Auto Setup again to build Darner.")
-            self._ui_call(lambda: self.runner_status.configure(text="⚠️ Darner configured; install build prerequisites, then click Auto Setup again", text_color=WARNING))
+            self.log("Install Rust via rustup, then click Install & build again.")
+            self._ui_call(lambda: self.runner_status.configure(text="⚠️ Darner configured; install build prerequisites, then click Install & build again", text_color=WARNING))
             return
 
         cargo_xwin = subprocess.run([shutil.which("cargo"), "xwin", "--version"], capture_output=True, text=True, env=os.environ.copy())
@@ -7210,7 +7296,7 @@ class GoopLauncher(ctk.CTk):
             self._ui_call(lambda: self.runner_status.configure(text="⚠️ Darner source configured; build failed (see log)", text_color=WARNING))
             raise RuntimeError("Darner build did not produce darner.exe. See the console for the build error.")
         self.log(f"✅ Darner built: {binary}")
-        self._ui_call(lambda: self.runner_status.configure(text="✅ Darner built and configured — review game path, then Launch", text_color=SUCCESS))
+        self._ui_call(lambda: self.runner_status.configure(text="✅ Darner is built and ready. Press Play to start.", text_color=SUCCESS))
         self._ui_call(self.save_config)
 
     def _set_build_command(self, command):
@@ -7219,7 +7305,7 @@ class GoopLauncher(ctk.CTk):
 
     def _auto_setup_foxhound(self, token):
         if not shutil.which("git"):
-            raise RuntimeError("Git is required. Install it, then click Auto Setup again.")
+            raise RuntimeError("Git is required. Install it (sudo dnf install git), then try again.")
         folder = os.path.join(PORTS_DIR, "FoxHound")
         self._clone_or_update_repo(token, PRESETS["FoxHound"], folder)
         # Do not preselect or launch any discovered FoxHound entry point: upstream
@@ -7238,7 +7324,7 @@ class GoopLauncher(ctk.CTk):
         if not url or not re.match(r"^https://", url, re.IGNORECASE):
             raise RuntimeError("Enter an HTTPS Git repository URL first.")
         if not shutil.which("git"):
-            raise RuntimeError("Git is required. Install it, then click Auto Setup again.")
+            raise RuntimeError("Git is required. Install it (sudo dnf install git), then try again.")
         name = url.rstrip("/").split("/")[-1].split("?")[0].removesuffix(".git")
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", name) or "CustomPort"
         folder = os.path.join(PORTS_DIR, name)
@@ -7312,7 +7398,7 @@ class GoopLauncher(ctk.CTk):
         folder = os.path.abspath(os.path.expanduser(self.path_entry.get().strip()))
         command_text = self.build_cmd_entry.get().strip()
         if not folder or not os.path.isdir(folder):
-            self.log("❌ Set a valid runner folder in Settings → Advanced before building.")
+            self.log("❌ Set the port folder in Settings → Advanced before building.")
             return
         if not command_text:
             self.log("❌ Enter a build command in Settings → Advanced first. Different GTA VI ports need their own documented build commands.")
@@ -7326,12 +7412,12 @@ class GoopLauncher(ctk.CTk):
             self.log("❌ Build command is empty.")
             return
         command[0] = os.path.expanduser(command[0])
-        token = self._begin_operation("runner build")
+        token = self._begin_operation("port build")
         if token is None:
-            self.log("⚠️ Another operation is active. Stop it before starting a build.")
+            self.log("⚠️ Something else is running. Stop it before starting a build.")
             return
 
-        self.runner_status.configure(text="🔨 Building runner...", text_color=WARNING)
+        self.runner_status.configure(text="🔨 Building the port…", text_color=WARNING)
         self.log(f"🔨 Building in {folder}...")
 
         def worker():
@@ -7346,14 +7432,14 @@ class GoopLauncher(ctk.CTk):
                     self._ui_call(lambda: self._build_finished(True, entry))
                     self.log("✅ Build command completed successfully.")
                     if not entry:
-                        self.log("ℹ️ No known launch file was auto-detected. Browse to the newly built runner file.")
+                        self.log("ℹ️ Goop couldn't find a launch file automatically. Choose it under Settings → Port → Advanced options.")
                 else:
                     self._ui_call(lambda: self._build_finished(False, ""))
                     self.log(f"❌ Build failed with exit code {code}.")
             except Exception as exc:
                 message = str(exc)
                 self.log(f"❌ Build could not start: {message}")
-                self._ui_call(lambda: self.runner_status.configure(text="❌ Build failed — inspect the console", text_color=DANGER))
+                self._ui_call(lambda: self.runner_status.configure(text="❌ Build failed. See the activity log.", text_color=DANGER))
             finally:
                 self._finish_operation(token)
 
@@ -7367,7 +7453,7 @@ class GoopLauncher(ctk.CTk):
             self.runner_status.configure(text="✅ Build finished", text_color=SUCCESS)
             self.save_config()
         else:
-            self.runner_status.configure(text="❌ Build failed — inspect the console", text_color=DANGER)
+            self.runner_status.configure(text="❌ Build failed. See the activity log.", text_color=DANGER)
 
     def run_runner(self):
         """Validate the GTA VI setup and start the selected port in a managed process group."""
@@ -7386,13 +7472,13 @@ class GoopLauncher(ctk.CTk):
             busy = self.active_operation is not None
         if busy:
             # Checked up front so a rejected launch doesn't leave an empty MangoHud folder behind.
-            self.log("⚠️ Another operation is active or the game is already running. Stop it before launching again.")
+            self.log("⚠️ Something else is running (or the game already is). Stop it before launching again.")
             return
         if not game_dir or not os.path.isdir(game_dir):
-            self.log("❌ Select a valid GTA VI installation folder before launching.")
+            self.log("❌ GTA VI wasn't found. Open Settings → Game and click Find automatically.")
             return
         if not game_exe:
-            self.log("❌ Select game_scarlett_master.exe before launching a GTA VI port.")
+            self.log("❌ Choose the game executable (game_scarlett_master.exe) under Settings → Game.")
             return
         if not os.path.isfile(game_exe):
             self.log(f"❌ The selected game executable no longer exists: {game_exe}")
@@ -7413,7 +7499,7 @@ class GoopLauncher(ctk.CTk):
                 self.launch_file_entry.delete(0, "end")
                 self.launch_file_entry.insert(0, runner_file)
         if not runner_file:
-            self.log("❌ Choose a runner launch file first.")
+            self.log("❌ The port isn't set up yet. Open Settings → Port and click its setup button.")
             return
         if not os.path.isabs(runner_file) and runner_dir:
             candidate = os.path.join(runner_dir, runner_file)
@@ -7421,16 +7507,16 @@ class GoopLauncher(ctk.CTk):
                 runner_file = candidate
         runner_file = os.path.abspath(os.path.expanduser(runner_file))
         if not os.path.isfile(runner_file):
-            self.log(f"❌ Runner launch file does not exist: {runner_file}")
+            self.log(f"❌ The port's launch file is missing: {runner_file}. Run the port setup again.")
             return
         if not os.access(runner_file, os.R_OK):
-            self.log(f"❌ Runner launch file is not readable: {runner_file}")
+            self.log(f"❌ Goop can't read the port's launch file: {runner_file}")
             return
 
         try:
             raw_args = shlex.split(args_text)
         except ValueError as exc:
-            self.log(f"❌ Could not parse runner arguments: {exc}")
+            self.log(f"❌ Couldn't read the launch arguments: {exc}")
             return
 
         runner_binary = self.find_runner_binary(runner_dir) if runner_dir and os.path.isdir(runner_dir) else ""
@@ -7473,7 +7559,7 @@ class GoopLauncher(ctk.CTk):
             self.log("❌ Your arguments use {game_exe}, but no game EXE is selected.")
             return
         if "{runner_binary}" in args_text and not runner_binary:
-            self.log("❌ Your arguments use {runner_binary}, but no built runner binary was found.")
+            self.log("❌ Your arguments use {runner_binary}, but the port hasn't been built yet.")
             return
 
         extension = os.path.splitext(runner_file)[1].lower()
@@ -7545,7 +7631,7 @@ class GoopLauncher(ctk.CTk):
             command = [sys.executable, runner_file, *args]
         elif launch_mode == "Native":
             if extension == ".exe":
-                self.log("❌ A Windows .exe cannot run natively on Linux. Select UMU / Proton or Wine.")
+                self.log("❌ A Windows .exe can't run directly on Linux. Set Launch method to UMU / Proton or Wine (Settings → Launch).")
                 return
             if not os.access(runner_file, os.X_OK):
                 self.log(f"❌ {runner_file} is not executable. Try: chmod +x {shlex.quote(runner_file)}")
@@ -7557,17 +7643,17 @@ class GoopLauncher(ctk.CTk):
                 self.log("❌ Wine is not installed or not on PATH.")
                 return
             if extension != ".exe":
-                self.log("❌ Wine mode expects a Windows .exe runner.")
+                self.log("❌ The Wine launch method needs a Windows .exe launch file.")
                 return
             env["WINEPREFIX"] = prefix
             command = [wine, runner_file, *args]
         elif launch_mode == "UMU / Proton":
             umu = shutil.which("umu-run")
             if not umu:
-                self.log("❌ umu-run was not found. Install/configure UMU or choose another launch method.")
+                self.log("❌ umu-run wasn't found. Install UMU (sudo dnf install umu-launcher) or choose another launch method.")
                 return
             if extension != ".exe":
-                self.log("❌ UMU / Proton mode expects a Windows .exe runner.")
+                self.log("❌ The UMU / Proton launch method needs a Windows .exe launch file.")
                 return
             env["WINEPREFIX"] = prefix
             env["GAMEID"] = gameid
@@ -7617,7 +7703,7 @@ class GoopLauncher(ctk.CTk):
 
         working_dir = runner_dir if runner_dir and os.path.isdir(runner_dir) else os.path.dirname(runner_file)
         if not os.path.isdir(working_dir):
-            self.log(f"❌ Runner working directory does not exist: {working_dir}")
+            self.log(f"❌ The port's folder no longer exists: {working_dir}")
             return
         try:
             os.makedirs(os.path.dirname(prefix), exist_ok=True)
@@ -7638,7 +7724,7 @@ class GoopLauncher(ctk.CTk):
         self.save_config()
         token = self._begin_operation("launch")
         if token is None:
-            self.log("⚠️ Another operation is active or the game is already running. Stop it before launching again.")
+            self.log("⚠️ Something else is running (or the game already is). Stop it before launching again.")
             return
         benchmark_profile = self._describe_graphics_settings(env)
         benchmark_scenario = ""
@@ -7673,7 +7759,7 @@ class GoopLauncher(ctk.CTk):
             benchmark_warmup_seconds=benchmark_warmup_seconds,
             launch_configuration=launch_configuration,
         )
-        self.runner_status.configure(text="🚀 Launching GTA VI port...", text_color=WARNING)
+        self.runner_status.configure(text="🚀 Starting GTA VI…", text_color=WARNING)
         self.log(f"🚀 Launching via {launch_mode}: {shlex.join(command)}")
         self.log(f"📁 WINEPREFIX: {prefix}")
         if launch_mode == "UMU / Proton":
@@ -7716,16 +7802,16 @@ class GoopLauncher(ctk.CTk):
                     self.log("⏹ Launch process stopped.")
                     self._ui_call(lambda: self.runner_status.configure(text="⏹ Stopped", text_color=TEXT_MUTED))
                 else:
-                    self.log(f"⏹ Runner process exited with code {code}.")
+                    self.log((f"⏹ The game closed." if code == 0 else f"⏹ The game closed with exit code {code}."))
                     self._auto_find_save_folder()  # The first save may have just been created.
                     color = SUCCESS if code == 0 else DANGER
-                    self._ui_call(lambda c=code, col=color: self.runner_status.configure(text=f"Runner exited ({c})", text_color=col))
+                    self._ui_call(lambda c=code, col=color: self.runner_status.configure(text=("Game closed" if c == 0 else f"Game closed with an error (code {c})"), text_color=col))
                     if code != 0:
                         self._log_auto_diagnosis(self.last_command_tail)
             except Exception as exc:
                 message = str(exc)
-                self.log(f"❌ Failed to launch runner: {message}")
-                self._ui_call(lambda: self.runner_status.configure(text="❌ Launch failed — inspect the console", text_color=DANGER))
+                self.log(f"❌ Couldn't start the game: {message}")
+                self._ui_call(lambda: self.runner_status.configure(text="❌ Couldn't start the game. See the activity log.", text_color=DANGER))
             finally:
                 self._finish_operation(token)
 
@@ -7735,7 +7821,7 @@ class GoopLauncher(ctk.CTk):
         with self.operation_lock:
             token = self.active_operation
         if token is None:
-            self.log("ℹ️ Nothing is currently running or being built/installed.")
+            self.log("ℹ️ Nothing is running right now.")
             return
         self._request_operation_stop(token, announce=True)
         kind = token.get("kind", "operation")
@@ -7764,7 +7850,7 @@ class GoopLauncher(ctk.CTk):
         if use_umu:
             umu = shutil.which("umu-run")
             if not umu:
-                self.log("❌ umu-run was not found. Install/configure UMU first.")
+                self.log("❌ umu-run wasn't found. Install UMU first (sudo dnf install umu-launcher).")
                 return
             env["GAMEID"] = gameid
             proton = self.proton_var.get()
@@ -7788,7 +7874,7 @@ class GoopLauncher(ctk.CTk):
 
         token = self._begin_operation("prefix initialization")
         if token is None:
-            self.log("⚠️ Another operation is active. Stop it before initializing a prefix.")
+            self.log("⚠️ Something else is running. Stop it before creating a prefix.")
             return
         self.log(f"⚙️ Initializing prefix with {operation_name}: {prefix}")
 
@@ -7811,8 +7897,8 @@ class GoopLauncher(ctk.CTk):
     def check_deps(self):
         self.log("🔍 Checking GTA VI port dependencies on this Linux system...")
         checks = [
-            ("git", "Runner source downloads/updates"),
-            ("cargo", "Rust runner builds"),
+            ("git", "Downloading and updating ports"),
+            ("cargo", "Building Rust-based ports"),
             ("rustup", "Rust toolchain management"),
             ("wine", "Direct Wine launch backend"),
             ("wineboot", "Wine prefix initialization"),
