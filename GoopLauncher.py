@@ -667,13 +667,12 @@ class GoopLauncher(ctk.CTk):
 
         nav = ctk.CTkFrame(self.topbar, fg_color="transparent")
         nav.grid(row=0, column=1, sticky="w")
+        # The four everyday pages are the main tabs. Setup and Settings are
+        # one-time / occasional, so they sit on the right as quieter buttons.
         nav_items = [
             ("🏠 Dashboard", "Play"),
-            ("🧰 Setup", "Setup"),
             ("📊 Performance", "Performance"),
             ("🧩 Mods", "Mods"),
-            ("💾 Saves", "Saves"),
-            ("🛠 Compatibility", "Diagnostics"),
             ("🌐 Port Status", "Ports"),
         ]
         for view_name, label in nav_items:
@@ -686,15 +685,18 @@ class GoopLauncher(ctk.CTk):
             btn.pack(side="left", padx=2)
             self.nav_buttons[view_name] = btn
 
-        settings_btn = ctk.CTkButton(
-            self.topbar, text="Settings", width=10, height=38, corner_radius=10,
-            font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
-            fg_color="transparent", text_color=TEXT_MUTED, hover_color=CARD_BG,
-            border_width=1, border_color=CARD_BORDER,
-            command=lambda: self.switch_view("⚙️ Settings")
-        )
-        settings_btn.grid(row=0, column=3, padx=(10, 22), pady=12, sticky="e")
-        self.nav_buttons["⚙️ Settings"] = settings_btn
+        utility = ctk.CTkFrame(self.topbar, fg_color="transparent")
+        utility.grid(row=0, column=3, padx=(10, 22), pady=12, sticky="e")
+        for view_name, label in (("🧰 Setup", "Setup"), ("⚙️ Settings", "Settings")):
+            btn = ctk.CTkButton(
+                utility, text=label, width=10, height=36, corner_radius=10,
+                font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold"),
+                fg_color="transparent", text_color=TEXT_MUTED, hover_color=CARD_BG,
+                border_width=1, border_color=CARD_BORDER,
+                command=lambda name=view_name: self.switch_view(name)
+            )
+            btn.pack(side="left", padx=(8, 0))
+            self.nav_buttons[view_name] = btn
 
         ctk.CTkFrame(self, height=1, corner_radius=0, fg_color=DIVIDER).grid(row=1, column=0, sticky="ew")
 
@@ -705,11 +707,9 @@ class GoopLauncher(ctk.CTk):
         self.content_area.grid_columnconfigure(0, weight=1)
 
         self.build_dashboard_view()
-        self.build_setup_view()
+        self.build_setup_view()  # also builds the Saves and Troubleshoot sections
         self.build_performance_view()
-        self.build_compatibility_view()
         self.build_mods_view()
-        self.build_saves_view()
         self.build_port_view()
         self.build_settings_view()
         self.on_preset_change(self.preset_var.get())
@@ -809,7 +809,7 @@ class GoopLauncher(ctk.CTk):
             "               Goop finds it for you and re-checks every time the game closes.\n"
             "               It appears after the game has saved at least once.\n"
             "Backups     -> zip backups of your saves (made automatically each time you press Play,\n"
-            "               and whenever you click 'Back up now'). Restore them from Goop's Saves page.\n"
+            "               and whenever you click 'Back up now'). Restore them from Setup > Saves in Goop.\n"
         ),
         GOOP_MODS_DIR: (
             "Goop Launcher - Mods\n"
@@ -887,8 +887,7 @@ class GoopLauncher(ctk.CTk):
                     self.save_config()
                     self.log(f"💾 Found GTA VI save folder automatically: {candidates[0]}")
                     current = candidates[0]
-                    if self._current_view == "💾 Saves":
-                        self.refresh_saves()
+                    self.refresh_saves()
                 self._update_saves_link(current)
             self._ui_call(apply)
         threading.Thread(target=worker, daemon=True).start()
@@ -1228,7 +1227,14 @@ class GoopLauncher(ctk.CTk):
         self.last_command_tail = list(tail)
         return code
 
-    def switch_view(self, name):
+    # Pages that now live as sections inside Setup (old page name -> section key).
+    SETUP_SECTION_ALIASES = {"💾 Saves": "saves", "🛠 Compatibility": "troubleshoot"}
+
+    def switch_view(self, name, section=None):
+        if name in self.SETUP_SECTION_ALIASES:
+            name, section = "🧰 Setup", self.SETUP_SECTION_ALIASES[name]
+        if name == "🧰 Setup" and hasattr(self, "setup_sections"):
+            self.show_setup_section(section or self._setup_section or "game")
         for btn_name, btn in self.nav_buttons.items():
             # Active tab: raised pill with bright text (Epic-style); others stay flat.
             btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == name else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
@@ -1239,10 +1245,6 @@ class GoopLauncher(ctk.CTk):
             self.refresh_shader_status()
         if name == "🧩 Mods" and hasattr(self, "mods_list"):
             self.refresh_mods()
-        elif name == "💾 Saves" and hasattr(self, "saves_list"):
-            self.refresh_saves()
-        elif name == "🛠 Compatibility" and hasattr(self, "diag_grid") and not self._diag_has_run:
-            self.run_compatibility_check()
         elif name == "🌐 Port Status" and hasattr(self, "port_scroll") and self._portwatch_data is None and not self._portwatch_fetching:
             self.fetch_portwatch_data()
         if name == "🏠 Dashboard" and hasattr(self, "hero_play_btn"):
@@ -1566,7 +1568,7 @@ class GoopLauncher(ctk.CTk):
         card = self.create_card(view, "Shader pre-compiler", row,
                                 "Compiles GTA VI's shaders ahead of time, like Steam's shader pre-caching, so the game stutters less.")
         card.grid_columnconfigure(0, weight=1)
-        self.shader_status_label = ctk.CTkLabel(card, text="", text_color=TEXT_MUTED, font=(UI_FONT, 12), anchor="w", justify="left", wraplength=820)
+        self.shader_status_label = ctk.CTkLabel(card, text="", text_color=TEXT_MUTED, font=(UI_FONT, 12), anchor="w", justify="left", wraplength=620)
         self.shader_status_label.grid(row=1, column=0, columnspan=3, sticky="w", padx=15, pady=(0, 10))
         tiles = ctk.CTkFrame(card, fg_color="transparent")
         tiles.grid(row=2, column=0, columnspan=3, sticky="ew", padx=15, pady=(0, 10))
@@ -1696,15 +1698,164 @@ class GoopLauncher(ctk.CTk):
         return applied
 
     # ==================== VIEW: SETUP ====================
+    # Sidebar sections of the Setup page: (key, group, title, caption).
+    SETUP_SECTIONS = (
+        ("game", "ESSENTIALS", "Game", "Where GTA VI is installed"),
+        ("port", "ESSENTIALS", "Port", "The Linux port that runs it"),
+        ("shaders", "YOUR DATA", "Shaders", "Smoother first launches"),
+        ("saves", "YOUR DATA", "Saves", "Save folder and backups"),
+        ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
+    )
+    SETUP_DOT_COLORS = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}
+
     def build_setup_view(self):
-        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
+        view = ctk.CTkFrame(self.content_area, fg_color="transparent", corner_radius=0)
         self.views["🧰 Setup"] = view
-        view.grid_columnconfigure(0, weight=1)
-        self.page_header(view, "Setup", "Where GTA VI is installed and which Linux port runs it. Goop fills this in automatically whenever it can.")
+        view.grid_columnconfigure(1, weight=1)
+        view.grid_rowconfigure(0, weight=1)
 
-        card1 = self.create_card(view, "Game", 2, "Goop finds GTA VI by itself when it starts. Use Browse only if it can't.")
+        # --- Left: section navigation ---
+        sidebar = ctk.CTkFrame(view, width=250, fg_color=CARD_BG, corner_radius=18, border_width=1, border_color=CARD_BORDER)
+        sidebar.grid(row=0, column=0, sticky="ns", padx=(0, 20), pady=(0, 6))
+        sidebar.grid_propagate(False)
+        sidebar.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(sidebar, text="Setup", text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont(family=UI_FONT, size=22, weight="bold")).grid(row=0, column=0, sticky="w", padx=20, pady=(20, 0))
+        self.setup_summary_label = ctk.CTkLabel(sidebar, text="Goop fills this in for you.", text_color=TEXT_MUTED, anchor="w",
+                                                justify="left", wraplength=210, font=(UI_FONT, 12))
+        self.setup_summary_label.grid(row=1, column=0, sticky="w", padx=20, pady=(2, 8))
+
+        self.setup_sections = {}
+        self.setup_nav = {}
+        self._setup_section = None
+        self._setup_states = {}
+        row, group = 2, None
+        for key, group_name, title, caption in self.SETUP_SECTIONS:
+            if group_name != group:
+                group = group_name
+                ctk.CTkLabel(sidebar, text=group_name, text_color=TEXT_FAINT, anchor="w",
+                             font=ctk.CTkFont(family=UI_FONT, size=10, weight="bold")).grid(row=row, column=0, sticky="w", padx=22, pady=(14, 4))
+                row += 1
+            self.setup_nav[key] = self._setup_nav_item(sidebar, key, title, caption)
+            self.setup_nav[key]["frame"].grid(row=row, column=0, sticky="ew", padx=10, pady=1)
+            row += 1
+        sidebar.grid_rowconfigure(row, weight=1)
+
+        # --- Right: the selected section ---
+        host = ctk.CTkFrame(view, fg_color="transparent")
+        host.grid(row=0, column=1, sticky="nsew")
+        host.grid_rowconfigure(0, weight=1)
+        host.grid_columnconfigure(0, weight=1)
+        for key, _group, _title, _caption in self.SETUP_SECTIONS:
+            section = ctk.CTkScrollableFrame(host, fg_color="transparent", corner_radius=0)
+            section.grid_columnconfigure(0, weight=1)
+            self.setup_sections[key] = section
+
+        self._build_setup_game(self.setup_sections["game"])
+        self._build_setup_port(self.setup_sections["port"])
+        shaders = self.setup_sections["shaders"]
+        self.section_header(shaders, "Shaders", "Fewer stutters, especially the first time you visit a new area. The defaults work for most people.")
+        self._build_shader_card(shaders, 2)
+        self.build_saves_view(self.setup_sections["saves"])
+        self.build_compatibility_view(self.setup_sections["troubleshoot"])
+        self.show_setup_section("game")
+
+    def _setup_nav_item(self, parent, key, title, caption):
+        """A sidebar row: title, caption and a status dot. The whole row is clickable."""
+        frame = ctk.CTkFrame(parent, fg_color="transparent", corner_radius=12, height=54)
+        frame.grid_columnconfigure(1, weight=1)
+        bar = ctk.CTkFrame(frame, width=3, height=30, corner_radius=2, fg_color="transparent")
+        bar.grid(row=0, column=0, rowspan=2, padx=(6, 10), pady=8, sticky="ns")
+        title_label = ctk.CTkLabel(frame, text=title, text_color=TEXT_MUTED, anchor="w",
+                                   font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"))
+        title_label.grid(row=0, column=1, sticky="sw", pady=(8, 0))
+        caption_label = ctk.CTkLabel(frame, text=caption, text_color=TEXT_FAINT, anchor="w", font=(UI_FONT, 11))
+        caption_label.grid(row=1, column=1, sticky="nw", pady=(0, 8))
+        dot = ctk.CTkLabel(frame, text="", text_color=TEXT_FAINT, width=14, font=(UI_FONT, 11))
+        dot.grid(row=0, column=2, rowspan=2, padx=(4, 12))
+        item = {"frame": frame, "bar": bar, "title": title_label, "caption": caption_label, "dot": dot}
+
+        def on_enter(_event):
+            if self._setup_section != key:
+                frame.configure(fg_color=_blend(CARD_BG, SURFACE_2, 0.6))
+
+        def on_leave(_event):
+            if self._setup_section != key:
+                frame.configure(fg_color="transparent")
+
+        for widget in (frame, bar, title_label, caption_label, dot):
+            widget.bind("<Button-1>", lambda _event: self.switch_view("🧰 Setup", section=key))
+            widget.bind("<Enter>", on_enter)
+            widget.bind("<Leave>", on_leave)
+            try:
+                widget.configure(cursor="hand2")
+            except Exception:
+                pass
+        return item
+
+    def show_setup_section(self, key):
+        if key not in self.setup_sections:
+            key = "game"
+        changed = key != self._setup_section
+        self._setup_section = key
+        for name, section in self.setup_sections.items():
+            item = self.setup_nav[name]
+            if name == key:
+                section.grid(row=0, column=0, sticky="nsew")
+                item["frame"].configure(fg_color=SURFACE_2)
+                item["bar"].configure(fg_color=ACCENT)
+                item["title"].configure(text_color=TEXT)
+            else:
+                section.grid_forget()
+                item["frame"].configure(fg_color="transparent")
+                item["bar"].configure(fg_color="transparent")
+                item["title"].configure(text_color=TEXT_MUTED)
+        if not changed:
+            return
+        if key == "saves" and hasattr(self, "saves_list"):
+            self.refresh_saves()
+        elif key == "troubleshoot" and hasattr(self, "diag_grid") and not self._diag_has_run:
+            self.run_compatibility_check()
+        elif key == "shaders" and hasattr(self, "shader_stats"):
+            self.refresh_shader_status()
+
+    def _set_setup_state(self, key, state):
+        """Colour a sidebar status dot: ok, warn, bad or None (no dot)."""
+        if self._setup_states.get(key) == state or key not in getattr(self, "setup_nav", {}):
+            return
+        self._setup_states[key] = state
+        color = self.SETUP_DOT_COLORS.get(state)
+        self.setup_nav[key]["dot"].configure(text="●" if color else "", text_color=color or TEXT_FAINT)
+        essentials_ok = self._setup_states.get("game") == "ok" and self._setup_states.get("port") == "ok"
+        self.setup_summary_label.configure(
+            text="Everything needed to play is set up." if essentials_ok else "A couple of things still need you. Start at the top.",
+            text_color=TEXT_MUTED if essentials_ok else WARNING)
+        setup_btn = self.nav_buttons.get("🧰 Setup")
+        if setup_btn is not None:
+            setup_btn.configure(border_color=CARD_BORDER if essentials_ok else _blend(CARD_BORDER, WARNING, 0.6))
+
+    def section_header(self, view, title, subtitle, row=0):
+        """Title, description and a right-aligned actions frame for a Setup section."""
+        header = ctk.CTkFrame(view, fg_color="transparent")
+        header.grid(row=row, column=0, sticky="ew", pady=(2, 18))
+        header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(header, text=title, text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont(family=UI_FONT, size=24, weight="bold")).grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(header, text=subtitle, text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=640,
+                     font=(UI_FONT, 13)).grid(row=1, column=0, sticky="w", pady=(3, 0))
+        # Tiny until buttons are added (an empty CTkFrame is 200px tall).
+        actions = ctk.CTkFrame(header, fg_color="transparent", width=1, height=1)
+        actions.grid(row=0, column=1, rowspan=2, sticky="e", padx=(16, 0))
+        return actions
+
+    def _build_setup_game(self, view):
+        actions = self.section_header(view, "Game", "Goop finds GTA VI by itself when it starts. You only need Browse if it can't.")
+        self.find_game_btn = ctk.CTkButton(actions, text="Find automatically", width=150, height=40, fg_color=ACCENT, text_color=BLACK,
+                                           hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=lambda: self.find_game_install(auto=False))
+        self.find_game_btn.pack(side="left")
+
+        card1 = self.create_card(view, "Install location", 2)
         card1.grid_columnconfigure(1, weight=1)
-
         ctk.CTkLabel(card1, text="Game folder", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 12), pady=8, sticky="w")
         self.game_folder_entry = ctk.CTkEntry(card1, placeholder_text="Select your game folder…", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
         self.game_folder_entry.grid(row=1, column=1, padx=(0, 10), pady=8, sticky="ew")
@@ -1715,28 +1866,21 @@ class GoopLauncher(ctk.CTk):
         self.game_exe_entry.grid(row=2, column=1, padx=(0, 10), pady=8, sticky="ew")
         ctk.CTkButton(card1, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_game_exe).grid(row=2, column=2, padx=(0, 15), pady=8, sticky="e")
 
-        self.game_status = ctk.CTkLabel(card1, text="❌ Game not selected", text_color=DANGER, font=(UI_FONT, 12), wraplength=700, justify="left")
-        self.game_status.grid(row=3, column=0, columnspan=2, padx=15, pady=(2, 16), sticky="w")
-        self.find_game_btn = ctk.CTkButton(card1, text="Find automatically", width=150, height=34, fg_color=ACCENT, text_color=BLACK,
-                                           hover_color=ACCENT_HOVER, font=(UI_FONT, 12, "bold"), command=lambda: self.find_game_install(auto=False))
-        self.find_game_btn.grid(row=3, column=2, padx=(0, 15), pady=(2, 16), sticky="e")
+        self.game_status = ctk.CTkLabel(card1, text="❌ Game not selected", text_color=DANGER, font=(UI_FONT, 12), wraplength=640, justify="left")
+        self.game_status.grid(row=3, column=0, columnspan=3, padx=15, pady=(2, 16), sticky="w")
 
-        card2 = self.create_card(view, "Port setup", 3, "Pick a GTA VI Linux port. Supported ports are installed and configured automatically.")
+    def _build_setup_port(self, view):
+        actions = self.section_header(view, "Port", "Pick a GTA VI Linux port and click Auto Setup. Goop downloads, builds and configures supported ports for you.")
+        self.auto_setup_btn = ctk.CTkButton(actions, text="Auto Setup", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
+                                            font=(UI_FONT, 13, "bold"), hover_color=ACCENT_HOVER, command=self.auto_setup_selected_port)
+        self.auto_setup_btn.pack(side="left")
+
+        card2 = self.create_card(view, "Linux port", 2)
         card2.grid_columnconfigure(1, weight=1)
-
         ctk.CTkLabel(card2, text="Port", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 12), pady=8, sticky="w")
         self.preset_var = ctk.StringVar(value="LarpCity (Linux)")
         self.preset_menu = ctk.CTkOptionMenu(card2, values=list(PRESETS.keys()), variable=self.preset_var, command=self.on_preset_change, fg_color=INPUT_BG, button_color=SURFACE_2, height=38)
-        self.preset_menu.grid(row=1, column=1, padx=(0, 10), pady=8, sticky="ew")
-
-        port_actions = ctk.CTkFrame(card2, fg_color="transparent")
-        port_actions.grid(row=1, column=2, columnspan=3, padx=(0, 15), pady=8, sticky="e")
-        self.auto_setup_btn = ctk.CTkButton(port_actions, text="Auto Setup", width=130, height=38, fg_color=ACCENT, text_color=BLACK, font=(UI_FONT, 13, "bold"), hover_color=ACCENT_HOVER, command=self.auto_setup_selected_port)
-        self.auto_setup_btn.grid(row=0, column=0)
-        self.install_runner_btn = ctk.CTkButton(port_actions, text="Clone / Update", width=120, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.install_runner)
-        self.install_runner_btn.grid(row=0, column=1, padx=(8, 0))
-        self.build_runner_btn = ctk.CTkButton(port_actions, text="Build", width=76, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.build_runner)
-        self.build_runner_btn.grid(row=0, column=2, padx=(8, 0))
+        self.preset_menu.grid(row=1, column=1, padx=(0, 15), pady=8, sticky="ew")
 
         self.release_channel_label = ctk.CTkLabel(card2, text="Release", text_color=TEXT_MUTED)
         self.release_channel_label.grid(row=2, column=0, padx=(15, 12), pady=8, sticky="w")
@@ -1745,25 +1889,35 @@ class GoopLauncher(ctk.CTk):
             card2, values=["Stable (recommended)", "Latest Linux test (experimental)"],
             variable=self.release_channel_var, fg_color=INPUT_BG, button_color=SURFACE_2, height=38
         )
-        self.release_channel_menu.grid(row=2, column=1, padx=(0, 10), pady=8, sticky="ew")
+        self.release_channel_menu.grid(row=2, column=1, padx=(0, 15), pady=8, sticky="ew")
 
         self.custom_url_entry = ctk.CTkEntry(card2, placeholder_text="Paste a Git repository URL (https://…)", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
-        self.custom_url_entry.grid(row=2, column=0, columnspan=5, padx=15, pady=8, sticky="ew")
+        self.custom_url_entry.grid(row=2, column=0, columnspan=2, padx=15, pady=8, sticky="ew")
         self.custom_url_entry.grid_remove()
 
-        ctk.CTkLabel(card2, text="Launch file", text_color=TEXT_MUTED).grid(row=3, column=0, padx=(15, 12), pady=8, sticky="w")
-        self.launch_file_entry = ctk.CTkEntry(card2, placeholder_text="Auto Setup fills this in for supported ports", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
-        self.launch_file_entry.grid(row=3, column=1, padx=(0, 10), pady=8, sticky="ew")
-        ctk.CTkButton(card2, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_runner_file).grid(row=3, column=2, columnspan=3, padx=(0, 15), pady=8, sticky="e")
+        self.runner_status = ctk.CTkLabel(card2, text="Choose a port, then click Auto Setup. Goop will select its Linux install or launch recipe.", text_color=TEXT_MUTED, font=(UI_FONT, 12), wraplength=640, justify="left")
+        self.runner_status.grid(row=3, column=0, columnspan=2, padx=15, pady=(4, 16), sticky="w")
 
-        ctk.CTkLabel(card2, text="Arguments", text_color=TEXT_MUTED).grid(row=4, column=0, padx=(15, 12), pady=8, sticky="w")
-        self.runner_args_entry = ctk.CTkEntry(card2, placeholder_text='Usually filled automatically. Advanced override: {game_exe}, {runner_binary}', fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
-        self.runner_args_entry.grid(row=4, column=1, columnspan=4, padx=(0, 15), pady=8, sticky="ew")
+        advanced = self.create_card(view, "Advanced", 3, "Auto Setup fills these in. Only change them if you know you need to.")
+        advanced.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(advanced, text="Launch file", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 12), pady=8, sticky="w")
+        self.launch_file_entry = ctk.CTkEntry(advanced, placeholder_text="Auto Setup fills this in for supported ports", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.launch_file_entry.grid(row=1, column=1, padx=(0, 10), pady=8, sticky="ew")
+        ctk.CTkButton(advanced, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_runner_file).grid(row=1, column=2, padx=(0, 15), pady=8, sticky="e")
 
-        self.runner_status = ctk.CTkLabel(card2, text="Choose a port, then click Auto Setup. Goop will select its Linux install or launch recipe.", text_color=TEXT_MUTED, font=(UI_FONT, 12), wraplength=820, justify="left")
-        self.runner_status.grid(row=5, column=0, columnspan=5, padx=15, pady=(4, 16), sticky="w")
+        ctk.CTkLabel(advanced, text="Arguments", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 12), pady=8, sticky="w")
+        self.runner_args_entry = ctk.CTkEntry(advanced, placeholder_text='Usually filled automatically. Advanced override: {game_exe}, {runner_binary}', fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.runner_args_entry.grid(row=2, column=1, columnspan=2, padx=(0, 15), pady=8, sticky="ew")
 
-        self._build_shader_card(view, 4)
+        # Hidden for LarpCity, whose installer does everything (see on_preset_change).
+        self.manual_steps_label = ctk.CTkLabel(advanced, text="Manual steps", text_color=TEXT_MUTED)
+        self.manual_steps_label.grid(row=3, column=0, padx=(15, 12), pady=(8, 16), sticky="w")
+        manual = self.manual_steps_frame = ctk.CTkFrame(advanced, fg_color="transparent")
+        manual.grid(row=3, column=1, columnspan=2, sticky="w", pady=(8, 16))
+        self.install_runner_btn = ctk.CTkButton(manual, text="Clone / Update", width=130, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.install_runner)
+        self.install_runner_btn.grid(row=0, column=0)
+        self.build_runner_btn = ctk.CTkButton(manual, text="Build", width=86, height=36, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.build_runner)
+        self.build_runner_btn.grid(row=0, column=1, padx=(8, 0))
 
     # ---------- Automatic game & port detection ----------
     GAME_EXE_NAME = "game_scarlett_master.exe"
@@ -2037,7 +2191,10 @@ class GoopLauncher(ctk.CTk):
     def _hero_primary_action(self):
         """Play when everything is ready; otherwise take the player to Setup."""
         if self.hero_play_btn.cget("text").endswith("Finish setup"):
-            self.switch_view("🧰 Setup")
+            # Open the first section that still needs attention.
+            states = getattr(self, "_setup_states", {})
+            first = next((key for key in ("game", "port") if states.get(key) != "ok"), "game")
+            self.switch_view("🧰 Setup", section=first)
         else:
             self.run_runner()
 
@@ -2083,6 +2240,12 @@ class GoopLauncher(ctk.CTk):
             self._set_chip("shaders", "Shader cache on", "neutral")
         else:
             self._set_chip("shaders", "Shader cache off", "neutral")
+
+        # Setup sidebar status dots.
+        self._set_setup_state("game", "ok" if game_ok else (None if scanning else "bad"))
+        self._set_setup_state("port", "ok" if runner_ok else "warn")
+        shader_tone = self.hero_chips["shaders"].cget("text")
+        self._set_setup_state("shaders", "ok" if shader_tone.startswith("✓") else ("warn" if "to precompile" in shader_tone else None))
 
         with self.operation_lock:
             token = self.active_operation
@@ -2191,6 +2354,8 @@ class GoopLauncher(ctk.CTk):
             self.release_channel_menu.grid()
             self.install_runner_btn.grid_remove()
             self.build_runner_btn.grid_remove()
+            self.manual_steps_label.grid_remove()
+            self.manual_steps_frame.grid_remove()
             self.auto_setup_btn.configure(text="Install / Update")
             self.runner_status.configure(
                 text="Recommended: downloads the official Linux package, selects linux/run.sh and sets up its Proton prefix.",
@@ -2201,6 +2366,8 @@ class GoopLauncher(ctk.CTk):
             self.release_channel_menu.grid_remove()
             self.install_runner_btn.grid()
             self.build_runner_btn.grid()
+            self.manual_steps_label.grid()
+            self.manual_steps_frame.grid()
             if choice == "Darner":
                 self.auto_setup_btn.configure(text="Auto Setup + Build")
                 self.runner_status.configure(
@@ -2675,22 +2842,12 @@ class GoopLauncher(ctk.CTk):
         self._update_insights_panel(force=True)
 
     # ==================== VIEW: DIAGNOSTICS ====================
-    def build_compatibility_view(self):
-        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
-        self.views["🛠 Compatibility"] = view
-        view.grid_columnconfigure(0, weight=1)
-
-        header = ctk.CTkFrame(view, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 16))
-        header.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(header, text="Diagnostics", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT, anchor="w").grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(header, text="Checks everything GTA VI needs on Linux, and explains error messages in plain English.",
-                     font=(UI_FONT, 13), text_color=TEXT_MUTED, anchor="w").grid(row=1, column=0, sticky="w", pady=(2, 0))
-        actions = ctk.CTkFrame(header, fg_color="transparent")
-        actions.grid(row=0, column=1, rowspan=2, sticky="e")
+    def build_compatibility_view(self, view):
+        """Setup > Troubleshoot: system checks and the plain-English error explainer."""
+        actions = self.section_header(view, "Troubleshoot", "Checks everything GTA VI needs on Linux, and explains error messages in plain English.")
         ctk.CTkButton(actions, text="Export report", width=120, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=self.export_diagnostic_report).pack(side="left", padx=(0, 8))
-        self.diag_run_btn = ctk.CTkButton(actions, text="↻  Run checks", width=140, height=40, fg_color=ACCENT, text_color=BLACK,
+        self.diag_run_btn = ctk.CTkButton(actions, text="↻  Run checks", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
                                           hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.run_compatibility_check)
         self.diag_run_btn.pack(side="left")
 
@@ -2710,7 +2867,7 @@ class GoopLauncher(ctk.CTk):
 
         self.diag_grid = ctk.CTkFrame(view, fg_color="transparent")
         self.diag_grid.grid(row=2, column=0, sticky="ew", pady=(0, 6))
-        for column in range(3):
+        for column in range(2):
             self.diag_grid.grid_columnconfigure(column, weight=1, uniform="diag_tiles")
 
         explain = self.create_card(view, "Explain an error", 3, "Paste part of a log, or pull in the activity log. Goop explains every message it recognises.")
@@ -2747,7 +2904,7 @@ class GoopLauncher(ctk.CTk):
                            "Graphics card", "Vulkan", "Free disk space"]
             items = [{"status": None, "title": title, "detail": "Not checked yet", "fix": ""} for title in placeholder]
         for index, item in enumerate(items):
-            row, column = divmod(index, 3)
+            row, column = divmod(index, 2)
             status = item.get("status")
             pill_text, color = self.DIAG_STATUS_STYLE.get(status, ("…  Pending", TEXT_FAINT))
             tile = ctk.CTkFrame(self.diag_grid, fg_color=CARD_BG, corner_radius=16, border_width=1,
@@ -2757,10 +2914,10 @@ class GoopLauncher(ctk.CTk):
                          text_color=color, font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).pack(anchor="w", padx=16, pady=(14, 6))
             ctk.CTkLabel(tile, text=item["title"], text_color=TEXT, anchor="w",
                          font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold")).pack(anchor="w", padx=16)
-            ctk.CTkLabel(tile, text=item.get("detail") or "", text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=330,
+            ctk.CTkLabel(tile, text=item.get("detail") or "", text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=280,
                          font=(UI_FONT, 11)).pack(anchor="w", fill="x", padx=16, pady=(2, 0 if item.get("fix") else 14))
             if item.get("fix"):
-                ctk.CTkLabel(tile, text="→ " + item["fix"], text_color=TEXT, anchor="w", justify="left", wraplength=330,
+                ctk.CTkLabel(tile, text="→ " + item["fix"], text_color=TEXT, anchor="w", justify="left", wraplength=280,
                              font=(UI_FONT, 11)).pack(anchor="w", fill="x", padx=16, pady=(6, 14))
 
     def _apply_diag_results(self, items):
@@ -2777,6 +2934,7 @@ class GoopLauncher(ctk.CTk):
         self.diag_score_label.configure(text=title)
         self.diag_score_detail.configure(text=f"{passed} of {len(scored)} checks passed · checked at {datetime.now().strftime('%H:%M')}")
         self.diag_progress.configure(progress_color=color)
+        self._set_setup_state("troubleshoot", "bad" if fails else ("warn" if warns else "ok"))
         self.diag_progress.set(passed / len(scored) if scored else 0)
         self._render_diag_tiles(items)
 
@@ -3038,15 +3196,15 @@ class GoopLauncher(ctk.CTk):
             ctk.CTkLabel(card, text=label, height=24, width=74, corner_radius=12, fg_color=_blend(INPUT_BG, color, 0.18), text_color=color,
                          font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).grid(row=0, column=0, sticky="nw", padx=(14, 10), pady=12)
             ctk.CTkLabel(card, text=title, text_color=TEXT, anchor="w", font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold")).grid(row=0, column=1, sticky="w", pady=(12, 0), padx=(0, 14))
-            ctk.CTkLabel(card, text=detail, text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=760,
+            ctk.CTkLabel(card, text=detail, text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=580,
                          font=(UI_FONT, 12)).grid(row=1, column=1, sticky="w", padx=(0, 14), pady=(2, 4 if actions else 12))
             for action_index, action in enumerate(actions):
-                ctk.CTkLabel(card, text="→ " + action.replace("`", ""), text_color=TEXT, anchor="w", justify="left", wraplength=760,
+                ctk.CTkLabel(card, text="→ " + action.replace("`", ""), text_color=TEXT, anchor="w", justify="left", wraplength=580,
                              font=(UI_FONT, 12)).grid(row=2 + action_index, column=1, sticky="w", padx=(0, 14),
                                                       pady=(2, 12 if action_index == len(actions) - 1 else 0))
 
     def diagnose_console_log(self):
-        """Send the end of the activity log to the Compatibility page and explain it."""
+        """Send the end of the activity log to Setup > Troubleshoot and explain it."""
         lines = self.log_box.get("1.0", "end").strip().splitlines()[-400:]
         if not lines:
             self.log("ℹ️ The activity log is empty; there is nothing to diagnose yet.")
@@ -3066,7 +3224,7 @@ class GoopLauncher(ctk.CTk):
             self.log("🔎 Goop recognised known problem(s) in that run's output:")
             for item in findings:
                 self.log(f"   • {item['title']} — {item['actions'][0]}")
-            self.log("   Click Diagnose in the activity log (or open Compatibility) for full details.")
+            self.log("   Click Diagnose in the activity log (or open Setup > Troubleshoot) for full details.")
         else:
             self.log("🔎 No known error signature matched that run. Click Diagnose to review the output, and look for the first error before the failure.")
 
@@ -4664,22 +4822,12 @@ class GoopLauncher(ctk.CTk):
     AUTO_BACKUPS_KEPT = 10
     SAVE_BACKUP_MAX_BYTES = 2 * 1024 * 1024 * 1024
 
-    def build_saves_view(self):
-        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
-        self.views["💾 Saves"] = view
-        view.grid_columnconfigure(0, weight=1)
-
-        header = ctk.CTkFrame(view, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 16))
-        header.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(header, text="Saves", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT, anchor="w").grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(header, text="Keep your progress safe with one-click backups you can restore any time.",
-                     font=(UI_FONT, 13), text_color=TEXT_MUTED, anchor="w").grid(row=1, column=0, sticky="w", pady=(2, 0))
-        actions = ctk.CTkFrame(header, fg_color="transparent")
-        actions.grid(row=0, column=1, rowspan=2, sticky="e")
+    def build_saves_view(self, view):
+        """Setup > Saves: the game's save folder, recent saves and backups."""
+        actions = self.section_header(view, "Saves", "Keep your progress safe with one-click backups you can restore any time.")
         ctk.CTkButton(actions, text="Open Goop Saves", width=140, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=self._open_goop_saves_folder).pack(side="left", padx=(0, 8))
-        self.backup_now_btn = ctk.CTkButton(actions, text="Back up now", width=140, height=40, fg_color=ACCENT, text_color=BLACK,
+        self.backup_now_btn = ctk.CTkButton(actions, text="Back up now", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
                                             hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.backup_saves_now)
         self.backup_now_btn.pack(side="left")
 
@@ -4968,6 +5116,7 @@ class GoopLauncher(ctk.CTk):
         threading.Thread(target=worker, daemon=True).start()
 
     def _render_saves(self, folder, saves, backups, problem=None):
+        self._set_setup_state("saves", "ok" if folder and os.path.isdir(folder) else "warn")
         for widget in self.saves_list.winfo_children() + self.backups_list.winfo_children():
             widget.destroy()
         self.save_stats["files"].configure(text=str(len(saves)) if folder else "—")
@@ -4983,7 +5132,7 @@ class GoopLauncher(ctk.CTk):
             message = None
         if message:
             ctk.CTkLabel(self.saves_list, text=message, text_color=WARNING if problem and not folder and self.save_path_entry.get().strip() else TEXT_FAINT,
-                         font=(UI_FONT, 13), wraplength=820, justify="left").grid(row=0, column=0, sticky="w", padx=6, pady=(4, 4))
+                         font=(UI_FONT, 13), wraplength=620, justify="left").grid(row=0, column=0, sticky="w", padx=6, pady=(4, 4))
         for index, item in enumerate(saves[:8]):
             row = ctk.CTkFrame(self.saves_list, fg_color=INPUT_BG, corner_radius=12)
             row.grid(row=index, column=0, sticky="ew", pady=(0, 6))
