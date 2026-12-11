@@ -4595,7 +4595,7 @@ class GoopLauncher(ctk.CTk):
                 return
             ceiling = max(60.0, math.ceil(max(samples) / 10.0) * 10.0)
             left, top, bottom = 54, 22, height - 30
-            cell = 4
+            cell = 2  # small cells so each pixel row is well under 1 FPS
             cols, rows = max(20, (width - 12 - left) // cell), max(16, (bottom - top) // cell)
             tank = getattr(self, "_tank", None)
             if tank is None or (tank["cols"], tank["rows"]) != (cols, rows):
@@ -4706,25 +4706,33 @@ class GoopLauncher(ctk.CTk):
         h, v, target = tank["h"], tank["v"], tank["target"]
         n = len(h)
         tank["frame"] += 1
-        pull, spread, damp = 0.03, 0.22, 0.9
+        pull, spread, damp = 0.1, 0.22, 0.7
+        # Neighbours share only the wobble (distance from the true value), so the
+        # resting shape is exactly the data, never a smoothed version of it.
+        d = [h[i] - target[i] for i in range(n)]
         for i in range(n):
-            left = h[i - 1] if i > 0 else h[i]
-            right = h[i + 1] if i < n - 1 else h[i]
-            v[i] = (v[i] + pull * (target[i] - h[i]) + spread * (left + right - 2 * h[i])) * damp
+            left = d[i - 1] if i > 0 else d[i]
+            right = d[i + 1] if i < n - 1 else d[i]
+            v[i] = (v[i] - pull * d[i] + spread * (left + right - 2 * d[i])) * damp
         for i in range(n):
             h[i] += v[i]
+            off = h[i] - target[i]
+            if abs(off) < 1.0 and abs(v[i]) < 0.2:
+                # Nearly there: ease straight onto the value instead of wobbling around it.
+                off = off * 0.5 if abs(off) > 0.02 else 0.0
+                h[i], v[i] = target[i] + off, 0.0
         # Bubbles rise from the floor; deeper slime (higher FPS) fizzes more.
         rng = tank["rng"]
         if len(tank["bubbles"]) < 12 and rng.random() < 0.35:
             i = rng.randrange(n)
-            if h[i] > 4:
-                tank["bubbles"].append({"i": i, "y": float(tank["y_bot"]), "vy": rng.uniform(0.12, 0.3),
+            if h[i] > 8:
+                tank["bubbles"].append({"i": i, "y": float(tank["y_bot"]), "vy": rng.uniform(0.25, 0.6),
                                         "phase": rng.uniform(0, 6.3), "big": rng.random() < 0.3})
         alive = []
         for bubble in tank["bubbles"]:
             bubble["y"] -= bubble["vy"]
             surface = tank["y_bot"] + 1 - h[min(n - 1, bubble["i"])]
-            if bubble["y"] <= surface + 1:
+            if bubble["y"] <= surface + 4:
                 tank["pops"].append({"i": bubble["i"], "age": 0})
             else:
                 alive.append(bubble)
@@ -4751,9 +4759,9 @@ class GoopLauncher(ctk.CTk):
 
         # Surface row per column, with a gentle ambient ripple on top of the data.
         surface = []
-        for i, level in enumerate(h):
-            wave = 0.45 * math.sin(i * 0.23 + frame * 0.16) + 0.3 * math.sin(i * 0.09 - frame * 0.1)
-            surface.append(max(0, min(y_bot + 1, round(y_bot + 1 - level - wave))))
+        # The top edge of the slime is exactly the FPS value; no ripple moves it.
+        for level in h:
+            surface.append(max(0, min(y_bot + 1, round(y_bot + 1 - level))))
         # Draw runs of columns that share a surface row in one go.
         i, n = 0, len(surface)
         while i < n:
@@ -4768,6 +4776,14 @@ class GoopLauncher(ctk.CTk):
                 rect(pal["base"], xa, s + 1, xb, min(y_bot + 1, s + 2))
                 rect(pal["shadow"], xa, s + 2, xb, min(y_bot + 1, s + 3))
             i = j
+        # Glints of light slide along the rim so it looks wet, without changing its height.
+        for k in range(3):
+            pos = int((frame * 1.5 + k * n / 3) % (n + 24)) - 12
+            for d in range(-5, 6):
+                i = pos + d
+                if 0 <= i < n and surface[i] <= y_bot:
+                    rect(pal["shine"] if abs(d) < 3 else _blend(pal["light"], pal["shine"], 0.4),
+                         x0 + i, surface[i], x0 + i + 1, surface[i] + 1)
         # Where the surface steps up or down, round the corner so it reads as liquid.
         for i in range(1, n):
             a, b = surface[i - 1], surface[i]
@@ -4777,19 +4793,22 @@ class GoopLauncher(ctk.CTk):
         for bubble in tank["bubbles"]:
             bx = x0 + bubble["i"] + round(math.sin(frame * 0.2 + bubble["phase"]) * 0.8)
             by = int(bubble["y"])
-            if by < surface[min(n - 1, bubble["i"])] + 1:
-                continue
+            if by - 3 <= surface[min(n - 1, bubble["i"])]:
+                continue  # a bubble never pokes above the surface
+            # Drawn in 2x2 blocks so bubbles stay chunky at the tank's fine pixel size.
+            def dot(dx, dy, bx=bx, by=by):
+                rect(pal["light"], bx + 2 * dx, by + 2 * dy, bx + 2 * dx + 2, by + 2 * dy + 2)
             if bubble["big"]:
-                rect(pal["light"], bx - 1, by, bx + 2, by + 1)
-                rect(pal["light"], bx - 1, by + 2, bx + 2, by + 3)
-                rect(pal["light"], bx - 2, by + 1, bx - 1, by + 2)
-                rect(pal["light"], bx + 2, by + 1, bx + 3, by + 2)
+                for dx, dy in ((-1, -1), (0, -1), (1, -1), (-2, 0), (2, 0), (-1, 1), (0, 1), (1, 1)):
+                    dot(dx, dy)
             else:
-                rect(pal["light"], bx, by, bx + 1, by + 1)
+                dot(0, 0)
         for pop in tank["pops"]:
-            px, py, spread = x0 + pop["i"], surface[min(n - 1, pop["i"])] - 2, 1 + pop["age"] // 2
-            for dx in (-spread, spread):
-                rect(pal["shine"], px + dx, py - pop["age"] // 2, px + dx + 1, py - pop["age"] // 2 + 1)
+            # Pops flash along the rim itself, so nothing appears above the true level.
+            i0, spread = pop["i"], 1 + pop["age"]
+            for i in (i0 - 2 * spread, i0 - 2 * spread + 1, i0 + 2 * spread, i0 + 2 * spread + 1):
+                if 0 <= i < n and surface[i] <= y_bot:
+                    rect(pal["shine"], x0 + i, surface[i], x0 + i + 1, surface[i] + 1)
         tank["frame_image"] = img.zoom(tank["cell"])
         canvas.itemconfigure(tank["item"], image=tank["frame_image"])
 
