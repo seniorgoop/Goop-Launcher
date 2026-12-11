@@ -796,6 +796,7 @@ class GoopLauncher(ctk.CTk):
         if not self.setup_complete:
             self.switch_view("🧰 Setup", section="game")
         self._install_mouse_wheel()
+        self._install_shortcuts()
         self._schedule_performance_refresh()
 
     # ---------- Branding ----------
@@ -889,9 +890,14 @@ class GoopLauncher(ctk.CTk):
     def _auto_find_save_folder(self):
         """In the background: if no valid save folder is set, look for one; then keep the
         Saves/Game Saves shortcut pointing at it. Safe to call from any thread."""
+        if threading.current_thread() is not threading.main_thread():
+            self._ui_call(self._auto_find_save_folder)
+            return
+        prefix = self.wineprefix_entry.get().strip()
+
         def worker():
             try:
-                candidates = self._find_save_folder_candidates()
+                candidates = self._find_save_folder_candidates(prefix)
             except Exception as exc:
                 self.log(f"⚠️ Automatic save folder search failed: {exc}")
                 candidates = []
@@ -1106,6 +1112,14 @@ class GoopLauncher(ctk.CTk):
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError as exc:
                 print(f"Could not restart Goop Launcher: {exc}", file=sys.stderr)
+
+    def _install_shortcuts(self):
+        """Ctrl+1–4 switch tabs, Ctrl+, opens Settings, Ctrl+L shows the activity log."""
+        tabs = ("🏠 Dashboard", "📊 Performance", "🧩 Mods", "🌐 Port Status")
+        for number, view in enumerate(tabs, start=1):
+            self.bind_all(f"<Control-Key-{number}>", lambda _e, v=view: self.switch_view(v))
+        self.bind_all("<Control-comma>", lambda _e: self.switch_view("🧰 Setup"))
+        self.bind_all("<Control-l>", lambda _e: self.toggle_log_console())
 
     def _ui_call(self, callback):
         """Schedule a UI update safely; workers may finish as the window closes."""
@@ -1464,11 +1478,14 @@ class GoopLauncher(ctk.CTk):
         return cache[binary]
 
     def _shader_cache_env(self):
-        """Environment that points every driver/translation layer at Goop's GTA VI cache."""
-        try:
-            size_gb = max(2, min(100, int(float(self.shader_size_entry.get().strip() or "10"))))
-        except ValueError:
-            size_gb = 10
+        """Environment that points every driver/translation layer at Goop's GTA VI cache.
+        Worker threads get the size read last time on the UI thread (Tk isn't thread-safe)."""
+        if threading.current_thread() is threading.main_thread():
+            try:
+                self._shader_size_gb = max(2, min(100, int(float(self.shader_size_entry.get().strip() or "10"))))
+            except ValueError:
+                self._shader_size_gb = 10
+        size_gb = getattr(self, "_shader_size_gb", 10)
         cache = self.SHADER_CACHE_DIR
         return {
             "MESA_SHADER_CACHE_DIR": os.path.join(cache, "mesa"),
@@ -1532,8 +1549,9 @@ class GoopLauncher(ctk.CTk):
         if not binary or not files:
             return 0, 0
         env = os.environ.copy()
-        env.update(self._shader_cache_env())
-        for path in self._shader_cache_env().values():
+        cache_env = self._shader_cache_env()
+        env.update(cache_env)
+        for path in cache_env.values():
             if path.startswith(self.SHADER_CACHE_DIR):
                 os.makedirs(path, mode=0o700, exist_ok=True)
         threads = ["--num-threads", str(max(1, (os.cpu_count() or 2) - 1))] if self._replay_supports_threads(binary) else []
@@ -1579,6 +1597,7 @@ class GoopLauncher(ctk.CTk):
         if token is None:
             self.log("⚠️ Another task is running. Stop it before precompiling shaders.")
             return
+        self._shader_cache_env()  # Read the cache size here, on the UI thread.
 
         def worker():
             try:
@@ -1750,6 +1769,7 @@ class GoopLauncher(ctk.CTk):
         ("port", "ESSENTIALS", "Port", "The Linux port that runs it"),
         ("shaders", "YOUR DATA", "Shaders", "Smoother first launches"),
         ("saves", "YOUR DATA", "Saves", "Save folder and backups"),
+        ("folders", "YOUR DATA", "Folders", "Open any Goop or game folder"),
         ("look", "PREFERENCES", "Appearance", "Colour theme"),
         ("launch", "PREFERENCES", "Launch", "Console, Proton and tracking"),
         ("advanced", "PREFERENCES", "Advanced", "Runner build and environment"),
@@ -1766,6 +1786,8 @@ class GoopLauncher(ctk.CTk):
                     "...#####....", "....###.....", ".....#....#.", ".....#...###", ".....#....#.", "............"),
         "saves": ("##########..", "###....##.#.", "###....##.##", "###....##.##", "############", "############",
                   "#..........#", "#..........#", "#..........#", "#..........#", "############", "............"),
+        "folders": ("............", "............", "####........", "#..#........", "#...#######.", "#.........#.",
+                    "#.##########", "#.#.......#.", "##.......#..", "#.........#.", "##########..", "............"),
         "look": ("...######...", ".##########.", "##.##.######", "############", "#.#####...##", "######.....#",
                  "######.....#", "#.#####...##", "############", ".##########.", "...######...", "............"),
         "launch": (".....##.....", "....####....", "....####....", "...######...", "...##..##...", "...##..##...",
@@ -1847,8 +1869,63 @@ class GoopLauncher(ctk.CTk):
         self.section_header(shaders, "Shaders", "Fewer stutters. The defaults suit most people.")
         self._build_shader_card(shaders, 2)
         self.build_saves_view(self.setup_sections["saves"])
+        self._build_setup_folders(self.setup_sections["folders"])
         self.build_compatibility_view(self.setup_sections["troubleshoot"])
         self.show_setup_section("game")
+
+    FOLDER_LABELS = ("Game", "Port", "Game saves", "Save backups", "Mods", "Wine prefix",
+                     "Shader cache", "Play sessions", "Logs", "Goop")
+
+    def _folder_targets(self):
+        """(label, path) for every folder worth opening; paths come from current settings."""
+        def entry_path(entry):
+            raw = entry.get().strip()
+            return os.path.abspath(os.path.expanduser(raw)) if raw else ""
+        mods, _problem = self._mods_dirs()
+        return (  # Same order as FOLDER_LABELS.
+            ("Game", entry_path(self.game_folder_entry)),
+            ("Port", entry_path(self.path_entry)),
+            ("Game saves", self._save_dir() or ""),
+            ("Save backups", self.SAVE_BACKUP_DIR),
+            ("Mods", mods or entry_path(self.mods_path_entry)),
+            ("Wine prefix", entry_path(self.wineprefix_entry)),
+            ("Shader cache", self.SHADER_ROOT),
+            ("Play sessions", self._benchmark_history_directory()),
+            ("Logs", LOG_DIR),
+            ("Goop", APP_ROOT),
+        )
+
+    def _build_setup_folders(self, view):
+        self.section_header(view, "Folders", "Everything Goop uses, one click away.")
+        card = self.create_card(view, None, 2)
+        card.grid_columnconfigure(1, weight=1)
+        self.folder_rows = []
+        last = len(self.FOLDER_LABELS) - 1
+        for index, label in enumerate(self.FOLDER_LABELS):
+            top = 14 if index == 0 else 3
+            bottom = 14 if index == last else 3
+            ctk.CTkLabel(card, text=label, text_color=TEXT, anchor="w", width=110,
+                         font=(UI_FONT, 13, "bold")).grid(row=index + 1, column=0, sticky="w", padx=(18, 8), pady=(top, bottom))
+            path_label = ctk.CTkLabel(card, text="", text_color=TEXT_MUTED, anchor="w", font=(UI_FONT, 12))
+            path_label.grid(row=index + 1, column=1, sticky="ew", pady=(top, bottom))
+            button = ctk.CTkButton(card, text="Open", width=76, height=30, fg_color=SURFACE_2, text_color=TEXT,
+                                   hover_color=HOVER_BG, font=(UI_FONT, 12, "bold"))
+            button.grid(row=index + 1, column=2, padx=18, pady=(top, bottom))
+            self.folder_rows.append((path_label, button))
+
+    def _refresh_folder_rows(self):
+        if not hasattr(self, "folder_rows"):
+            return
+        home = os.path.expanduser("~")
+        for (label, path), (path_label, button) in zip(self._folder_targets(), self.folder_rows):
+            exists = bool(path) and os.path.isdir(path)
+            shown = ("~" + path[len(home):]) if path.startswith(home + os.sep) else path
+            if len(shown) > 70:
+                shown = shown[:30] + "…" + shown[-39:]
+            path_label.configure(text=shown if exists else (f"{shown} (not created yet)" if path else "Not set"),
+                                 text_color=TEXT_MUTED if exists else TEXT_FAINT)
+            button.configure(state="normal" if exists else "disabled",
+                             command=(lambda p=path: self._open_with_desktop(p)))
 
     def _pixel_icon(self, key, color):
         """A rail icon as a Tk image, drawn from SETUP_ICONS (no image files or Pillow needed)."""
@@ -2058,6 +2135,8 @@ class GoopLauncher(ctk.CTk):
             self.run_compatibility_check()
         elif key == "shaders" and hasattr(self, "shader_stats"):
             self.refresh_shader_status()
+        elif key == "folders":
+            self._refresh_folder_rows()
 
     def _set_setup_state(self, key, state):
         """Colour a rail status dot: ok, warn, bad or None (no dot)."""
@@ -5368,10 +5447,12 @@ class GoopLauncher(ctk.CTk):
 
     SAVE_FOLDER_NAMES = ("gtavi", "gta6", "grandtheftautovi")
 
-    def _find_save_folder_candidates(self):
+    def _find_save_folder_candidates(self, current_prefix=None):
         """Look for a GTA VI save folder inside the Wine prefixes Goop and the ports use."""
+        if current_prefix is None:
+            current_prefix = self.wineprefix_entry.get().strip()
         prefixes = []
-        for candidate in [self.wineprefix_entry.get().strip(), "~/.local/share/larp/pfx",
+        for candidate in [current_prefix, "~/.local/share/larp/pfx",
                           *glob.glob(os.path.expanduser("~/GoopLauncherV2/prefixes/*")),
                           *glob.glob(os.path.expanduser("~/.local/share/GoopLauncher/prefixes/*"))]:
             if candidate:
@@ -6455,8 +6536,14 @@ class GoopLauncher(ctk.CTk):
             self.shader_size_entry.delete(0, "end")
             self.shader_size_entry.insert(0, str(cfg.get("shader_cache_gb", "10")))
             self.setup_complete = bool(cfg.get("setup_complete", True))
-        except (OSError, json.JSONDecodeError, TypeError, AttributeError) as exc:
-            self.log(f"⚠️ Could not load config: {exc}")
+        except Exception as exc:  # A bad value must never stop Goop from opening.
+            broken = CONFIG_FILE + ".broken"
+            try:
+                shutil.copy2(CONFIG_FILE, broken)
+                kept = f" A copy was kept at {broken}."
+            except OSError:
+                kept = ""
+            self.log(f"⚠️ Could not load all settings ({exc}).{kept}")
 
     @staticmethod
     def _describe_graphics_settings(env):
