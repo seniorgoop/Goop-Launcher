@@ -1,0 +1,147 @@
+<p align="center">
+  <img src="assets/goop_logo_256.png" alt="Goop logo" width="128">
+</p>
+
+<h1 align="center">Goop Launcher</h1>
+
+<p align="center">A Linux launcher for GTA VI PC ports. It sets up the port, starts the game through Proton, and helps you keep it running smoothly.</p>
+
+---
+
+## What is a port?
+
+A port is a community project that makes the GTA VI game files run on a PC. Goop doesn't include the game or a port. It downloads and builds the port you pick, points it at **your own copy of the game**, and handles everything needed to start it on Linux.
+
+## Features
+
+### Play
+- One **Play** button that starts the game with all your settings, and a **Stop** button to close it.
+- An animated pixel-art slime banner.
+- A list of your recent play sessions.
+- An **activity log** at the bottom that shows what Goop is doing in plain language (Ctrl+L to show or hide it).
+
+### Setup made easy
+- **First-time setup** walks you through the two things you need: your game and a port. Green dots show what's done.
+- **Find automatically** searches your drives for the game (`game_scarlett_master.exe`).
+- **Built-in ports**: LarpCity, Darner and FoxHound, or paste any Git URL. Goop downloads, updates and builds them for you, with release picking for LarpCity.
+- **Proton or Wine**: picks up installed Proton versions (including GE-Proton), creates a Wine prefix with one click and launches through UMU. Native, Wine, script, PowerShell and Python launch methods are also available.
+- **Check dependencies** and **Install basic packages (Fedora)** buttons for anything missing.
+
+### Graphics
+- **Console profile** (Series X or Series S) and **resolution** (720p up to 4K).
+- **LarpCity graphics presets**: Quality, Balanced, Performance (FSR) or Native.
+
+### Less stutter
+- A dedicated **shader cache** that keeps compiled shaders between sessions, with a size limit you choose.
+- Optional **shader recording and precompiling** with Valve's Fossilize, so new shaders are prepared before you play instead of during.
+- **GameMode** support so Linux prioritizes the game while it runs.
+
+### Performance
+- Live **GPU, CPU, memory, VRAM and temperature** stats while the game runs (AMD and NVIDIA).
+- **MangoHud frame capture**: average FPS, 1% lows and frame times for every session, skipping loading screens.
+- Plain-language verdicts such as "Noticeable stutter" or "GPU temperature is fine", with what to try next.
+- A chart of your average FPS across sessions, and an **Export report** button.
+
+### Mods
+- Add mod files or folders, switch mods off without deleting them, search and remove them.
+
+### Saves
+- **Back up your saves** with one click, or automatically every time you press Play.
+- **Restore** any earlier backup.
+
+### Ports
+- A live **Port status** board from [PortWatch](https://portwatch-vi.xyz/) showing which ports are playable right now, how many testers say they work and Linux FPS where enough people have reported it.
+
+### Troubleshooting
+- **Run checks** tests everything needed to play: game files, port, Proton/UMU, Vulkan driver, audio, GameMode, MangoHud and Fossilize. Every problem comes with how to fix it.
+- **Explain an error message**: paste an error, or read it straight from the activity log, and Goop explains what it means and whether it actually matters.
+- **Diagnostic report export** with your home folder path removed, safe to share when asking for help.
+
+### Everything else
+- **Five color themes**: Slime, Bubblegum, Deep Sea, Ember and Royal. The logo changes color to match.
+- **Folders** page with one-click Open buttons for your game, port, saves, backups, mods, Wine prefix, shader cache, sessions and logs.
+- **Keyboard shortcuts**: Ctrl+1 to Ctrl+4 switch tabs, Ctrl+, opens Settings, Ctrl+L toggles the activity log.
+- If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` and still opens.
+
+## How to download and install
+
+Goop is built for **Linux** and tested on **Fedora**. Other distributions should work if you install the same packages.
+
+You also need your **own copy of GTA VI** (the folder containing `game_scarlett_master.exe`).
+
+### 1. Install what Goop needs
+
+Fedora:
+
+```bash
+sudo dnf install -y git python3 python3-pip python3-tkinter python3-pillow
+pip install --user customtkinter
+```
+
+Optional, but recommended:
+
+```bash
+sudo dnf install -y umu-launcher gamemode mangohud vulkan-tools
+```
+
+| Package | What it's for |
+|---|---|
+| `umu-launcher` | Starts the game through Proton (the usual way to play) |
+| `gamemode` | Lets Linux prioritize the game while it runs |
+| `mangohud` | Measures FPS and 1% lows on the Performance page |
+| `vulkan-tools` | Lets Goop check that your graphics driver works |
+
+Building a port may also need `cargo` and `wine`. The **Install basic packages (Fedora)** button in Settings → Advanced installs these for you.
+
+### 2. Download Goop
+
+Goop must live in a folder called **`GoopLauncherV2` in your home folder**, because it keeps its settings and downloads there.
+
+**With Git** (easiest to update later):
+
+```bash
+git clone https://github.com/seniorgoop/Goop-Launcher.git ~/GoopLauncherV2
+```
+
+**Without Git**: on the GitHub page, click **Code → Download ZIP**, extract it, and rename the extracted folder to `GoopLauncherV2` inside your home folder.
+
+> This repository is private, so you need to be signed in to GitHub with access to it.
+
+### 3. Start Goop
+
+```bash
+python3 ~/GoopLauncherV2/GoopLauncher.py
+```
+
+The first time, Goop opens on **Setup**:
+
+1. **Game**: click **Find automatically**, or **Browse** to `game_scarlett_master.exe`.
+2. **Port**: choose a port and click **Install & build**.
+3. When both dots are green, click **Start playing →** and press **Play**.
+
+### Updating
+
+If you downloaded with Git:
+
+```bash
+cd ~/GoopLauncherV2 && git pull
+```
+
+Then close and reopen Goop. Your settings, saves, mods and downloaded ports aren't touched by updates.
+
+## Where Goop keeps things
+
+Everything lives in `~/GoopLauncherV2`:
+
+| Folder | Contents |
+|---|---|
+| `config.json` | Your settings |
+| `ports/` | Downloaded and built ports |
+| `runners/` | Proton and launch tools |
+| `shaders/` | Shader cache |
+| `Saves/` | Save backups |
+| `Mods/` | Your mods |
+| `performance/` | Recorded play sessions |
+| `logs/` | Goop's log file |
+
+None of these are uploaded to GitHub.
