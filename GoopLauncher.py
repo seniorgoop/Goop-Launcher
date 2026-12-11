@@ -505,7 +505,7 @@ COMPATIBILITY_KNOWLEDGE = [
         "severity": "Error",
         "details": "The launch script needs the UMU launcher (umu-run), but it is not on PATH.",
         "actions": [
-            "Install UMU (umu-launcher) from your distribution or the upstream project, then click Check Dependencies in Settings.",
+            "Install UMU (umu-launcher) from your distribution or the upstream project, then click Check dependencies in Settings → Advanced.",
             "If it is installed in ~/.local/bin, restart Goop so that folder is on PATH.",
         ],
     },
@@ -609,6 +609,9 @@ class GoopLauncher(ctk.CTk):
         self.launching = False
         self.views = {}
         self.nav_buttons = {}
+        # First ever start (no config yet): open on Setup until the player finishes it.
+        # Existing installs count as already set up.
+        self.setup_complete = os.path.exists(CONFIG_FILE)
         self.detected_exe = ""
 
         # Worker threads put log lines on this queue; the Tk main loop drains it
@@ -697,7 +700,8 @@ class GoopLauncher(ctk.CTk):
 
         utility = ctk.CTkFrame(self.topbar, fg_color="transparent")
         utility.grid(row=0, column=3, padx=(10, 22), pady=12, sticky="e")
-        for view_name, label in (("🧰 Setup", "Setup"), ("⚙️ Settings", "Settings")):
+        # One button: "Setup" until the first run is finished, "Settings" afterwards (same page).
+        for view_name, label in (("🧰 Setup", "Settings"),):
             btn = ctk.CTkButton(
                 utility, text=label, width=10, height=36, corner_radius=10,
                 font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold"),
@@ -788,6 +792,9 @@ class GoopLauncher(ctk.CTk):
         self._auto_detect_setup()
         self.refresh_shader_status()
         self._refresh_dashboard_hero()
+        self._apply_setup_mode()
+        if not self.setup_complete:
+            self.switch_view("🧰 Setup", section="game")
         self._install_mouse_wheel()
         self._schedule_performance_refresh()
 
@@ -1238,11 +1245,11 @@ class GoopLauncher(ctk.CTk):
         return code
 
     # Pages that now live as sections inside Setup (old page name -> section key).
-    SETUP_SECTION_ALIASES = {"💾 Saves": "saves", "🛠 Compatibility": "troubleshoot"}
+    SETUP_SECTION_ALIASES = {"💾 Saves": "saves", "🛠 Compatibility": "troubleshoot", "⚙️ Settings": None}
 
     def switch_view(self, name, section=None):
         if name in self.SETUP_SECTION_ALIASES:
-            name, section = "🧰 Setup", self.SETUP_SECTION_ALIASES[name]
+            name, section = "🧰 Setup", section or self.SETUP_SECTION_ALIASES[name]
         if name == "🧰 Setup" and hasattr(self, "setup_sections"):
             self.show_setup_section(section or self._setup_section or "game")
         for btn_name, btn in self.nav_buttons.items():
@@ -1260,8 +1267,10 @@ class GoopLauncher(ctk.CTk):
         if name == "🏠 Dashboard" and hasattr(self, "hero_play_btn"):
             self._refresh_dashboard_hero()
         if name == "📊 Performance" and self.performance_labels:
-            # Widgets are only redrawn while this page is visible; catch up now.
+            # Widgets are only redrawn while this page is visible; catch up now
+            # (and take a fresh reading, since nothing is sampled while idle elsewhere).
             try:
+                self._last_perf_metrics = self._collect_performance_metrics()
                 self._render_performance_metrics(self._last_perf_metrics or {})
                 self._update_insights_panel()
             except Exception:
@@ -1741,6 +1750,9 @@ class GoopLauncher(ctk.CTk):
         ("port", "ESSENTIALS", "Port", "The Linux port that runs it"),
         ("shaders", "YOUR DATA", "Shaders", "Smoother first launches"),
         ("saves", "YOUR DATA", "Saves", "Save folder and backups"),
+        ("look", "PREFERENCES", "Appearance", "Colour theme"),
+        ("launch", "PREFERENCES", "Launch", "Console, Proton and tracking"),
+        ("advanced", "PREFERENCES", "Advanced", "Runner build and environment"),
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
     )
     SETUP_DOT_COLORS = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}
@@ -1754,6 +1766,12 @@ class GoopLauncher(ctk.CTk):
                     "...#####....", "....###.....", ".....#....#.", ".....#...###", ".....#....#.", "............"),
         "saves": ("##########..", "###....##.#.", "###....##.##", "###....##.##", "############", "############",
                   "#..........#", "#..........#", "#..........#", "#..........#", "############", "............"),
+        "look": ("...######...", ".##########.", "##.##.######", "############", "#.#####...##", "######.....#",
+                 "######.....#", "#.#####...##", "############", ".##########.", "...######...", "............"),
+        "launch": (".....##.....", "....####....", "....####....", "...######...", "...##..##...", "...##..##...",
+                   "...######...", "..########..", ".###.##.###.", ".##..##..##.", ".....##.....", "....#..#...."),
+        "advanced": (".....##.....", "..#.####.#..", ".##########.", "..########..", ".####..####.", "####....####",
+                     "####....####", ".####..####.", "..########..", ".##########.", "..#.####.#..", ".....##....."),
         "troubleshoot": (".......##...", "......###..#", "......###.##", "......######", ".....######.", "....#####...",
                          "...###......", "..###.......", ".###........", "###.........", "##..........", "............"),
     }
@@ -1798,10 +1816,28 @@ class GoopLauncher(ctk.CTk):
         # --- Right: the selected section ---
         host = ctk.CTkFrame(view, fg_color="transparent")
         host.grid(row=0, column=1, sticky="nsew")
-        host.grid_rowconfigure(0, weight=1)
+        host.grid_rowconfigure(1, weight=1)
         host.grid_columnconfigure(0, weight=1)
+
+        # First-run welcome (hidden once setup is finished; see _apply_setup_mode).
+        welcome = ctk.CTkFrame(host, fg_color=CARD_BG, corner_radius=22, border_width=1, border_color=_blend(CARD_BORDER, ACCENT, 0.45))
+        welcome.grid(row=0, column=0, sticky="ew", padx=(0, 17), pady=(0, 16))
+        welcome.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(welcome, text="Welcome to Goop", text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold")).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 0))
+        ctk.CTkLabel(welcome, text="Goop has already looked for GTA VI and a port. Once Game and Port have a green dot, you're set.",
+                     text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=560, font=(UI_FONT, 12)).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
+        self.finish_setup_btn = ctk.CTkButton(welcome, text="Skip for now", width=150, height=40, fg_color=SURFACE_2, text_color=TEXT,
+                                              hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"), command=self._finish_setup)
+        self.finish_setup_btn.grid(row=0, column=1, rowspan=2, padx=18)
+        self.setup_welcome = welcome
+        # One scroll area shared by every section (each CTkScrollableFrame builds its
+        # own canvas and scrollbar, which made this page slow to create).
+        self.setup_scroll = ctk.CTkScrollableFrame(host, fg_color="transparent", corner_radius=0)
+        self.setup_scroll.grid(row=1, column=0, sticky="nsew")
+        self.setup_scroll.grid_columnconfigure(0, weight=1)
         for key, _group, _title, _caption in self.SETUP_SECTIONS:
-            section = ctk.CTkScrollableFrame(host, fg_color="transparent", corner_radius=0)
+            section = ctk.CTkFrame(self.setup_scroll, fg_color="transparent", corner_radius=0)
             section.grid_columnconfigure(0, weight=1)
             self.setup_sections[key] = section
 
@@ -2000,6 +2036,10 @@ class GoopLauncher(ctk.CTk):
         self._setup_section = key
         if changed:
             self._hide_setup_tip()
+            try:
+                self.setup_scroll._parent_canvas.yview_moveto(0)  # start each section at the top
+            except Exception:
+                pass
         for name, section in self.setup_sections.items():
             item = self.setup_nav[name]
             if name == key:
@@ -2027,9 +2067,31 @@ class GoopLauncher(ctk.CTk):
         color = self.SETUP_DOT_COLORS.get(state)
         self.setup_nav[key]["dot"].configure(text="●" if color else "", fg=color or TEXT_FAINT)
         essentials_ok = self._setup_states.get("game") == "ok" and self._setup_states.get("port") == "ok"
+        if hasattr(self, "finish_setup_btn"):
+            self.finish_setup_btn.configure(
+                text="Start playing  →" if essentials_ok else "Skip for now",
+                fg_color=ACCENT if essentials_ok else SURFACE_2, hover_color=ACCENT_HOVER if essentials_ok else HOVER_BG,
+                text_color=BLACK if essentials_ok else TEXT)
         setup_btn = self.nav_buttons.get("🧰 Setup")
         if setup_btn is not None:
             setup_btn.configure(border_color=CARD_BORDER if essentials_ok else _blend(CARD_BORDER, WARNING, 0.6))
+
+    def _apply_setup_mode(self):
+        """First run: the button says Setup and the welcome card shows. Afterwards it's Settings."""
+        self.nav_buttons["🧰 Setup"].configure(text="Settings" if self.setup_complete else "Setup")
+        if self.setup_complete:
+            self.setup_welcome.grid_remove()
+        else:
+            self.setup_welcome.grid()
+
+    def _finish_setup(self, open_play=True):
+        if not self.setup_complete:
+            self.setup_complete = True
+            self.save_config()
+            self._apply_setup_mode()
+            self.log("✅ Setup finished. Everything here stays available under Settings.")
+        if open_play:
+            self.switch_view("🏠 Dashboard")
 
     def section_header(self, view, title, subtitle, row=0):
         """Title, description and a right-aligned actions frame for a Setup section."""
@@ -2416,7 +2478,7 @@ class GoopLauncher(ctk.CTk):
         bubbles = [{"x": rng.uniform(cols * 0.55, cols - 2), "y": rng.uniform(rows * 0.4, rows), "vy": rng.uniform(0.08, 0.2),
                     "phase": rng.uniform(0, 6.3), "big": rng.random() < 0.35} for _ in range(7)]
         self._goo = {"cols": cols, "rows": rows, "cell": cell, "base": base, "edge": edge, "pal": pal, "rng": rng,
-                     "drips": drips, "drops": [], "splashes": [], "bubbles": bubbles, "frame": 0}
+                     "drips": drips, "drops": [], "splashes": [], "puddles": [], "bubbles": bubbles, "frame": 0}
 
         canvas.delete("all")
         self._hero_img_item = canvas.create_image(0, 0, anchor="nw")
@@ -2454,36 +2516,69 @@ class GoopLauncher(ctk.CTk):
             if drip["wait"] > 0:
                 drip["wait"] -= 1
                 continue
-            drip["len"] += drip["speed"]
-            if drip["drops"] and drip["len"] >= drip["max"]:
-                # The bulb lets go: a drop falls and the drip snaps back up.
-                goo["drops"].append({"x": drip["x"], "y": edge[drip["x"]] + drip["len"] - drip["w"], "vy": 0.3, "w": drip["w"]})
-                drip["len"] = rng.uniform(1, 2.5)
-                drip["max"] = rng.uniform(5, rows * 0.55)
-                drip["speed"] = rng.uniform(0.08, 0.22)
-                drip["wait"] = rng.randint(4, 40)
-            elif not drip["drops"] and (drip["len"] >= drip["max"] or drip["len"] <= 1):
-                drip["speed"] = -drip["speed"]  # short drips just stretch and settle
+            if drip.get("retract"):
+                # Snaps back up after letting go, like stretched goo.
+                drip["len"] -= max(0.4, (drip["len"] - drip["target"]) * 0.35)
+                if drip["len"] <= drip["target"]:
+                    drip["len"], drip["retract"] = drip["target"], False
+                    drip["wait"] = rng.randint(6, 45)
+                continue
+            if drip["drops"]:
+                heavy = drip["len"] > drip["max"] * 0.7
+                drip["len"] += drip["speed"] * (1.8 if heavy else 1.0)  # sags faster once it's heavy
+                if drip["len"] >= drip["max"]:
+                    bulb = drip["w"] + 2
+                    goo["drops"].append({"x": drip["x"] - 1, "y": edge[drip["x"]] + drip["len"] - 3, "vy": 0.35,
+                                         "w": bulb, "age": 0})
+                    drip.update(retract=True, target=rng.uniform(1.5, 3), max=rng.uniform(6, rows * 0.55),
+                                speed=rng.uniform(0.06, 0.18))
+            else:
+                drip["len"] += drip["speed"]
+                if drip["len"] >= drip["max"] or drip["len"] <= 1:
+                    drip["speed"] = -drip["speed"]  # short drips just stretch and settle
+        floor = rows - 2
         for drop in goo["drops"]:
-            drop["vy"] = min(2.6, drop["vy"] + 0.14)
+            drop["age"] += 1
+            drop["vy"] = min(2.8, drop["vy"] + 0.16)
             drop["y"] += drop["vy"]
-            if drop["y"] >= rows - 2:
+            if drop["y"] + drop["w"] >= floor:
                 drop["done"] = True
-                for _ in range(rng.randint(3, 5)):
-                    goo["splashes"].append({"x": drop["x"] + drop["w"] / 2, "y": rows - 2.0, "vx": rng.uniform(-0.9, 0.9),
-                                            "vy": rng.uniform(-1.3, -0.5), "life": rng.randint(5, 10)})
+                self._goo_splash(goo, drop)
         goo["drops"] = [d for d in goo["drops"] if not d.get("done")]
         for splash in goo["splashes"]:
             splash["x"] += splash["vx"]
-            splash["vy"] += 0.18
-            splash["y"] += splash["vy"]
+            splash["vy"] += 0.2
+            splash["y"] = min(floor, splash["y"] + splash["vy"])
             splash["life"] -= 1
         goo["splashes"] = [s for s in goo["splashes"] if s["life"] > 0]
+        for puddle in goo["puddles"]:
+            puddle["age"] += 1
+            if puddle["w"] < puddle["max"]:
+                puddle["w"] += 0.6  # spreads out on landing
+            elif puddle["age"] > 35:
+                puddle["w"] -= 0.18  # then slowly soaks away
+        goo["puddles"] = [p for p in goo["puddles"] if p["w"] >= 1.5]
         for bubble in goo["bubbles"]:
             bubble["y"] -= bubble["vy"]
             if bubble["y"] < max(edge) + 3:
                 bubble["y"] = rows + rng.uniform(0, 8)
                 bubble["x"] = rng.uniform(goo["cols"] * 0.55, goo["cols"] - 2)
+
+    def _goo_splash(self, goo, drop):
+        rng = goo["rng"]
+        center = drop["x"] + drop["w"] / 2
+        for puddle in goo["puddles"]:
+            if abs(puddle["x"] + puddle["w"] / 2 - center) < puddle["w"] / 2 + 3:
+                puddle["max"] = min(12, puddle["max"] + 1.5)  # joins a nearby puddle
+                puddle["age"] = 0
+                break
+        else:
+            if len(goo["puddles"]) >= 4:
+                goo["puddles"].pop(0)
+            goo["puddles"].append({"x": center - 2, "w": 2.0, "max": rng.uniform(5, 9), "age": 0})
+        for _ in range(rng.randint(3, 5)):
+            goo["splashes"].append({"x": center, "y": goo["rows"] - 3.0, "vx": rng.uniform(-0.8, 0.8),
+                                    "vy": rng.uniform(-1.4, -0.6), "life": rng.randint(6, 11)})
 
     def _render_hero_frame(self):
         goo = self._goo
@@ -2497,6 +2592,17 @@ class GoopLauncher(ctk.CTk):
             if x0 < x1 and y0 < y1:
                 img.put(color, to=(x0, y0, x1, y1))
 
+        def blob(x, y, w, h, shine=True):
+            """A rounded pixel blob: outline with cut corners, fill, lit left edge, shaded right, shine."""
+            rect(pal["out"], x, y - 1, x + w, y + h + 1)
+            rect(pal["out"], x - 1, y, x + w + 1, y + h)
+            rect(pal["base"], x, y, x + w, y + h)
+            rect(pal["light"], x, y, x + 1, y + h - 1)
+            rect(pal["shadow"], x + w - 1, y + 1, x + w, y + h)
+            rect(pal["shadow"], x + 1, y + h - 1, x + w, y + h)
+            if shine and w >= 3:
+                rect(pal["shine"], x + 1, y + 1, x + 2, y + 2)
+
         frame = goo["frame"]
         for bubble in goo["bubbles"]:
             bx = bubble["x"] + math.sin(frame * 0.08 + bubble["phase"]) * 1.2
@@ -2508,29 +2614,52 @@ class GoopLauncher(ctk.CTk):
                 rect(pal["bubble"], bx + 2, by + 1, bx + 3, by + 2)
             else:
                 rect(pal["bubble"], bx, by, bx + 1, by + 1)
+        for puddle in goo["puddles"]:
+            # A low dome: full width on the floor, narrower on top.
+            pw = max(2, int(puddle["w"]))
+            px = int(puddle["x"] + (puddle["max"] - pw) / 2)
+            rect(pal["out"], px - 1, rows - 1, px + pw + 1, rows)
+            rect(pal["out"], px, rows - 2, px + pw, rows - 1)
+            rect(pal["out"], px + 1, rows - 3, px + pw - 1, rows - 2)
+            rect(pal["shadow"], px, rows - 1, px + pw, rows)
+            rect(pal["base"], px + 1, rows - 2, px + pw - 1, rows - 1)
+            if pw >= 5:
+                rect(pal["light"], px + 2, rows - 2, px + 3, rows - 1)
         for drip in goo["drips"]:
             x0, w, length = drip["x"], drip["w"], int(drip["len"])
             top = edge[min(x0, cols - 1)]
             bottom = top + length
-            rect(pal["out"], x0 - 1, top + 1, x0 + w + 1, bottom + 1)  # outline sides
-            rect(pal["base"], x0, top, x0 + w, bottom)
-            rect(pal["light"], x0, top, x0 + 1, bottom)
-            if length >= 3:  # a round bulb at the end
-                rect(pal["out"], x0 - 2, bottom - 2, x0 + w + 2, bottom + 1)
-                rect(pal["base"], x0 - 1, bottom - 2, x0 + w + 1, bottom)
-                rect(pal["shadow"], x0 + w, bottom - 2, x0 + w + 1, bottom)
-                rect(pal["shine"], x0, bottom - 2, x0 + 1, bottom - 1)
-            else:
-                rect(pal["out"], x0, bottom, x0 + w, bottom + 1)
+            heavy = drip["drops"] and not drip.get("retract") and drip["len"] > drip["max"] * 0.7
+            # Gooey shoulder where the drip leaves the band.
+            rect(pal["out"], x0 - 2, top + 1, x0 + w + 2, top + 2)
+            rect(pal["base"], x0 - 1, top, x0 + w + 1, top + 1)
+            if length < 3:
+                rect(pal["out"], x0 - 1, top + 1, x0 + w + 1, bottom + 1)
+                rect(pal["base"], x0, top, x0 + w, bottom)
+                rect(pal["light"], x0, top, x0 + 1, bottom)
+                continue
+            bulb_h = 3 if heavy else 2
+            bulb_w = w + 2 if heavy else w + 1
+            neck_end = bottom - bulb_h
+            # Thick at the top, pinching to a thin neck just before a heavy bulb lets go.
+            pinch = neck_end - 2 if heavy and length > 6 else neck_end
+            rect(pal["out"], x0 - 1, top + 1, x0 + w + 1, pinch)
+            rect(pal["base"], x0, top, x0 + w, pinch)
+            rect(pal["light"], x0, top, x0 + 1, pinch)
+            if pinch < neck_end:
+                mid = x0 + w // 2
+                rect(pal["out"], mid - 1, pinch, mid + 2, neck_end)
+                rect(pal["base"], mid, pinch, mid + 1, neck_end)
+            blob(x0 - (bulb_w - w) // 2, neck_end, bulb_w, bulb_h)
         for drop in goo["drops"]:
-            x0, w = drop["x"], drop["w"]
-            stretch = 1 + int(drop["vy"])  # longer the faster it falls
-            y0 = drop["y"]
-            rect(pal["out"], x0 - 1, y0 - stretch, x0 + w + 1, y0 + w + 1)
-            rect(pal["base"], x0, y0 - stretch, x0 + w, y0 + w)
-            rect(pal["light"], x0, y0 - stretch, x0 + 1, y0 + w - 1)
+            x0, w, y0 = drop["x"], drop["w"], drop["y"]
+            tail = 1 + int(drop["vy"] * 1.2)  # a teardrop that stretches as it speeds up
+            mid = x0 + w // 2
+            rect(pal["out"], mid - 1, y0 - tail - 1, mid + 2, y0)
+            rect(pal["base"], mid, y0 - tail, mid + 1, y0)
+            blob(x0, y0, w, max(2, w - 1))
         for splash in goo["splashes"]:
-            rect(pal["base"] if splash["life"] > 3 else pal["shadow"], splash["x"], splash["y"], splash["x"] + 1, splash["y"] + 1)
+            rect(pal["light"] if splash["life"] > 4 else pal["shadow"], splash["x"], splash["y"], splash["x"] + 1, splash["y"] + 1)
 
         self._hero_frame_image = img.zoom(goo["cell"])
         self.hero_art.itemconfigure(self._hero_img_item, image=self._hero_frame_image)
@@ -2562,6 +2691,7 @@ class GoopLauncher(ctk.CTk):
             first = next((key for key in ("game", "port") if states.get(key) != "ok"), "game")
             self.switch_view("🧰 Setup", section=first)
         else:
+            self._finish_setup(open_play=False)  # pressing Play also ends first-run setup
             self.run_runner()
 
     def _set_chip(self, key, text, tone):
@@ -2934,7 +3064,7 @@ class GoopLauncher(ctk.CTk):
             if capped:
                 if gpu is not None and gpu < 80:
                     others.append(("info", f"Capped at {cap} FPS",
-                                   f"LARP_FRAME_RATE limits the game to {cap} FPS and the GPU averaged only {gpu:.0f}% busy, so there is headroom. Raise the cap in Settings if your display can show more."))
+                                   f"LARP_FRAME_RATE limits the game to {cap} FPS and the GPU averaged only {gpu:.0f}% busy, so there is headroom. Raise the cap in Settings → Launch if your display can show more."))
                 else:
                     others.append(("info", f"Running at the {cap} FPS cap",
                                    "LARP_FRAME_RATE is holding the frame rate at its cap. The GPU is busy too, so raising the cap may not add much."))
@@ -2957,7 +3087,7 @@ class GoopLauncher(ctk.CTk):
             elif dip is not None and count >= 10:
                 if dip >= 10:
                     others.append(("warn", "Frequent FPS dips",
-                                   f"FPS fell below 80% of the median in {dip:.0f}% of reports. Enable MangoHud in Settings to measure 1% lows and see how severe the stutter is."))
+                                   f"FPS fell below 80% of the median in {dip:.0f}% of reports. Enable MangoHud in Settings → Launch to measure 1% lows and see how severe the stutter is."))
                 elif dip <= 3:
                     others.append(("good", "Steady frame rate", f"FPS stayed within 20% of the median in {100 - dip:.0f}% of reports."))
             p95 = num(summary.get("mean_reported_p95_ms"))
@@ -3461,10 +3591,10 @@ class GoopLauncher(ctk.CTk):
         proton_ok = proton == "UMU default" or (bool(proton) and (not os.path.isabs(proton) or os.path.isdir(proton)))
         add("ok" if proton_ok else "fail", "Proton",
             "UMU picks its own Proton" if proton == "UMU default" else os.path.basename(proton.rstrip("/")) + ("" if proton_ok else " (folder missing)"),
-            "Pick another Proton version in Settings, or click Rescan.")
+            "Pick another Proton version in Settings → Launch, or click Rescan.")
         prefix_ok = bool(prefix and os.path.abspath(prefix) not in {"/", os.path.abspath(os.path.expanduser("~"))})
         prefix_detail = (prefix + (" · created" if os.path.isdir(prefix) else " · will be created on first launch")) if prefix else "Not set"
-        add("ok" if prefix_ok else "fail", "Wine prefix", prefix_detail, "Set a dedicated WINEPREFIX folder in Settings.")
+        add("ok" if prefix_ok else "fail", "Wine prefix", prefix_detail, "Set a dedicated WINEPREFIX folder in Settings → Launch.")
         gpu = self._read_gpu_metrics(blocking=False)
         add("ok" if gpu else "warn", "Graphics card",
             f"{gpu.get('name', 'GPU')} · {gpu.get('driver') or gpu.get('vendor', '')}".strip(" ·") if gpu else "Not detected through the driver",
@@ -3506,10 +3636,10 @@ class GoopLauncher(ctk.CTk):
             "Install wireplumber so Goop can help diagnose sound problems.")
         if inputs.get("gamemode"):
             add("ok" if shutil.which("gamemoderun") else "fail", "GameMode", "gamemoderun found" if shutil.which("gamemoderun") else "Turned on, but gamemoderun is missing",
-                "Install it (sudo dnf install gamemode) or turn it off in Settings.")
+                "Install it (sudo dnf install gamemode) or turn it off in Settings → Launch.")
         if inputs.get("mangohud"):
             add("ok" if shutil.which("mangohud") else "fail", "MangoHud", "mangohud found" if shutil.which("mangohud") else "Turned on, but mangohud is missing",
-                "Install it (sudo dnf install mangohud) or turn it off in Settings.")
+                "Install it (sudo dnf install mangohud) or turn it off in Settings → Launch.")
         identity = self._collect_system_identity()
         replay, layer = self._find_fossilize_replay(), self._find_fossilize_layer()
         add("ok" if replay and layer else "info", "Shader pre-compiler",
@@ -3701,13 +3831,42 @@ class GoopLauncher(ctk.CTk):
             return None, None
         return ticks, rss_pages * page_size
 
+    def _amd_card_paths(self):
+        """AMD cards in /sys/class/drm (cached for a minute; they don't change while running)."""
+        cache = getattr(self, "_amd_cards_cache", None)
+        if cache and time.monotonic() - cache[0] < 60:
+            return cache[1]
+        cards = [card for card in glob.glob("/sys/class/drm/card[0-9]*")
+                 if "-" not in os.path.basename(card)  # skip connectors such as card1-DP-1
+                 and self._read_text_file(os.path.join(card, "device", "vendor")).lower() == "0x1002"]
+        self._amd_cards_cache = (time.monotonic(), cards)
+        return cards
+
+    def _amd_temp_sensor(self, device_path):
+        """(sensor file, label) for the GPU temperature, found once per device."""
+        cache = self.__dict__.setdefault("_amd_sensor_cache", {})
+        if device_path in cache:
+            return cache[device_path]
+        found = (None, None)
+        for hwmon in glob.glob(os.path.join(device_path, "hwmon", "hwmon*")):
+            selected, selected_label = None, None
+            for sensor_file in sorted(glob.glob(os.path.join(hwmon, "temp*_input"))):
+                label = self._read_text_file(sensor_file[:-6] + "_label")
+                if selected is None:
+                    selected, selected_label = sensor_file, label or "AMD hwmon sensor"
+                if label and any(term in label.lower() for term in ("edge", "gpu", "junction")):
+                    selected, selected_label = sensor_file, label
+                    break
+            if selected:
+                found = (selected, selected_label)
+                break
+        cache[device_path] = found
+        return found
+
     def _read_amd_gpu_metrics(self):
         candidates = []
-        for card_path in glob.glob("/sys/class/drm/card[0-9]*"):
+        for card_path in self._amd_card_paths():
             device_path = os.path.join(card_path, "device")
-            vendor = self._read_text_file(os.path.join(device_path, "vendor")).lower()
-            if vendor != "0x1002":
-                continue
             total = self._read_int_file(os.path.join(device_path, "mem_info_vram_total"))
             used = self._read_int_file(os.path.join(device_path, "mem_info_vram_used"))
             busy = self._read_int_file(os.path.join(device_path, "gpu_busy_percent"))
@@ -3717,26 +3876,12 @@ class GoopLauncher(ctk.CTk):
                 product = f"AMD GPU {device_id}" if device_id else os.path.basename(card_path)
             temperature = None
             temperature_label = "AMD hwmon sensor"
-            for hwmon in glob.glob(os.path.join(device_path, "hwmon", "hwmon*")):
-                sensor_files = sorted(glob.glob(os.path.join(hwmon, "temp*_input")))
-                selected = None
-                selected_label = None
-                for sensor_file in sensor_files:
-                    stem = sensor_file[:-6]
-                    label = self._read_text_file(stem + "_label")
-                    if selected is None:
-                        selected = sensor_file
-                        selected_label = label or "AMD hwmon sensor"
-                    if label and any(term in label.lower() for term in ("edge", "gpu", "junction")):
-                        selected = sensor_file
-                        selected_label = label
-                        break
-                if selected:
-                    raw_temp = self._read_int_file(selected)
-                    if raw_temp is not None:
-                        temperature = raw_temp / 1000.0
-                        temperature_label = selected_label or temperature_label
-                        break
+            sensor, sensor_label = self._amd_temp_sensor(device_path)
+            if sensor:
+                raw_temp = self._read_int_file(sensor)
+                if raw_temp is not None:
+                    temperature = raw_temp / 1000.0
+                    temperature_label = sensor_label or temperature_label
             candidates.append({
                 "name": product,
                 "vendor": "AMD",
@@ -4223,7 +4368,7 @@ class GoopLauncher(ctk.CTk):
         elif session.get("mangohud_requested"):
             mango_value, mango_detail = "Not captured", "No usable MangoHud frametime CSV was found; check the Vulkan overlay layer and MangoHud logs"
         else:
-            mango_value, mango_detail = "—", "Turn on MangoHud in Settings → Performance tracking"
+            mango_value, mango_detail = "—", "Turn on MangoHud in Settings → Launch"
 
         values = {
             "fps": (fps_value, fps_detail),
@@ -4586,10 +4731,15 @@ class GoopLauncher(ctk.CTk):
         if self.closing:
             return
         try:
-            # Always sample (session history depends on it), but only redraw the
-            # tiles and graph while the Performance page is on screen.
-            metrics = self._collect_performance_metrics()
-            self._last_perf_metrics = metrics
+            # Sample while a game session runs (its history depends on it) or the
+            # Performance page is open; otherwise skip the /proc and sysfs reads.
+            with self.perf_lock:
+                session_active = bool(self.perf_session and self.perf_session.get("active"))
+            if session_active or self._current_view == "📊 Performance":
+                metrics = self._collect_performance_metrics()
+                self._last_perf_metrics = metrics
+            else:
+                metrics = self._last_perf_metrics or {}
             if self._current_view == "📊 Performance":
                 self._render_performance_metrics(metrics)
                 if metrics.get("active"):
@@ -5766,17 +5916,13 @@ class GoopLauncher(ctk.CTk):
 
     # ==================== VIEW 5: SETTINGS ====================
     def build_settings_view(self):
-        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
-        self.views["⚙️ Settings"] = view
-        view.grid_columnconfigure(0, weight=1)
+        """Fills the Appearance, Launch and Advanced sections of the Setup/Settings page."""
+        look = self.setup_sections["look"]
+        self.section_header(look, "Appearance", "Pick a colour scheme. Goop restarts to apply it.")
+        self.build_theme_card(look, 2)
 
-        header = ctk.CTkFrame(view, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", pady=(2, 18))
-        ctk.CTkLabel(header, text="Settings", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(header, text="Saved when you press Play or close Goop.",
-                     font=(UI_FONT, 13), text_color=TEXT_MUTED, anchor="w").pack(anchor="w", pady=(2, 0))
-
-        self.build_theme_card(view, 1)
+        view = self.setup_sections["launch"]
+        self.section_header(view, "Launch", "How the game starts. Settings save when you press Play or close Goop.")
 
         card1 = self.create_card(view, "Console & graphics", 2)
         card1.grid_columnconfigure(1, weight=1)
@@ -5819,7 +5965,7 @@ class GoopLauncher(ctk.CTk):
             font=(UI_FONT, 10), text_color=TEXT_MUTED, wraplength=760, justify="left"
         ).grid(row=2, column=0, columnspan=3, padx=15, pady=(0, 12), sticky="w")
 
-        card2 = self.create_card(view, "Launch", 4)
+        card2 = self.create_card(view, "Proton & prefix", 4)
         card2.grid_columnconfigure(1, weight=1)
         card2.grid_columnconfigure(3, weight=1)
 
@@ -5896,12 +6042,9 @@ class GoopLauncher(ctk.CTk):
             text_color=TEXT_MUTED
         ).pack(side="left", padx=(8, 0))
 
-        # Rarely needed options stay folded away.
-        self.settings_advanced_btn = ctk.CTkButton(view, text="Advanced  ▸", width=10, height=30, fg_color="transparent",
-                                                   hover_color=HOVER_BG, text_color=TEXT_FAINT, font=(UI_FONT, 12),
-                                                   command=self._toggle_settings_advanced)
-        self.settings_advanced_btn.grid(row=7, column=0, sticky="w", pady=(0, 8))
-        card4 = self.create_card(view, "Runner folder & build", 8)
+        view = self.setup_sections["advanced"]
+        self.section_header(view, "Advanced", "Rarely needed. Leave these alone unless a port's guide asks for them.")
+        card4 = self.create_card(view, "Runner folder & build", 2)
         card4.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(card4, text="Runner Folder:", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
@@ -5913,7 +6056,7 @@ class GoopLauncher(ctk.CTk):
         self.build_cmd_entry = ctk.CTkEntry(card4, fg_color=INPUT_BG, border_color=BORDER_COLOR)
         self.build_cmd_entry.grid(row=2, column=1, columnspan=2, padx=(0, 15), pady=10, sticky="ew")
 
-        card5 = self.create_card(view, "Environment variables", 9)
+        card5 = self.create_card(view, "Environment variables", 3)
         card5.grid_columnconfigure(0, weight=1)
         self.env_box = ctk.CTkTextbox(card5, height=80, fg_color=INPUT_BG, border_color=BORDER_COLOR, border_width=1, font=(MONO_FONT, 12))
         self.env_box.grid(row=1, column=0, sticky="ew", padx=15, pady=(0, 10))
@@ -5923,15 +6066,6 @@ class GoopLauncher(ctk.CTk):
         f2.grid(row=2, column=0, sticky="ew", padx=15, pady=(0, 15))
         ctk.CTkButton(f2, text="Check dependencies", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.check_deps).pack(side="left", padx=(0, 8))
         ctk.CTkButton(f2, text="Install basic packages (Fedora)", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.install_deps).pack(side="left")
-        self._settings_advanced_cards = (card4, card5)
-        for card in self._settings_advanced_cards:
-            card.grid_remove()
-
-    def _toggle_settings_advanced(self):
-        show = not self._settings_advanced_cards[0].winfo_manager()
-        for card in self._settings_advanced_cards:
-            card.grid() if show else card.grid_remove()
-        self.settings_advanced_btn.configure(text="Advanced  ▾" if show else "Advanced  ▸")
 
     # ==================== HELPERS & LOGIC ====================
     # ---------- Theme picker ----------
@@ -6226,6 +6360,7 @@ class GoopLauncher(ctk.CTk):
             "shader_auto_precompile": bool(self.shader_auto_var.get()),
             "shader_cache_gb": self.shader_size_entry.get().strip(),
             "theme": self.theme_var.get() if self.theme_var.get() in THEMES else ACTIVE_THEME,
+            "setup_complete": bool(self.setup_complete),
         }
         temp_file = CONFIG_FILE + ".tmp"
         try:
@@ -6319,6 +6454,7 @@ class GoopLauncher(ctk.CTk):
             self.shader_auto_var.set(bool(cfg.get("shader_auto_precompile", True)))
             self.shader_size_entry.delete(0, "end")
             self.shader_size_entry.insert(0, str(cfg.get("shader_cache_gb", "10")))
+            self.setup_complete = bool(cfg.get("setup_complete", True))
         except (OSError, json.JSONDecodeError, TypeError, AttributeError) as exc:
             self.log(f"⚠️ Could not load config: {exc}")
 
@@ -6940,7 +7076,7 @@ class GoopLauncher(ctk.CTk):
         self._apply_port_configuration(folder, entry, args, "Script", "Darner source configured", prefix=darner_prefix)
         self._ui_call(lambda: self._set_build_command(build_command))
         self._auto_detect_game_exe_for_setup()
-        self.log("📘 Darner's documented Linux build recipe has been filled into Settings → Advanced Runner Options.")
+        self.log("📘 Darner's documented Linux build recipe has been filled into Settings → Advanced.")
         if not os.path.isfile(os.path.join(folder, "scripts", "linux", "darner.sh")):
             self.log("⚠️ This checkout has no scripts/linux/darner.sh. Goop will not invent a launch command for it.")
             return
@@ -7089,10 +7225,10 @@ class GoopLauncher(ctk.CTk):
         folder = os.path.abspath(os.path.expanduser(self.path_entry.get().strip()))
         command_text = self.build_cmd_entry.get().strip()
         if not folder or not os.path.isdir(folder):
-            self.log("❌ Set a valid Runner Folder in Settings before building.")
+            self.log("❌ Set a valid runner folder in Settings → Advanced before building.")
             return
         if not command_text:
-            self.log("❌ Enter a build command in Settings first. Different GTA VI ports need their own documented build commands.")
+            self.log("❌ Enter a build command in Settings → Advanced first. Different GTA VI ports need their own documented build commands.")
             return
         try:
             command = shlex.split(command_text)
