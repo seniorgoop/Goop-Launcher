@@ -13,6 +13,7 @@ import shlex
 import signal
 import sys
 import math
+import random
 import time
 import re
 import zipfile
@@ -1263,83 +1264,155 @@ class GoopLauncher(ctk.CTk):
         self.views["🏠 Dashboard"] = view
         view.grid_columnconfigure(0, weight=1)
 
-        # --- HERO: game banner with the primary Play action ---
-        hero = ctk.CTkFrame(view, fg_color=HERO_BG, corner_radius=20, border_width=1, border_color=CARD_BORDER)
-        hero.grid(row=0, column=0, sticky="ew", pady=(0, 16))
-        hero.grid_columnconfigure(0, weight=1)
+        # --- Banner: pixel-art scene with the game title over it ---
+        self.hero_art = Canvas(view, height=320, bg=BLACK, highlightthickness=0, borderwidth=0)
+        self.hero_art.grid(row=0, column=0, sticky="ew")
+        self.hero_art.bind("<Configure>", lambda _event: self._schedule_hero_art())
+        self._hero_art_after = None
+        self._hero_art_image = None
+        self._banner_text = ("Grand Theft Auto VI", "", TEXT_MUTED)
 
-        info = ctk.CTkFrame(hero, fg_color="transparent")
-        info.grid(row=0, column=0, sticky="nsew", padx=(30, 12), pady=26)
-        ctk.CTkLabel(
-            info, text="GRAND THEFT AUTO VI  ·  LINUX", text_color=ACCENT,
-            font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")
-        ).pack(anchor="w")
-        self.hero_title = ctk.CTkLabel(
-            info, text="Ready to play", text_color=TEXT, anchor="w",
-            font=ctk.CTkFont(family=UI_FONT, size=32, weight="bold")
-        )
-        self.hero_title.pack(anchor="w", pady=(4, 2))
-        self.hero_subtitle = ctk.CTkLabel(
-            info, text="Choose your game folder and a port to get started.", text_color=TEXT_MUTED,
-            anchor="w", justify="left", wraplength=520, font=(UI_FONT, 13)
-        )
-        self.hero_subtitle.pack(anchor="w")
-
-        chips = ctk.CTkFrame(info, fg_color="transparent")
-        chips.pack(anchor="w", pady=(16, 18))
-        self.hero_chips = {}
-        for key in ("game", "port", "proton", "shaders"):
-            chip = ctk.CTkLabel(
-                chips, text="", height=28, corner_radius=14, fg_color=SURFACE_2,
-                text_color=TEXT_MUTED, font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")
-            )
-            chip.pack(side="left", padx=(0, 8))
-            self.hero_chips[key] = chip
-
-        actions = ctk.CTkFrame(info, fg_color="transparent")
-        actions.pack(anchor="w")
+        # --- Play bar: the main button plus a few plain facts about your playing ---
+        bar = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
+        bar.grid(row=1, column=0, sticky="ew", pady=(14, 22))
+        bar.grid_columnconfigure(2, weight=1)
         self.hero_play_btn = ctk.CTkButton(
-            actions, text="▶   Play", width=190, height=50, corner_radius=12,
+            bar, text="▶   Play", width=180, height=52, corner_radius=12,
             fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=BLACK,
-            font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold"),
+            font=ctk.CTkFont(family=UI_FONT, size=18, weight="bold"),
             command=self._hero_primary_action
         )
-        self.hero_play_btn.pack(side="left")
+        self.hero_play_btn.grid(row=0, column=0, padx=(14, 8), pady=14)
         self.hero_stop_btn = ctk.CTkButton(
-            actions, text="■   Stop", width=120, height=50, corner_radius=12,
+            bar, text="Stop", width=78, height=52, corner_radius=12,
             fg_color="transparent", border_width=1, border_color=BORDER_COLOR,
             hover_color=DANGER_SOFT, text_color=TEXT_MUTED,
-            font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold"),
+            font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
             command=self.stop_runner
         )
-        self.hero_stop_btn.pack(side="left", padx=(10, 0))
+        self.hero_stop_btn.grid(row=0, column=1, pady=14)
+        self.hero_stop_btn.grid_remove()  # only shown while something is running
 
-        self.hero_art = Canvas(hero, width=380, height=250, bg=HERO_BG, highlightthickness=0, borderwidth=0)
-        self.hero_art.grid(row=0, column=1, sticky="nse", padx=(0, 16), pady=16)
-        self.hero_art.bind("<Configure>", lambda _event: self._draw_hero_art())
-
-        # --- QUICK STATS ---
-        stats = ctk.CTkFrame(view, fg_color="transparent")
-        stats.grid(row=1, column=0, sticky="ew", pady=(0, 16))
+        facts = ctk.CTkFrame(bar, fg_color="transparent")
+        facts.grid(row=0, column=2, sticky="w", padx=(22, 10))
         self.hero_stats = {}
-        for column, (key, title) in enumerate((
-            ("last_fps", "LAST SESSION AVERAGE"),
-            ("last_played", "LAST PLAYED"),
-            ("sessions", "SAVED SESSIONS"),
-        )):
-            stats.grid_columnconfigure(column, weight=1, uniform="hero_stats")
-            tile = ctk.CTkFrame(stats, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
-            tile.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 0))
-            ctk.CTkLabel(
-                tile, text=title, text_color=TEXT_FAINT,
-                font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")
-            ).pack(anchor="w", padx=18, pady=(14, 0))
-            value = ctk.CTkLabel(
-                tile, text="—", text_color=TEXT,
-                font=ctk.CTkFont(family=UI_FONT, size=22, weight="bold")
-            )
-            value.pack(anchor="w", padx=18, pady=(2, 14))
+        for index, (key, title) in enumerate((("last_played", "Last played"), ("playtime", "Play time"),
+                                              ("sessions", "Sessions"), ("last_fps", "Last average"))):
+            if index:
+                ctk.CTkFrame(facts, width=1, height=34, fg_color=CARD_BORDER).pack(side="left", padx=20)
+            cell = ctk.CTkFrame(facts, fg_color="transparent")
+            cell.pack(side="left")
+            ctk.CTkLabel(cell, text=title, text_color=TEXT_FAINT, font=(UI_FONT, 11), anchor="w", height=16).pack(anchor="w")
+            value = ctk.CTkLabel(cell, text="—", text_color=TEXT, anchor="w", height=22,
+                                 font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold"))
+            value.pack(anchor="w")
             self.hero_stats[key] = value
+
+        ctk.CTkButton(bar, text="Game folder", width=10, height=34, corner_radius=10, fg_color="transparent",
+                      hover_color=HOVER_BG, text_color=TEXT_MUTED, font=(UI_FONT, 12),
+                      command=self._open_game_folder).grid(row=0, column=3, padx=(0, 14))
+
+        # --- Below: recent sessions (left) and the state of your setup (right) ---
+        lower = ctk.CTkFrame(view, fg_color="transparent")
+        lower.grid(row=2, column=0, sticky="ew")
+        lower.grid_columnconfigure(0, weight=3, uniform="play_lower")
+        lower.grid_columnconfigure(1, weight=2, uniform="play_lower")
+
+        recent = ctk.CTkFrame(lower, fg_color="transparent")
+        recent.grid(row=0, column=0, sticky="nsew", padx=(0, 28))
+        recent.grid_columnconfigure(0, weight=1)
+        self._play_heading(recent, "Recent sessions", "All sessions", lambda: self.switch_view("📊 Performance"))
+        self.play_sessions_list = ctk.CTkFrame(recent, fg_color="transparent")
+        self.play_sessions_list.grid(row=1, column=0, sticky="ew")
+        self.play_sessions_list.grid_columnconfigure(1, weight=1)
+        self._play_sessions_key = None
+
+        status = ctk.CTkFrame(lower, fg_color="transparent")
+        status.grid(row=0, column=1, sticky="nsew")
+        status.grid_columnconfigure(0, weight=1)
+        self._play_heading(status, "Your setup", "Open Setup", lambda: self.switch_view("🧰 Setup"))
+        rows = ctk.CTkFrame(status, fg_color="transparent")
+        rows.grid(row=1, column=0, sticky="ew")
+        rows.grid_columnconfigure(1, weight=1)
+        self.hero_chips, self._chip_dots, self._chip_tones = {}, {}, {}
+        for index, (key, label, section) in enumerate((("game", "Game", "game"), ("port", "Port", "port"),
+                                                       ("proton", "Proton", "port"), ("shaders", "Shaders", "shaders"))):
+            dot = ctk.CTkLabel(rows, text="●", width=12, text_color=TEXT_FAINT, font=(UI_FONT, 10))
+            name = ctk.CTkLabel(rows, text=label, text_color=TEXT_MUTED, font=(UI_FONT, 13), anchor="w")
+            value = ctk.CTkLabel(rows, text="", text_color=TEXT, font=(UI_FONT, 13), anchor="e")
+            dot.grid(row=index * 2, column=0, sticky="w", pady=9)
+            name.grid(row=index * 2, column=1, sticky="w", padx=(8, 0), pady=9)
+            value.grid(row=index * 2, column=2, sticky="e", pady=9)
+            ctk.CTkFrame(rows, height=1, fg_color=DIVIDER).grid(row=index * 2 + 1, column=0, columnspan=3, sticky="ew")
+            for widget in (dot, name, value):
+                widget.bind("<Button-1>", lambda _event, s=section: self.switch_view("🧰 Setup", section=s))
+                widget.configure(cursor="hand2")
+            self.hero_chips[key], self._chip_dots[key] = value, dot
+
+    def _play_heading(self, parent, title, link_text, command):
+        head = ctk.CTkFrame(parent, fg_color="transparent")
+        head.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        head.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(head, text=title, text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).grid(row=0, column=0, sticky="w")
+        ctk.CTkButton(head, text=link_text + "  →", width=10, height=26, fg_color="transparent", hover_color=HOVER_BG,
+                      text_color=TEXT_FAINT, font=(UI_FONT, 12), command=command).grid(row=0, column=1, sticky="e")
+
+    def _open_game_folder(self):
+        folder = os.path.expanduser(self.game_folder_entry.get().strip())
+        if not folder or not os.path.isdir(folder):
+            self.switch_view("🧰 Setup", section="game")
+            return
+        self._open_with_desktop(folder)
+
+    @staticmethod
+    def _short_duration(seconds):
+        """'1h 05m', '12m' or '40s' (friendlier than hh:mm:ss on the Play page)."""
+        seconds = max(0, int(seconds or 0))
+        hours, minutes = seconds // 3600, seconds % 3600 // 60
+        if hours:
+            return f"{hours}h {minutes:02d}m"
+        return f"{minutes}m" if minutes else f"{seconds}s"
+
+    @staticmethod
+    def _friendly_date(started_at):
+        """'Today 14:05', 'Yesterday', 'Dec 3' from an ISO timestamp string."""
+        try:
+            when = datetime.fromisoformat(str(started_at).replace("Z", "+00:00"))
+            if when.tzinfo is not None:
+                when = when.astimezone().replace(tzinfo=None)
+        except ValueError:
+            return str(started_at)[:10] or "—"
+        days = (datetime.now().date() - when.date()).days
+        if days == 0:
+            return "Today " + when.strftime("%H:%M")
+        if days == 1:
+            return "Yesterday " + when.strftime("%H:%M")
+        return when.strftime("%b %-d") + ("" if when.year == datetime.now().year else when.strftime(", %Y"))
+
+    def _render_play_sessions(self, items):
+        key = tuple(item.get("path") for item in items[:5])
+        if key == self._play_sessions_key:
+            return
+        self._play_sessions_key = key
+        for widget in self.play_sessions_list.winfo_children():
+            widget.destroy()
+        if not items:
+            ctk.CTkLabel(self.play_sessions_list, text="Nothing here yet. Each time you play, the session shows up here.",
+                         text_color=TEXT_FAINT, font=(UI_FONT, 13), anchor="w").grid(row=0, column=0, columnspan=4, sticky="w", pady=9)
+            return
+        for index, item in enumerate(items[:5]):
+            fps = item.get("benchmark_fps_average")
+            cells = (
+                (self._friendly_date(item.get("started_at", "")), TEXT, "w"),
+                (str(item.get("port") or ""), TEXT_MUTED, "w"),
+                (self._short_duration(item.get("duration_seconds")), TEXT_MUTED, "e"),
+                (f"{fps:.0f} FPS" if isinstance(fps, (int, float)) else "—", TEXT, "e"),
+            )
+            for column, (text, color, anchor) in enumerate(cells):
+                ctk.CTkLabel(self.play_sessions_list, text=text, text_color=color, font=(UI_FONT, 13), anchor=anchor).grid(
+                    row=index * 2, column=column, sticky=anchor, padx=(0 if column == 0 else 18, 0), pady=9)
+            ctk.CTkFrame(self.play_sessions_list, height=1, fg_color=DIVIDER).grid(row=index * 2 + 1, column=0, columnspan=4, sticky="ew")
 
 
     # ==================== SHADER PRE-COMPILER ====================
@@ -1698,7 +1771,7 @@ class GoopLauncher(ctk.CTk):
         return applied
 
     # ==================== VIEW: SETUP ====================
-    # Sidebar sections of the Setup page: (key, group, title, caption).
+    # Sections of the Setup page: (key, group, title, caption). Groups are split by a line in the rail.
     SETUP_SECTIONS = (
         ("game", "ESSENTIALS", "Game", "Where GTA VI is installed"),
         ("port", "ESSENTIALS", "Port", "The Linux port that runs it"),
@@ -1707,39 +1780,56 @@ class GoopLauncher(ctk.CTk):
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
     )
     SETUP_DOT_COLORS = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}
+    # 12x12 pixel-art icons for the Setup rail ('#' = filled).
+    SETUP_ICONS = {
+        "game": ("............", "............", "..########..", ".##########.", "##.#####.###", "#...###.#.##",
+                 "##.#####.###", "############", "####....####", "###......###", ".#........#.", "............"),
+        "port": ("............", "...#....#...", "...#....#...", "...#....#...", ".##########.", ".##########.",
+                 ".##########.", "..########..", "...######...", ".....##.....", ".....##.....", ".....##....."),
+        "shaders": (".....#......", ".....#....#.", ".....#......", "....###.....", "...#####....", "###########.",
+                    "...#####....", "....###.....", ".....#....#.", ".....#...###", ".....#....#.", "............"),
+        "saves": ("##########..", "###....##.#.", "###....##.##", "###....##.##", "############", "############",
+                  "#..........#", "#..........#", "#..........#", "#..........#", "############", "............"),
+        "troubleshoot": (".......##...", "......###..#", "......###.##", "......######", ".....######.", "....#####...",
+                         "...###......", "..###.......", ".###........", "###.........", "##..........", "............"),
+    }
 
     def build_setup_view(self):
         view = ctk.CTkFrame(self.content_area, fg_color="transparent", corner_radius=0)
         self.views["🧰 Setup"] = view
+        self.setup_view = view
         view.grid_columnconfigure(1, weight=1)
         view.grid_rowconfigure(0, weight=1)
 
-        # --- Left: section navigation ---
-        sidebar = ctk.CTkFrame(view, width=250, fg_color=CARD_BG, corner_radius=18, border_width=1, border_color=CARD_BORDER)
-        sidebar.grid(row=0, column=0, sticky="ns", padx=(0, 20), pady=(0, 6))
-        sidebar.grid_propagate(False)
-        sidebar.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(sidebar, text="Setup", text_color=TEXT, anchor="w",
-                     font=ctk.CTkFont(family=UI_FONT, size=22, weight="bold")).grid(row=0, column=0, sticky="w", padx=20, pady=(20, 0))
-        self.setup_summary_label = ctk.CTkLabel(sidebar, text="Goop fills this in for you.", text_color=TEXT_MUTED, anchor="w",
-                                                justify="left", wraplength=210, font=(UI_FONT, 12))
-        self.setup_summary_label.grid(row=1, column=0, sticky="w", padx=20, pady=(2, 8))
-
+        # --- Left: a slim rail of section icons; names appear on hover ---
+        rail = ctk.CTkFrame(view, width=72, fg_color=CARD_BG, corner_radius=18, border_width=1, border_color=CARD_BORDER)
+        rail.grid(row=0, column=0, sticky="ns", padx=(0, 24), pady=(0, 6))
+        rail.grid_propagate(False)
+        rail.grid_columnconfigure(0, weight=1)
+        self.setup_rail = rail
         self.setup_sections = {}
         self.setup_nav = {}
         self._setup_section = None
         self._setup_states = {}
-        row, group = 2, None
+        self._setup_tip = None
+        self._setup_tip_after = None
+        self._setup_tip_key = None
+        self._setup_tip_frames = {}
+        try:
+            scale = ctk.ScalingTracker.get_window_scaling(self)
+        except Exception:
+            scale = 1.0
+        self._icon_zoom = 3 if scale >= 1.5 else 2
+        row, group = 0, None
         for key, group_name, title, caption in self.SETUP_SECTIONS:
-            if group_name != group:
-                group = group_name
-                ctk.CTkLabel(sidebar, text=group_name, text_color=TEXT_FAINT, anchor="w",
-                             font=ctk.CTkFont(family=UI_FONT, size=10, weight="bold")).grid(row=row, column=0, sticky="w", padx=22, pady=(14, 4))
+            if group is not None and group_name != group:
+                ctk.CTkFrame(rail, height=2, width=28, corner_radius=1, fg_color=BORDER_COLOR).grid(row=row, column=0, pady=8)
                 row += 1
-            self.setup_nav[key] = self._setup_nav_item(sidebar, key, title, caption)
-            self.setup_nav[key]["frame"].grid(row=row, column=0, sticky="ew", padx=10, pady=1)
+            group = group_name
+            item = self._setup_nav_item(rail, key)
+            item["frame"].grid(row=row, column=0, pady=(14 if row == 0 else 3, 3))
+            self.setup_nav[key] = item
             row += 1
-        sidebar.grid_rowconfigure(row, weight=1)
 
         # --- Right: the selected section ---
         host = ctk.CTkFrame(view, fg_color="transparent")
@@ -1760,38 +1850,148 @@ class GoopLauncher(ctk.CTk):
         self.build_compatibility_view(self.setup_sections["troubleshoot"])
         self.show_setup_section("game")
 
-    def _setup_nav_item(self, parent, key, title, caption):
-        """A sidebar row: title, caption and a status dot. The whole row is clickable."""
-        frame = ctk.CTkFrame(parent, fg_color="transparent", corner_radius=12, height=54)
-        frame.grid_columnconfigure(1, weight=1)
-        bar = ctk.CTkFrame(frame, width=3, height=30, corner_radius=2, fg_color="transparent")
-        bar.grid(row=0, column=0, rowspan=2, padx=(6, 10), pady=8, sticky="ns")
-        title_label = ctk.CTkLabel(frame, text=title, text_color=TEXT_MUTED, anchor="w",
-                                   font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"))
-        title_label.grid(row=0, column=1, sticky="sw", pady=(8, 0))
-        caption_label = ctk.CTkLabel(frame, text=caption, text_color=TEXT_FAINT, anchor="w", font=(UI_FONT, 11))
-        caption_label.grid(row=1, column=1, sticky="nw", pady=(0, 8))
-        dot = ctk.CTkLabel(frame, text="", text_color=TEXT_FAINT, width=14, font=(UI_FONT, 11))
-        dot.grid(row=0, column=2, rowspan=2, padx=(4, 12))
-        item = {"frame": frame, "bar": bar, "title": title_label, "caption": caption_label, "dot": dot}
+    def _pixel_icon(self, key, color):
+        """A rail icon as a Tk image, drawn from SETUP_ICONS (no image files or Pillow needed)."""
+        pattern = self.SETUP_ICONS[key]
+        image = tkinter.PhotoImage(width=len(pattern[0]), height=len(pattern))
+        for y, line in enumerate(pattern):
+            for x, char in enumerate(line):
+                if char == "#":
+                    image.put(color, (x, y))
+        return image.zoom(self._icon_zoom)
+
+    def _setup_nav_item(self, parent, key):
+        """One rail button: pixel icon, active marker and status dot. Hover shows its name."""
+        frame = ctk.CTkFrame(parent, width=50, height=50, fg_color="transparent", corner_radius=12)
+        frame.grid_propagate(False)
+        icons = {"idle": self._pixel_icon(key, TEXT_FAINT), "hover": self._pixel_icon(key, TEXT),
+                 "active": self._pixel_icon(key, ACCENT)}
+        icon = tkinter.Label(frame, image=icons["idle"], bg=CARD_BG, bd=0, highlightthickness=0)
+        icon.place(relx=0.5, rely=0.5, anchor="center")
+        bar = ctk.CTkFrame(parent, width=3, height=22, corner_radius=2, fg_color=ACCENT)
+        dot = tkinter.Label(frame, text="", bg=CARD_BG, fg=TEXT_FAINT, bd=0, font=(UI_FONT, 7))
+        dot.place(relx=1.0, x=-5, y=4, anchor="ne")
+        item = {"frame": frame, "icon": icon, "icons": icons, "bar": bar, "dot": dot}
+
+        def paint(state):
+            bg = SURFACE_2 if state in ("active", "hover") else CARD_BG
+            frame.configure(fg_color=bg if state != "idle" else "transparent")
+            icon.configure(image=icons[state], bg=bg)
+            dot.configure(bg=bg)
+
+        item["paint"] = paint
 
         def on_enter(_event):
             if self._setup_section != key:
-                frame.configure(fg_color=_blend(CARD_BG, SURFACE_2, 0.6))
+                paint("hover")
+            self._show_setup_tip(key, frame)
 
         def on_leave(_event):
+            # <Leave> also fires when moving onto the icon inside the button; ignore that.
+            pointer = frame.winfo_containing(frame.winfo_pointerx(), frame.winfo_pointery())
+            if pointer is not None and str(pointer).startswith(str(frame)):
+                return
             if self._setup_section != key:
-                frame.configure(fg_color="transparent")
+                paint("idle")
+            self._hide_setup_tip()
 
-        for widget in (frame, bar, title_label, caption_label, dot):
+        for widget in (frame, icon, dot):
             widget.bind("<Button-1>", lambda _event: self.switch_view("🧰 Setup", section=key))
             widget.bind("<Enter>", on_enter)
             widget.bind("<Leave>", on_leave)
-            try:
-                widget.configure(cursor="hand2")
-            except Exception:
-                pass
+            widget.configure(cursor="hand2")
         return item
+
+    # ---------- Pixel-reveal hover labels for the Setup rail ----------
+    def _setup_tip_images(self, key):
+        """Frames for the hover label: blocky first, then sharper, then crisp.
+        Drawn with Pillow; returns None if Pillow can't render text."""
+        if key in self._setup_tip_frames:
+            return self._setup_tip_frames[key]
+        frames = None
+        try:
+            import base64
+            import io
+            from PIL import Image, ImageDraw, ImageFont
+            scale = self._icon_zoom / 2
+
+            def font_file(bold):
+                style = ":bold" if bold else ""
+                return subprocess.run(["fc-match", "-f", "%{file}", f"{UI_FONT}{style}"], capture_output=True,
+                                      text=True, timeout=3).stdout.strip()
+
+            if not hasattr(self, "_tip_fonts"):
+                self._tip_fonts = (ImageFont.truetype(font_file(True), round(14 * scale)),
+                                   ImageFont.truetype(font_file(False), round(11 * scale)))
+            title_font, caption_font = self._tip_fonts
+            title = next(t for k, _g, t, _c in self.SETUP_SECTIONS if k == key)
+            caption = next(c for k, _g, _t, c in self.SETUP_SECTIONS if k == key)
+            pad = round(12 * scale)
+            title_box = title_font.getbbox(title)
+            caption_box = caption_font.getbbox(caption)
+            width = max(title_box[2], caption_box[2]) + pad * 2
+            gap = round(4 * scale)
+            height = pad + title_box[3] + gap + caption_box[3] + pad - round(2 * scale)
+            img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(img)
+            notch = round(3 * scale)  # pixel-art style cut corners instead of round ones
+            draw.polygon([(notch, 0), (width - notch, 0), (width, notch), (width, height - notch), (width - notch, height),
+                          (notch, height), (0, height - notch), (0, notch)], fill=SURFACE_2, outline=BORDER_COLOR)
+            draw.rectangle([0, notch, round(2 * scale), height - notch], fill=ACCENT)
+            draw.text((pad, pad - title_box[1] // 2), title, font=title_font, fill=TEXT)
+            draw.text((pad, pad + title_box[3] + gap - caption_box[1] // 2), caption, font=caption_font, fill=TEXT_MUTED)
+            frames = []
+            for block in (10, 7, 5, 3, 2, 1):
+                block = max(1, round(block * scale))
+                small = img.resize((max(1, width // block), max(1, height // block)), Image.BOX) if block > 1 else img
+                frame = small.resize((width, height), Image.NEAREST) if block > 1 else img
+                buffer = io.BytesIO()
+                frame.save(buffer, format="PNG")
+                frames.append(tkinter.PhotoImage(data=base64.b64encode(buffer.getvalue()).decode("ascii"), format="png"))
+        except Exception:
+            frames = None
+        self._setup_tip_frames[key] = frames
+        return frames
+
+    def _show_setup_tip(self, key, anchor):
+        if self._setup_tip_key == key:
+            return  # already showing (the pointer just moved onto the icon inside the button)
+        self._hide_setup_tip()
+        self._setup_tip_key = key
+        view = self.setup_view
+        if self._setup_tip is None:
+            self._setup_tip = tkinter.Label(view, bd=0, highlightthickness=0, bg=BLACK, fg=TEXT,
+                                            font=(UI_FONT, 12, "bold"), padx=10, pady=6)
+        tip = self._setup_tip
+        frames = self._setup_tip_images(key)
+        x = self.setup_rail.winfo_rootx() - view.winfo_rootx() + self.setup_rail.winfo_width() + 10
+        y = anchor.winfo_rooty() - view.winfo_rooty() + anchor.winfo_height() // 2
+        if not frames:
+            title = next(t for k, _g, t, _c in self.SETUP_SECTIONS if k == key)
+            tip.configure(image="", text=title, bg=SURFACE_2)
+            tip.place(x=x, y=y, anchor="w")
+            tip.lift()
+            return
+        tip.configure(text="", image=frames[0], bg=BLACK)
+        tip.place(x=x, y=y, anchor="w")
+        tip.lift()
+
+        def step(index):
+            if index >= len(frames):
+                self._setup_tip_after = None
+                return
+            tip.configure(image=frames[index])
+            self._setup_tip_after = self.after(38, lambda: step(index + 1))
+
+        self._setup_tip_after = self.after(38, lambda: step(1))
+
+    def _hide_setup_tip(self):
+        self._setup_tip_key = None
+        if self._setup_tip_after is not None:
+            self.after_cancel(self._setup_tip_after)
+            self._setup_tip_after = None
+        if self._setup_tip is not None:
+            self._setup_tip.place_forget()
 
     def show_setup_section(self, key):
         if key not in self.setup_sections:
@@ -1802,14 +2002,12 @@ class GoopLauncher(ctk.CTk):
             item = self.setup_nav[name]
             if name == key:
                 section.grid(row=0, column=0, sticky="nsew")
-                item["frame"].configure(fg_color=SURFACE_2)
-                item["bar"].configure(fg_color=ACCENT)
-                item["title"].configure(text_color=TEXT)
+                item["paint"]("active")
+                item["bar"].place(in_=item["frame"], x=-10, rely=0.5, anchor="w")
             else:
                 section.grid_forget()
-                item["frame"].configure(fg_color="transparent")
-                item["bar"].configure(fg_color="transparent")
-                item["title"].configure(text_color=TEXT_MUTED)
+                item["paint"]("idle")
+                item["bar"].place_forget()
         if not changed:
             return
         if key == "saves" and hasattr(self, "saves_list"):
@@ -1820,16 +2018,13 @@ class GoopLauncher(ctk.CTk):
             self.refresh_shader_status()
 
     def _set_setup_state(self, key, state):
-        """Colour a sidebar status dot: ok, warn, bad or None (no dot)."""
+        """Colour a rail status dot: ok, warn, bad or None (no dot)."""
         if self._setup_states.get(key) == state or key not in getattr(self, "setup_nav", {}):
             return
         self._setup_states[key] = state
         color = self.SETUP_DOT_COLORS.get(state)
-        self.setup_nav[key]["dot"].configure(text="●" if color else "", text_color=color or TEXT_FAINT)
+        self.setup_nav[key]["dot"].configure(text="●" if color else "", fg=color or TEXT_FAINT)
         essentials_ok = self._setup_states.get("game") == "ok" and self._setup_states.get("port") == "ok"
-        self.setup_summary_label.configure(
-            text="Everything needed to play is set up." if essentials_ok else "A couple of things still need you. Start at the top.",
-            text_color=TEXT_MUTED if essentials_ok else WARNING)
         setup_btn = self.nav_buttons.get("🧰 Setup")
         if setup_btn is not None:
             setup_btn.configure(border_color=CARD_BORDER if essentials_ok else _blend(CARD_BORDER, WARNING, 0.6))
@@ -2119,64 +2314,125 @@ class GoopLauncher(ctk.CTk):
                     self.save_config()
                     break
 
-    # ---------- Dashboard hero helpers ----------
+    # ---------- Play page banner ----------
+    BAYER_4 = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
+
+    def _schedule_hero_art(self):
+        """Redraw the banner shortly after the last resize (drawing on every event is wasteful)."""
+        if self._hero_art_after is not None:
+            self.after_cancel(self._hero_art_after)
+        self._hero_art_after = self.after(60, self._draw_hero_art)
+
+    def _hero_scene(self, cols, rows):
+        """The banner as a grid of colors: a dithered dusk sky, a sun setting over the
+        water and a skyline with lit windows. Uses the theme's HERO_* colors."""
+        rng = random.Random(6)
+        bayer = self.BAYER_4
+        horizon = int(rows * 0.5)
+        stops = HERO_SKY
+        levels = 12
+
+        def sky_at(t):
+            for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+                if t0 <= t <= t1:
+                    return _blend(c0, c1, (t - t0) / max(1e-6, t1 - t0))
+            return stops[-1][1]
+
+        palette = [sky_at(i / levels) for i in range(levels + 1)]
+        grid = [[None] * cols for _ in range(rows)]
+        for y in range(horizon):
+            f = y / max(1, horizon - 1) * levels
+            base, frac = int(f), f - int(f)
+            for x in range(cols):
+                grid[y][x] = palette[min(levels, base + (1 if frac * 16 > bayer[y % 4][x % 4] else 0))]
+
+        # Thin dithered clouds.
+        cloud_color = _blend(HERO_SKY[-1][1], HERO_SUN_TOP, 0.35)
+        for _ in range(5):
+            cy = rng.randint(int(horizon * 0.12), int(horizon * 0.6))
+            cx = rng.randint(0, cols)
+            length = rng.randint(cols // 10, cols // 4)
+            for dy in range(2):
+                for x in range(cx - length // 2 + dy * 3, cx + length // 2 - dy * 3):
+                    if 0 <= x < cols and bayer[(cy + dy) % 4][x % 4] < (10 if dy == 0 else 5):
+                        grid[cy + dy][x] = _blend(grid[cy + dy][x], cloud_color, 0.55)
+
+        # Sun sitting on the horizon, with a soft dithered glow and a few cut-outs near the bottom.
+        sun_x, radius = int(cols * 0.7), max(6, int(horizon * 0.58))
+        for y in range(max(0, horizon - radius - 4), horizon):
+            for x in range(max(0, sun_x - radius - 4), min(cols, sun_x + radius + 5)):
+                d = math.hypot((x - sun_x) * 0.9, y - horizon)
+                if d <= radius:
+                    rise = horizon - y
+                    if rise < radius * 0.45 and rise % 4 == 1:
+                        continue
+                    grid[y][x] = _blend(HERO_SUN_TOP, ACCENT, min(1.0, 0.15 + (1 - rise / radius) * 0.8))
+                elif d <= radius + 4 and (d - radius) * 4 < bayer[y % 4][x % 4]:
+                    grid[y][x] = _blend(grid[y][x], HERO_SUN_TOP, 0.35)
+
+        # Skyline: lower near the sun so it stays visible.
+        x = 0
+        skyline_top = [horizon] * cols
+        while x < cols:
+            width = rng.randint(3, 8)
+            near_sun = abs(x + width / 2 - sun_x) < radius * 1.25
+            height = rng.randint(1, 3) if near_sun else rng.randint(3, max(4, int(horizon * 0.38)))
+            if rng.random() < 0.12:
+                x += rng.randint(1, 3)
+                continue
+            top = horizon - height
+            for bx in range(x, min(cols, x + width)):
+                skyline_top[bx] = top
+                for by in range(top, horizon):
+                    lit = (bx - x) % 2 == 1 and (by - top) % 2 == 1 and by < horizon - 1 and rng.random() < 0.22
+                    grid[by][bx] = HERO_WINDOW if lit else HERO_BUILDING
+            if height > 10 and rng.random() < 0.4:
+                ax = x + width // 2
+                for by in range(max(0, top - 3), top):
+                    if ax < cols:
+                        grid[by][ax] = HERO_BUILDING
+            x += width
+
+        # Water: dark, with the sky and skyline faintly reflected and a broken sun path.
+        for y in range(horizon, rows):
+            depth = (y - horizon) / max(1, rows - horizon)
+            mirror = horizon - 1 - (y - horizon)
+            for x in range(cols):
+                color = HERO_GROUND
+                if mirror >= 0 and grid[mirror][x] is not None and depth < 0.6:
+                    color = _blend(HERO_GROUND, grid[mirror][x], 0.28 * (1 - depth / 0.6))
+                if abs(x - sun_x) < radius * (1.0 - depth * 0.5) and (x * 3 + y * 7) % 11 < 4 and (y - horizon) % 2 == 0:
+                    color = _blend(color, HERO_SUN_TOP, 0.75 - depth * 0.5)
+                grid[y][x] = color
+        for x in range(cols):
+            grid[horizon][x] = _blend(grid[horizon][x], ACCENT, 0.22)
+
+        # Darken toward the bottom-left so the title stays readable.
+        for y in range(rows):
+            vertical = max(0.0, (y / rows - 0.45) / 0.55)
+            for x in range(cols):
+                shade = vertical * (0.9 - 0.45 * x / cols)
+                if shade > 0:
+                    grid[y][x] = _blend(grid[y][x], BLACK, min(0.88, shade))
+        return grid
+
     def _draw_hero_art(self):
-        """Paint a sunset in the current theme colors (gradient sky, striped sun, skyline, grid) with
-        rounded corners. Pure Tk canvas drawing, so no image files are needed."""
+        self._hero_art_after = None
         canvas = getattr(self, "hero_art", None)
         if canvas is None:
             return
         try:
-            width = max(200, canvas.winfo_width())
-            height = max(150, canvas.winfo_height())
+            width, height = max(300, canvas.winfo_width()), max(160, canvas.winfo_height())
+            cell = max(3, round(width / 260))
+            cols, rows = -(-width // cell), -(-height // cell)
+            grid = self._hero_scene(cols, rows)
+            image = tkinter.PhotoImage(width=cols, height=rows)
+            image.put(" ".join("{" + " ".join(row) + "}" for row in grid))
+            self._hero_art_image = image.zoom(cell)
             canvas.delete("all")
-            horizon = int(height * 0.68)
-            sky_stops = HERO_SKY
-            for y in range(horizon):
-                t = y / max(1, horizon - 1)
-                for (t0, c0), (t1, c1) in zip(sky_stops, sky_stops[1:]):
-                    if t0 <= t <= t1:
-                        color = _blend(c0, c1, (t - t0) / (t1 - t0))
-                        break
-                canvas.create_line(0, y, width, y, fill=color)
-            # Striped sun sitting on the horizon.
-            cx, radius = width * 0.53, height * 0.34
-            cy = horizon - radius * 0.15
-            for y in range(int(cy - radius), horizon):
-                dy = y - cy
-                if abs(dy) > radius:
-                    continue
-                if dy > 0 and int(dy) % 9 > 9 - (2 + dy / radius * 5):
-                    continue  # Retro gaps that widen toward the bottom.
-                half = math.sqrt(radius * radius - dy * dy)
-                t = (y - (cy - radius)) / (radius * 2)
-                canvas.create_line(cx - half, y, cx + half, y, fill=_blend(HERO_SUN_TOP, ACCENT, min(1.0, t * 1.4)))
-            # Skyline silhouette.
-            # Skyline silhouette: low buildings on the left and right, leaving the sun open.
-            skyline = [(0.00, 0.07, 0.20), (0.07, 0.12, 0.34), (0.12, 0.17, 0.24), (0.18, 0.23, 0.42),
-                       (0.23, 0.28, 0.18), (0.29, 0.33, 0.28), (0.74, 0.79, 0.30), (0.79, 0.84, 0.46),
-                       (0.84, 0.89, 0.22), (0.89, 0.94, 0.36), (0.94, 1.00, 0.16)]
-            for index, (x0, x1, level) in enumerate(skyline):
-                left_x, right_x = x0 * width, x1 * width - 2
-                top = horizon - level * height * 0.5
-                canvas.create_rectangle(left_x, top, right_x, horizon, fill=HERO_BUILDING, outline="")
-                for wy in range(int(top) + 6, horizon - 4, 8):
-                    for wx in range(int(left_x) + 4, int(right_x) - 3, 6):
-                        if (wx * 7 + wy * 3 + index) % 5 == 0:
-                            canvas.create_rectangle(wx, wy, wx + 2, wy + 3, fill=HERO_WINDOW, outline="")
-            # Ground with a perspective grid.
-            canvas.create_rectangle(0, horizon, width, height, fill=HERO_GROUND, outline="")
-            for i in range(-8, 9):
-                canvas.create_line(width / 2 + i * width * 0.06, horizon, width / 2 + i * width * 0.45, height, fill=HERO_GRID)
-            step = 4
-            y = horizon + 2
-            while y < height:
-                canvas.create_line(0, y, width, y, fill=HERO_GRID)
-                step *= 1.45
-                y += step
-            canvas.create_line(0, horizon, width, horizon, fill=ACCENT, width=2)
-            # Mask the corners so the art has rounded edges inside the hero card.
-            radius_px = 16
+            canvas.create_image(0, 0, image=self._hero_art_image, anchor="nw")
+            # Mask the corners so the banner has rounded edges.
+            radius_px = 18
             for corner_x, corner_y, start in ((0, 0, 90), (width, 0, 0), (0, height, 180), (width, height, 270)):
                 points = [corner_x, corner_y]
                 arc_cx = radius_px if corner_x == 0 else width - radius_px
@@ -2184,9 +2440,29 @@ class GoopLauncher(ctk.CTk):
                 for step_index in range(0, 91, 10):
                     angle = math.radians(start + step_index)
                     points.extend((arc_cx + radius_px * math.cos(angle), arc_cy - radius_px * math.sin(angle)))
-                canvas.create_polygon(points, fill=HERO_BG, outline=HERO_BG)
+                canvas.create_polygon(points, fill=BLACK, outline=BLACK)
+            self._draw_banner_text()
         except Exception:
             return
+
+    def _draw_banner_text(self):
+        canvas = self.hero_art
+        canvas.delete("banner_text")
+        title, status, color = self._banner_text
+        height = max(160, canvas.winfo_height())
+        x = 34
+        canvas.create_text(x + 2, height - 64, text=title, anchor="sw", fill=BLACK, tags="banner_text",
+                           font=(UI_FONT, 30, "bold"))
+        canvas.create_text(x, height - 66, text=title, anchor="sw", fill=TEXT, tags="banner_text",
+                           font=(UI_FONT, 30, "bold"))
+        canvas.create_text(x, height - 30, text=status, anchor="sw", fill=color, tags="banner_text",
+                           font=(UI_FONT, 14))
+
+    def _set_banner_status(self, status, color):
+        text = ("Grand Theft Auto VI", status, color)
+        if text != self._banner_text:
+            self._banner_text = text
+            self._draw_banner_text()
 
     def _hero_primary_action(self):
         """Play when everything is ready; otherwise take the player to Setup."""
@@ -2199,17 +2475,16 @@ class GoopLauncher(ctk.CTk):
             self.run_runner()
 
     def _set_chip(self, key, text, tone):
-        chip = self.hero_chips.get(key)
-        if chip is None:
+        """Update a row in the Play page's "Your setup" list."""
+        label = self.hero_chips.get(key)
+        if label is None:
             return
-        colors = {
-            "ok": (SURFACE_2, SUCCESS),
-            "warn": (SURFACE_2, WARNING),
-            "bad": (DANGER_SOFT, DANGER),
-            "neutral": (SURFACE_2, TEXT_MUTED),
-        }[tone]
-        if chip.cget("text") != f"  {text}  " or chip.cget("text_color") != colors[1]:
-            chip.configure(text=f"  {text}  ", fg_color=colors[0], text_color=colors[1])
+        self._chip_tones[key] = tone
+        color = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}.get(tone, TEXT_FAINT)
+        if label.cget("text") != text:
+            label.configure(text=text, text_color=TEXT if tone != "bad" else DANGER)
+        if self._chip_dots[key].cget("text_color") != color:
+            self._chip_dots[key].configure(text_color=color)
 
     def _refresh_dashboard_hero(self):
         """Update the hero banner, readiness chips and quick stats (cheap; runs each second)."""
@@ -2224,28 +2499,27 @@ class GoopLauncher(ctk.CTk):
 
         scanning = getattr(self, "_game_scan_running", False)
         if scanning and not game_ok:
-            self._set_chip("game", "Searching for GTA VI…", "neutral")
+            self._set_chip("game", "Searching…", "neutral")
         else:
-            self._set_chip("game", "✓ Game found" if game_ok else "Game not found", "ok" if game_ok else "bad")
-        self._set_chip("port", f"✓ {port}" if runner_ok else f"{port} · not set up", "ok" if runner_ok else "warn")
-        self._set_chip("proton", "Proton: " + (os.path.basename(proton.rstrip("/")) if proton and proton != "UMU default" else "UMU default"), "neutral")
+            self._set_chip("game", "Found" if game_ok else "Not found", "ok" if game_ok else "bad")
+        self._set_chip("port", port if runner_ok else f"{port} (not installed)", "ok" if runner_ok else "warn")
+        self._set_chip("proton", os.path.basename(proton.rstrip("/")) if proton and proton != "UMU default" else "UMU default", "neutral")
         shader_info = getattr(self, "_shader_info", {}) or {}
         if getattr(self, "_precompiling", False):
-            self._set_chip("shaders", "Compiling shaders…", "warn")
+            self._set_chip("shaders", "Compiling…", "warn")
         elif shader_info.get("pending") and shader_info.get("replay"):
-            self._set_chip("shaders", f"Shaders: {len(shader_info['pending'])} to precompile", "warn")
+            self._set_chip("shaders", f"{len(shader_info['pending'])} to precompile", "warn")
         elif shader_info.get("replay") and shader_info.get("recordings"):
-            self._set_chip("shaders", "✓ Shaders precompiled", "ok")
+            self._set_chip("shaders", "Precompiled", "ok")
         elif hasattr(self, "shader_cache_var") and self.shader_cache_var.get():
-            self._set_chip("shaders", "Shader cache on", "neutral")
+            self._set_chip("shaders", "Cache on", "neutral")
         else:
-            self._set_chip("shaders", "Shader cache off", "neutral")
+            self._set_chip("shaders", "Cache off", "neutral")
 
         # Setup sidebar status dots.
         self._set_setup_state("game", "ok" if game_ok else (None if scanning else "bad"))
         self._set_setup_state("port", "ok" if runner_ok else "warn")
-        shader_tone = self.hero_chips["shaders"].cget("text")
-        self._set_setup_state("shaders", "ok" if shader_tone.startswith("✓") else ("warn" if "to precompile" in shader_tone else None))
+        self._set_setup_state("shaders", {"ok": "ok", "warn": "warn"}.get(self._chip_tones.get("shaders")))
 
         with self.operation_lock:
             token = self.active_operation
@@ -2255,55 +2529,55 @@ class GoopLauncher(ctk.CTk):
                 session = self.perf_session or {}
                 started = session.get("started_monotonic")
             elapsed = self._format_duration(time.monotonic() - started) if started else ""
-            title, subtitle = "Now playing", f"GTA VI is running through {port}.  {elapsed}".rstrip()
+            status, color = f"Playing on {port}  ·  {elapsed}".rstrip(" ·"), SUCCESS
             if getattr(self, "_precompiling", False):
-                title, subtitle = "Compiling shaders…", "GTA VI starts as soon as this finishes, so it stutters less while you play."
+                status, color = "Compiling shaders first, the game starts right after", WARNING
             play_text, play_state = "●   Running", "disabled"
         elif token is not None:
-            title, subtitle = "Working…", f"{token.get('kind', 'A task').capitalize()} in progress. Stop it from here if needed."
+            status, color = f"{str(token.get('kind', 'Working')).capitalize()} in progress…", ACCENT
             play_text, play_state = "▶   Play", "disabled"
         elif game_ok and runner_ok:
-            title, subtitle = "Ready to play", f"Launching with {port}. Every session is saved to the Performance page."
+            status, color = f"Ready  ·  {port}", TEXT_MUTED
             play_text, play_state = "▶   Play", "normal"
         elif scanning and not game_ok:
-            title, subtitle = "Looking for GTA VI…", "Goop is searching your drives, Wine prefixes and game libraries. This usually takes a few seconds."
+            status, color = "Looking for your GTA VI install…", TEXT_MUTED
             play_text, play_state = "▶   Play", "disabled"
         else:
-            title = "Let's get you set up"
-            missing = [] if game_ok else ["point Goop at your GTA VI install"]
+            missing = [] if game_ok else ["find the game"]
             if not runner_ok:
                 missing.append(f"install {port}")
-            subtitle = "Almost there. Open Setup to " + " and ".join(missing) + "."
-            play_text, play_state = "⚙   Finish setup", "normal"
-        if self.hero_title.cget("text") != title:
-            self.hero_title.configure(text=title)
-        if self.hero_subtitle.cget("text") != subtitle:
-            self.hero_subtitle.configure(text=subtitle)
+            status, color = "Setup isn't finished: " + " and ".join(missing), WARNING
+            play_text, play_state = "Finish setup", "normal"
+        self._set_banner_status(status, color)
         if self.hero_play_btn.cget("text") != play_text or self.hero_play_btn.cget("state") != play_state:
             self.hero_play_btn.configure(
                 text=play_text, state=play_state,
                 fg_color=SUCCESS if running_game else ACCENT,
                 text_color_disabled=BLACK if running_game else TEXT_FAINT,
             )
-        stop_color = DANGER if token is not None else TEXT_MUTED
-        if self.hero_stop_btn.cget("text_color") != stop_color:
-            self.hero_stop_btn.configure(
-                text_color=stop_color,
-                border_color=DANGER if token is not None else BORDER_COLOR,
-            )
+        stop_visible = self.hero_stop_btn.grid_info() != {}
+        if (token is not None) != stop_visible:
+            if token is not None:
+                self.hero_stop_btn.configure(text_color=DANGER, border_color=_blend(BORDER_COLOR, DANGER, 0.6))
+                self.hero_stop_btn.grid()
+            else:
+                self.hero_stop_btn.grid_remove()
 
         items = self.benchmark_history_items or []
         latest = items[0] if items else None
         fps = latest.get("benchmark_fps_average") if latest else None
+        total = sum(float(item.get("duration_seconds") or 0) for item in items)
         stats = {
             "last_fps": f"{fps:.0f} FPS" if isinstance(fps, (int, float)) else "—",
-            "last_played": str(latest.get("started_at", ""))[:16].replace("T", "  ") if latest else "Never",
+            "last_played": self._friendly_date(latest.get("started_at", "")) if latest else "Never",
+            "playtime": self._short_duration(total) if items else "—",
             "sessions": str(len(items)),
         }
         for key, value in stats.items():
             label = self.hero_stats.get(key)
             if label is not None and label.cget("text") != value:
                 label.configure(text=value)
+        self._render_play_sessions(items)
 
     @staticmethod
     def _auto_setup_label(choice):
@@ -2854,7 +3128,7 @@ class GoopLauncher(ctk.CTk):
         summary = ctk.CTkFrame(view, fg_color=HERO_BG, corner_radius=20, border_width=1, border_color=CARD_BORDER)
         summary.grid(row=1, column=0, sticky="ew", pady=(0, 16))
         summary.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(summary, text="SYSTEM HEALTH", text_color=ACCENT, font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")).grid(row=0, column=0, sticky="w", padx=26, pady=(22, 0))
+        ctk.CTkLabel(summary, text="System health", text_color=TEXT_FAINT, font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold")).grid(row=0, column=0, sticky="w", padx=26, pady=(22, 0))
         self.diag_score_label = ctk.CTkLabel(summary, text="Not checked yet", text_color=TEXT, anchor="w",
                                              font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"))
         self.diag_score_label.grid(row=1, column=0, sticky="w", padx=26, pady=(4, 0))
@@ -2864,6 +3138,7 @@ class GoopLauncher(ctk.CTk):
         self.diag_progress = ctk.CTkProgressBar(summary, height=12, corner_radius=6, fg_color=SURFACE_2, progress_color=ACCENT)
         self.diag_progress.grid(row=3, column=0, sticky="ew", padx=26, pady=(0, 24))
         self.diag_progress.set(0)
+        self.diag_progress.grid_remove()  # shown once checks have run (an empty bar shows a stray dot)
 
         self.diag_grid = ctk.CTkFrame(view, fg_color="transparent")
         self.diag_grid.grid(row=2, column=0, sticky="ew", pady=(0, 6))
@@ -2934,6 +3209,7 @@ class GoopLauncher(ctk.CTk):
         self.diag_score_label.configure(text=title)
         self.diag_score_detail.configure(text=f"{passed} of {len(scored)} checks passed · checked at {datetime.now().strftime('%H:%M')}")
         self.diag_progress.configure(progress_color=color)
+        self.diag_progress.grid()
         self._set_setup_state("troubleshoot", "bad" if fails else ("warn" if warns else "ok"))
         self.diag_progress.set(passed / len(scored) if scored else 0)
         self._render_diag_tiles(items)
@@ -5165,7 +5441,8 @@ class GoopLauncher(ctk.CTk):
         # Header with actions on the right (kept outside the scroll area, which is
         # cleared and redrawn on every fetch).
         header = ctk.CTkFrame(view, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        # Right padding lines the buttons up with the scrolling pages (their scrollbar).
+        header.grid(row=0, column=0, sticky="ew", padx=(0, 17), pady=(2, 16))
         header.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             header, text="Port status", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"),
@@ -5189,7 +5466,7 @@ class GoopLauncher(ctk.CTk):
 
         self._pw_filter_var = ctk.StringVar(value="All good ports")
         self._portwatch_data = None
-        self.port_scroll = ctk.CTkScrollableFrame(view, fg_color="transparent")
+        self.port_scroll = ctk.CTkScrollableFrame(view, fg_color="transparent", corner_radius=0)
         self.port_scroll.grid(row=1, column=0, sticky="nsew")
         self.port_scroll.grid_columnconfigure(0, weight=1)
 
@@ -5437,11 +5714,15 @@ class GoopLauncher(ctk.CTk):
 
     # ==================== VIEW 5: SETTINGS ====================
     def build_settings_view(self):
-        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent")
+        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
         self.views["⚙️ Settings"] = view
         view.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(view, text="Settings", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT).grid(row=0, column=0, sticky="w", pady=(0, 15))
+        header = ctk.CTkFrame(view, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", pady=(2, 18))
+        ctk.CTkLabel(header, text="Settings", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(header, text="Look and feel, how the game is launched, and extras. Saved when you press Play or close Goop.",
+                     font=(UI_FONT, 13), text_color=TEXT_MUTED, anchor="w").pack(anchor="w", pady=(2, 0))
 
         self.build_theme_card(view, 1)
 
