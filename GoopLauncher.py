@@ -138,9 +138,12 @@ def _rgb(hex_color, alpha=255):
     return tuple(int(hex_color[i:i + 2], 16) for i in (1, 3, 5)) + (alpha,)
 
 
-CONFIG_FILE = os.path.expanduser("~/GoopLauncherV2/config.json")
-RUNNERS_DIR = os.path.expanduser("~/GoopLauncherV2/runners")
-PORTS_DIR = os.path.expanduser("~/GoopLauncherV2/ports")
+# Goop keeps everything next to this file, so it runs from wherever it was downloaded.
+APP_ROOT = os.path.dirname(os.path.abspath(__file__))
+CONFIG_FILE = os.path.join(APP_ROOT, "config.json")
+RUNNERS_DIR = os.path.join(APP_ROOT, "runners")
+PORTS_DIR = os.path.join(APP_ROOT, "ports")
+SESSIONS_DIR = os.path.join(APP_ROOT, "performance", "sessions")
 DOWNLOADS_DIR = os.path.expanduser("~/.cache/GoopLauncher/downloads")
 
 # Require at least 3,000 post-warm-up frame times (roughly 50 seconds at 60 FPS)
@@ -262,12 +265,18 @@ def _saved_theme_name():
 ACTIVE_THEME = _saved_theme_name()
 globals().update(THEMES[ACTIVE_THEME])
 _apply_goop_theme()
+if sys.platform.startswith("linux"):
+    # customtkinter polls for DPI changes 10 times a second, but on Linux that check
+    # always returns the same value, so the polling is pure overhead.
+    ctk.ScalingTracker.update_loop_interval = 60_000
+# Goop always uses its own dark theme, so customtkinter needn't check for a
+# light/dark switch 33 times a second.
+ctk.AppearanceModeTracker.update_loop_interval = 60_000
 
 GOOP_VERSION = "6.4.0"
-APP_ROOT = os.path.expanduser("~/GoopLauncherV2")
 
 # Brand logo (window icon + top bar badge). goop_logo_{40,80,256}.png sit next to it.
-LOGO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "goop_logo.png")
+LOGO_FILE = os.path.join(APP_ROOT, "assets", "goop_logo.png")
 LOGO_SIZES = (256, 80, 40)
 LOGO_BASE_COLOR = "#b4e430"     # the slime color the logo art is painted in
 
@@ -312,9 +321,9 @@ def _themed_logo_files():
         return originals
 
 # Goop's own, easy-to-find folders. Created automatically at startup.
-#   ~/GoopLauncherV2/Saves/Game Saves -> link to the game's real save folder (auto-detected)
-#   ~/GoopLauncherV2/Saves/Backups    -> save backups
-#   ~/GoopLauncherV2/Mods             -> default mods folder
+#   Goop's folder/Saves/Game Saves -> link to the game's real save folder (auto-detected)
+#   Goop's folder/Saves/Backups    -> save backups
+#   Goop's folder/Mods             -> default mods folder
 GOOP_SAVES_DIR = os.path.join(APP_ROOT, "Saves")
 GOOP_SAVES_LINK = os.path.join(GOOP_SAVES_DIR, "Game Saves")
 GOOP_MODS_DIR = os.path.join(APP_ROOT, "Mods")
@@ -577,17 +586,6 @@ def _match_known_messages(text):
     ]
 
 
-def _public_report_text(value, limit=180):
-    """Trim report labels and remove common local path patterns before sharing."""
-    text = str(value or "").replace("\x00", " ").strip()
-    # Remove absolute Unix paths (not only /home paths), Windows drive paths,
-    # and home-relative paths from user-entered labels before they leave the PC.
-    text = re.sub(r"(?<![A-Za-z0-9])/(?:[^\s,;]+/)*[^\s,;]+", "[local path removed]", text)
-    text = re.sub(r"[A-Za-z]:\\[^\s,;]+", "[local path removed]", text)
-    text = re.sub(r"(?<![A-Za-z0-9])~/[^\s,;]+", "[local path removed]", text)
-    text = re.sub(r"\s+", " ", text)
-    return text[:limit] or "Unspecified"
-
 
 class GoopLauncher(ctk.CTk):
     def __init__(self):
@@ -793,6 +791,10 @@ class GoopLauncher(ctk.CTk):
             self.switch_view("🧰 Setup", section="game")
         self._install_mouse_wheel()
         self._install_shortcuts()
+        self._track_window_activity()
+        # Text boxes re-check whether they need scrollbars 5 times a second by default.
+        for box in (self.log_box, self.compatibility_log_input, self.env_box):
+            box._scrollbar_update_time = 1000
         self._schedule_performance_refresh()
 
     # ---------- Branding ----------
@@ -835,7 +837,7 @@ class GoopLauncher(ctk.CTk):
     }
 
     def _setup_goop_folders(self):
-        """Create ~/GoopLauncherV2/Saves and ~/GoopLauncherV2/Mods, point the Mods page at
+        """Create Goop's folder/Saves and Goop's folder/Mods, point the Mods page at
         Goop's folder when nothing usable is set, and find the game's save folder."""
         for folder, readme in self.GOOP_FOLDER_README.items():
             try:
@@ -861,7 +863,7 @@ class GoopLauncher(ctk.CTk):
         self._auto_find_save_folder()
 
     def _migrate_legacy_backups(self):
-        """Move backups from the old ~/GoopLauncherV2/backups/saves into Saves/Backups."""
+        """Move backups from the old Goop's folder/backups/saves into Saves/Backups."""
         if not os.path.isdir(LEGACY_SAVE_BACKUP_DIR) or os.path.islink(LEGACY_SAVE_BACKUP_DIR):
             return
         try:
@@ -912,7 +914,7 @@ class GoopLauncher(ctk.CTk):
         threading.Thread(target=worker, daemon=True).start()
 
     def _update_saves_link(self, target):
-        """Point ~/GoopLauncherV2/Saves/Game Saves at the real save folder. Never replaces
+        """Point Goop's folder/Saves/Game Saves at the real save folder. Never replaces
         anything that isn't a symlink Goop made."""
         if not target or not os.path.isdir(target):
             return
@@ -1117,6 +1119,60 @@ class GoopLauncher(ctk.CTk):
         self.bind_all("<Control-comma>", lambda _e: self.switch_view("🧰 Setup"))
         self.bind_all("<Control-l>", lambda _e: self.toggle_log_console())
 
+    def _track_window_activity(self):
+        """Goop counts as "in view" only while its window is shown and focused.
+        Out of view (playing the game, minimized, another app on top) the
+        animations stop completely and the pages stop redrawing."""
+        self._window_active = True
+        self._activity_check_after = None
+        for event in ("<FocusIn>", "<FocusOut>", "<Map>", "<Unmap>"):
+            self.bind(event, self._queue_activity_check, add="+")
+
+    def _queue_activity_check(self, _event=None):
+        # Focus hops between child widgets fire Out/In pairs; check once things settle.
+        if self._activity_check_after is None and not self.closing:
+            self._activity_check_after = self.after(80, self._update_window_activity)
+
+    def _update_window_activity(self):
+        self._activity_check_after = None
+        try:
+            shown = self.state() not in ("iconic", "withdrawn") and bool(self.winfo_viewable())
+        except Exception:
+            shown = True
+        try:
+            focused = self.focus_displayof() is not None
+        except Exception:
+            focused = True  # Tk can't name some popup menus; they belong to Goop anyway
+        active = shown and focused
+        if active == self._window_active:
+            return
+        self._window_active = active
+        if active:
+            self._resume_animations()
+            self._refresh_visible_page()
+
+    def _in_view(self, page):
+        return (not self.closing and self._current_view == page
+                and getattr(self, "_window_active", True))
+
+    def _resume_animations(self):
+        if getattr(self, "_goo", None) is not None and self._hero_anim_after is None and self._in_view("🏠 Dashboard"):
+            self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
+        if getattr(self, "_tank", None) is not None and self._tank_after is None and self._in_view("📊 Performance"):
+            self._tank_after = self.after(self.TANK_FRAME_MS, self._tank_tick)
+
+    def _refresh_visible_page(self):
+        """Catch the visible page up after Goop was out of view."""
+        try:
+            if self._current_view == "📊 Performance":
+                self._render_performance_metrics(self._last_perf_metrics or {})
+                self._draw_performance_graph()
+            elif self._current_view == "🏠 Dashboard":
+                self._refresh_dashboard_hero()
+            self._refresh_status_bar()
+        except Exception:
+            pass
+
     def _ui_call(self, callback):
         """Schedule a UI update safely; workers may finish as the window closes."""
         if self.closing:
@@ -1274,6 +1330,7 @@ class GoopLauncher(ctk.CTk):
             self.refresh_mods()
         elif name == "🌐 Port Status" and hasattr(self, "port_scroll") and self._portwatch_data is None and not self._portwatch_fetching:
             self.fetch_portwatch_data()
+        self._resume_animations()
         if name == "🏠 Dashboard" and hasattr(self, "hero_play_btn"):
             self._refresh_dashboard_hero()
         if name == "📊 Performance" and self.performance_labels:
@@ -1283,6 +1340,7 @@ class GoopLauncher(ctk.CTk):
                 self._last_perf_metrics = self._collect_performance_metrics()
                 self._render_performance_metrics(self._last_perf_metrics or {})
                 self._update_insights_panel()
+                self._draw_performance_graph()
             except Exception:
                 pass
 
@@ -1424,10 +1482,6 @@ class GoopLauncher(ctk.CTk):
     SHADER_CACHE_DIR = os.path.join(SHADER_ROOT, "cache")
     SHADER_RECORDINGS_DIR = os.path.join(SHADER_ROOT, "recordings")
     SHADER_STATE_FILE = os.path.join(SHADER_ROOT, "state.json")
-    SHADER_ENV_KEYS = (
-        "MESA_SHADER_CACHE_DIR", "MESA_SHADER_CACHE_MAX_SIZE", "__GL_SHADER_DISK_CACHE", "__GL_SHADER_DISK_CACHE_PATH",
-        "__GL_SHADER_DISK_CACHE_SIZE", "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "VKD3D_SHADER_CACHE_PATH",
-    )
 
     @staticmethod
     def _find_fossilize_replay():
@@ -1770,7 +1824,7 @@ class GoopLauncher(ctk.CTk):
         ("shaders", "GAME", "Shaders", "Less stutter while you play"),
         ("saves", "FILES", "Saves", "Save folder and backups"),
         ("folders", "FILES", "Folders", "Open any Goop or game folder"),
-        ("look", "GOOP", "Appearance", "Color theme"),
+        ("look", "GOOP", "Appearance", "Colors and app menu"),
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
         ("advanced", "HELP", "Advanced", "Build options and environment"),
     )
@@ -2578,17 +2632,15 @@ class GoopLauncher(ctk.CTk):
             canvas.create_polygon(points, fill=BLACK, outline=BLACK)
         self._draw_banner_text()
         self._render_hero_frame()
-        if getattr(self, "_hero_anim_after", None) is None:
-            self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
+        self._resume_animations()
 
     def _hero_tick(self):
         self._hero_anim_after = None
         goo = getattr(self, "_goo", None)
         if goo is None or self.closing:
             return
-        if self._current_view != "🏠 Dashboard" or not self.winfo_viewable():
-            self._hero_anim_after = self.after(500, self._hero_tick)  # paused; check again shortly
-            return
+        if not self._in_view("🏠 Dashboard"):
+            return  # stopped; _resume_animations starts it again
         self._step_goo(goo)
         self._render_hero_frame()
         self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
@@ -3677,12 +3729,6 @@ class GoopLauncher(ctk.CTk):
             "system_ram_bytes": ram_total,
         }
 
-    def _set_textbox(self, widget, value):
-        widget.configure(state="normal")
-        widget.delete("1.0", "end")
-        widget.insert("1.0", value)
-        widget.configure(state="disabled")
-
     def _gather_compat_inputs(self):
         """Read widget values on the UI thread; the checks themselves run in a worker."""
         return {
@@ -4459,7 +4505,7 @@ class GoopLauncher(ctk.CTk):
                 text=f"Last session  ·  {session.get('port', 'GTA VI port')}", text_color=TEXT_MUTED
             )
             self.performance_session_detail.configure(
-                text=f"Duration {self._format_duration(metrics.get('elapsed'))}  ·  History saved under ~/GoopLauncherV2/performance/sessions"
+                text=f"Duration {self._format_duration(metrics.get('elapsed'))}  ·  History saved in {_scrub_home(SESSIONS_DIR)}"
             )
         elif self.benchmark_history_items:
             latest = self.benchmark_history_items[0]
@@ -4577,8 +4623,8 @@ class GoopLauncher(ctk.CTk):
         """The frame rate chart is a pixel-art tank of slime: its surface traces the
         FPS over the session, and it sloshes into place whenever the data changes."""
         canvas = getattr(self, "performance_graph", None)
-        if canvas is None:
-            return
+        if canvas is None or self._current_view != "📊 Performance":
+            return  # drawn when the page is opened (see switch_view)
         try:
             width = max(300, canvas.winfo_width())
             height = max(160, canvas.winfo_height())
@@ -4620,7 +4666,9 @@ class GoopLauncher(ctk.CTk):
                 hi = min(len(samples) - 1, lo + 1)
                 value = samples[lo] + (samples[hi] - samples[lo]) * (pos - lo)
                 targets.append(max(0.0, min(ceiling, value)) / ceiling * span)
-            tank["target"] = targets
+            if targets != tank["target"]:
+                tank["target"] = targets
+                tank["settled"], tank["still"] = False, None
             # Axis labels line up with the tank's pixel rows.
             for step in range(5):
                 value = ceiling * (1 - step / 4)
@@ -4629,9 +4677,12 @@ class GoopLauncher(ctk.CTk):
                                    font=(UI_FONT, 9), tags="axis")
             canvas.create_text(left + 2, top - 10, text="FPS", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9, "bold"), tags="axis")
             canvas.create_text(left, height - 10, text=caption or "", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9), tags="axis")
+            if not getattr(self, "_window_active", True):
+                # Goop is out of view, so nothing animates: jump to the exact values.
+                tank["h"], tank["v"] = list(targets), [0.0] * len(targets)
+                tank["settled"], tank["still"] = True, None
             self._render_tank()
-            if getattr(self, "_tank_after", None) is None:
-                self._tank_after = self.after(self.TANK_FRAME_MS, self._tank_tick)
+            self._resume_animations()
         except Exception:
             # The graph should never interrupt launching or telemetry collection.
             return
@@ -4640,6 +4691,7 @@ class GoopLauncher(ctk.CTk):
         """Still parts of the tank: the glass box, its dark inside with faint guide
         lines, and a full-height slime body that frames copy columns out of."""
         pal = self._goo_palette()
+        pal["glint"] = _blend(pal["light"], pal["shine"], 0.4)
         bayer = self.BAYER_4
         glass = _blend(BORDER_COLOR, TEXT, 0.18)
         glint = _blend(BORDER_COLOR, TEXT, 0.5)
@@ -4648,36 +4700,30 @@ class GoopLauncher(ctk.CTk):
         x0, x1 = 1, cols - 1          # inner columns x0..x1-1
         y_top, y_bot = 2, rows - 2    # inner rows; rows-1 is the floor
         span = y_bot - y_top + 1
-        grid = []
-        for y in range(rows):
-            row = []
-            for x in range(cols):
-                wall = x in (0, cols - 1) or y == rows - 1
-                if wall:
-                    corner = y == rows - 1 and x in (0, cols - 1)
-                    row.append(inside if corner else glass)
-                elif y < y_top:
-                    row.append(inside)
-                else:
-                    on_guide = any(y == round(y_bot + 1 - span * q / 4) for q in (1, 2, 3, 4)) and x % 3 == 0
-                    row.append(guide if on_guide else inside)
-            grid.append(row)
-        # A glint down the left wall and the rim, like light on glass.
-        for y in range(y_top, min(rows - 2, y_top + rows // 3)):
-            grid[y][0] = glint
-        for x in (0, 1, cols - 2, cols - 1):
-            grid[0][x] = glass
+        # Built from filled rectangles and repeated row patterns rather than pixel by
+        # pixel, so the tank appears instantly even on a wide window.
         back = tkinter.PhotoImage(width=cols, height=rows)
-        back.put(" ".join("{" + " ".join(r) + "}" for r in grid))
+        back.put(inside, to=(0, 0, cols, rows))
+        for q in (1, 2, 3, 4):  # faint dotted guide lines at each quarter of the scale
+            y = round(y_bot + 1 - span * q / 4)
+            back.put("{" + " ".join(guide if x % 3 == 0 else inside for x in range(cols)) + "}", to=(0, y))
+        back.put(glass, to=(0, 0, 1, rows - 1))              # left wall
+        back.put(glass, to=(cols - 1, 0, cols, rows - 1))    # right wall
+        back.put(glass, to=(1, rows - 1, cols - 1, rows))    # floor, corners left open
+        back.put(glass, to=(0, 0, 2, 1))                     # rim
+        back.put(glass, to=(cols - 2, 0, cols, 1))
+        back.put(glint, to=(0, y_top, 1, min(rows - 2, y_top + rows // 3)))  # light on the glass
         # The slime itself: brighter near the top of the tank, deeper below, so a
         # high frame rate literally glows. Ordered dithering keeps it pixel-art.
         levels = 5
         shades = [_blend(pal["base"], BLACK, 0.42 + 0.4 * i / levels) for i in range(levels + 1)]
         body_rows = []
+        repeat = cols // 4 + 1
         for y in range(rows):
             t = max(0.0, (y - y_top) / max(1, span - 1)) * levels
-            body_rows.append("{" + " ".join(
-                shades[min(levels, int(t) + (1 if (t - int(t)) * 16 > bayer[y % 4][x % 4] else 0))] for x in range(cols)) + "}")
+            base_step, frac = int(t), (t - int(t)) * 16
+            pattern = [shades[min(levels, base_step + (1 if frac > bayer[y % 4][x] else 0))] for x in range(4)]
+            body_rows.append("{" + " ".join((pattern * repeat)[:cols]) + "}")
         body = tkinter.PhotoImage(width=cols, height=rows)
         body.put(" ".join(body_rows))
         inner = x1 - x0
@@ -4692,9 +4738,8 @@ class GoopLauncher(ctk.CTk):
         tank = getattr(self, "_tank", None)
         if tank is None or self.closing:
             return
-        if self._current_view != "📊 Performance" or not self.winfo_viewable():
-            self._tank_after = self.after(500, self._tank_tick)  # paused; check again shortly
-            return
+        if not self._in_view("📊 Performance"):
+            return  # stopped; _resume_animations starts it again
         self._step_tank(tank)
         self._render_tank()
         self._tank_after = self.after(self.TANK_FRAME_MS, self._tank_tick)
@@ -4706,21 +4751,25 @@ class GoopLauncher(ctk.CTk):
         h, v, target = tank["h"], tank["v"], tank["target"]
         n = len(h)
         tank["frame"] += 1
-        pull, spread, damp = 0.1, 0.22, 0.7
-        # Neighbours share only the wobble (distance from the true value), so the
-        # resting shape is exactly the data, never a smoothed version of it.
-        d = [h[i] - target[i] for i in range(n)]
-        for i in range(n):
-            left = d[i - 1] if i > 0 else d[i]
-            right = d[i + 1] if i < n - 1 else d[i]
-            v[i] = (v[i] - pull * d[i] + spread * (left + right - 2 * d[i])) * damp
-        for i in range(n):
-            h[i] += v[i]
-            off = h[i] - target[i]
-            if abs(off) < 1.0 and abs(v[i]) < 0.2:
-                # Nearly there: ease straight onto the value instead of wobbling around it.
-                off = off * 0.5 if abs(off) > 0.02 else 0.0
-                h[i], v[i] = target[i] + off, 0.0
+        if h != target:  # a quick list compare; the springs only run while something moves
+            tank["settled"], tank["still"] = False, None
+            pull, spread, damp = 0.1, 0.22, 0.7
+            # Neighbours share only the wobble (distance from the true value), so the
+            # resting shape is exactly the data, never a smoothed version of it.
+            d = [h[i] - target[i] for i in range(n)]
+            for i in range(n):
+                left = d[i - 1] if i > 0 else d[i]
+                right = d[i + 1] if i < n - 1 else d[i]
+                v[i] = (v[i] - pull * d[i] + spread * (left + right - 2 * d[i])) * damp
+            for i in range(n):
+                h[i] += v[i]
+                off = h[i] - target[i]
+                if abs(off) < 1.0 and abs(v[i]) < 0.2:
+                    # Nearly there: ease straight onto the value instead of wobbling around it.
+                    off = off * 0.5 if abs(off) > 0.02 else 0.0
+                    h[i], v[i] = target[i] + off, 0.0
+            # Once every column rests exactly on its value, skip all of this until new data arrives.
+            tank["settled"] = h == target
         # Bubbles rise from the floor; deeper slime (higher FPS) fizzes more.
         rng = tank["rng"]
         if len(tank["bubbles"]) < 12 and rng.random() < 0.35:
@@ -4741,28 +4790,11 @@ class GoopLauncher(ctk.CTk):
             pop["age"] += 1
         tank["pops"] = [pop for pop in tank["pops"] if pop["age"] < 5]
 
-    def _render_tank(self):
-        tank = getattr(self, "_tank", None)
-        canvas = getattr(self, "performance_graph", None)
-        if tank is None or canvas is None:
-            return
-        cols, rows, pal = tank["cols"], tank["rows"], tank["pal"]
-        x0, y_top, y_bot = tank["x0"], tank["y_top"], tank["y_bot"]
-        h, frame = tank["h"], tank["frame"]
-        img = tkinter.PhotoImage(width=cols, height=rows)
-        img.tk.call(img, "copy", tank["back"])
-
-        def rect(color, xa, ya, xb, yb):
-            xa, ya, xb, yb = max(0, int(xa)), max(0, int(ya)), min(cols, int(xb)), min(rows, int(yb))
-            if xa < xb and ya < yb:
-                img.put(color, to=(xa, ya, xb, yb))
-
-        # Surface row per column, with a gentle ambient ripple on top of the data.
-        surface = []
-        # The top edge of the slime is exactly the FPS value; no ripple moves it.
-        for level in h:
-            surface.append(max(0, min(y_bot + 1, round(y_bot + 1 - level))))
-        # Draw runs of columns that share a surface row in one go.
+    @staticmethod
+    def _paint_slime(img, rect, tank, surface):
+        """The slime body under the surface line, painted in runs of columns that
+        share a surface row, with rounded corners where the level steps."""
+        pal, x0, y_bot = tank["pal"], tank["x0"], tank["y_bot"]
         i, n = 0, len(surface)
         while i < n:
             s = surface[i]
@@ -4776,20 +4808,47 @@ class GoopLauncher(ctk.CTk):
                 rect(pal["base"], xa, s + 1, xb, min(y_bot + 1, s + 2))
                 rect(pal["shadow"], xa, s + 2, xb, min(y_bot + 1, s + 3))
             i = j
+        for i in range(1, n):
+            a, b = surface[i - 1], surface[i]
+            if abs(a - b) >= 2:
+                hi_i, lo_row = (i, a) if b < a else (i - 1, b)
+                rect(pal["light"], x0 + hi_i, min(a, b), x0 + hi_i + 1, lo_row)
+
+    def _render_tank(self):
+        tank = getattr(self, "_tank", None)
+        canvas = getattr(self, "performance_graph", None)
+        if tank is None or canvas is None:
+            return
+        cols, rows, pal = tank["cols"], tank["rows"], tank["pal"]
+        x0, y_top, y_bot = tank["x0"], tank["y_top"], tank["y_bot"]
+        h, frame = tank["h"], tank["frame"]
+        img = tkinter.PhotoImage(width=cols, height=rows)
+
+        def rect(color, xa, ya, xb, yb):
+            xa, ya, xb, yb = max(0, int(xa)), max(0, int(ya)), min(cols, int(xb)), min(rows, int(yb))
+            if xa < xb and ya < yb:
+                img.put(color, to=(xa, ya, xb, yb))
+
+        # The top edge of the slime is exactly the FPS value; no ripple moves it.
+        surface = [max(0, min(y_bot + 1, round(y_bot + 1 - level))) for level in h]
+        n = len(surface)
+        if tank.get("settled") and tank.get("still") is not None:
+            # Resting slime doesn't change; reuse it and only draw what moves.
+            img.tk.call(img, "copy", tank["still"])
+        else:
+            img.tk.call(img, "copy", tank["back"])
+            self._paint_slime(img, rect, tank, surface)
+            if tank.get("settled"):
+                tank["still"] = tkinter.PhotoImage(width=cols, height=rows)
+                tank["still"].tk.call(tank["still"], "copy", img)
         # Glints of light slide along the rim so it looks wet, without changing its height.
         for k in range(3):
             pos = int((frame * 1.5 + k * n / 3) % (n + 24)) - 12
             for d in range(-5, 6):
                 i = pos + d
                 if 0 <= i < n and surface[i] <= y_bot:
-                    rect(pal["shine"] if abs(d) < 3 else _blend(pal["light"], pal["shine"], 0.4),
+                    rect(pal["shine"] if abs(d) < 3 else pal["glint"],
                          x0 + i, surface[i], x0 + i + 1, surface[i] + 1)
-        # Where the surface steps up or down, round the corner so it reads as liquid.
-        for i in range(1, n):
-            a, b = surface[i - 1], surface[i]
-            if abs(a - b) >= 2:
-                hi_i, lo_row = (i, a) if b < a else (i - 1, b)
-                rect(pal["light"], x0 + hi_i, min(a, b), x0 + hi_i + 1, lo_row)
         for bubble in tank["bubbles"]:
             bx = x0 + bubble["i"] + round(math.sin(frame * 0.2 + bubble["phase"]) * 0.8)
             by = int(bubble["y"])
@@ -5056,7 +5115,7 @@ class GoopLauncher(ctk.CTk):
             self.log("ℹ️ The run ended within 5 seconds without FPS telemetry, so it was not saved as a benchmark session.")
             self._ui_call(self._render_performance_metrics)
             return
-        history_dir = os.path.expanduser("~/GoopLauncherV2/performance/sessions")
+        history_dir = SESSIONS_DIR
         try:
             os.makedirs(history_dir, mode=0o700, exist_ok=True)
             try:
@@ -5100,12 +5159,14 @@ class GoopLauncher(ctk.CTk):
             # Performance page is open; otherwise skip the /proc and sysfs reads.
             with self.perf_lock:
                 session_active = bool(self.perf_session and self.perf_session.get("active"))
-            if session_active or self._current_view == "📊 Performance":
+            if session_active or self._in_view("📊 Performance"):
                 metrics = self._collect_performance_metrics()
                 self._last_perf_metrics = metrics
             else:
                 metrics = self._last_perf_metrics or {}
-            if self._current_view == "📊 Performance":
+            if not getattr(self, "_window_active", True):
+                pass  # out of view: keep recording, skip all redrawing
+            elif self._current_view == "📊 Performance":
                 self._render_performance_metrics(metrics)
                 if metrics.get("active"):
                     self._live_insights_tick = (self._live_insights_tick + 1) % 5
@@ -5113,14 +5174,15 @@ class GoopLauncher(ctk.CTk):
                         self._update_insights_panel()
             elif self._current_view == "🏠 Dashboard":
                 self._refresh_dashboard_hero()
-            self._refresh_status_bar()
+            if getattr(self, "_window_active", True):
+                self._refresh_status_bar()
         except Exception as exc:
             # Telemetry failures should not crash the launcher.
             self.log(f"⚠️ Performance monitor read failed: {exc}")
         self._schedule_performance_refresh()
 
     def open_performance_history(self):
-        folder = os.path.expanduser("~/GoopLauncherV2/performance/sessions")
+        folder = SESSIONS_DIR
         os.makedirs(folder, mode=0o700, exist_ok=True)
         try:
             os.chmod(folder, 0o700)
@@ -5143,7 +5205,7 @@ class GoopLauncher(ctk.CTk):
     # ==================== BENCHMARK HISTORY & COMPARISON ====================
     @staticmethod
     def _benchmark_history_directory():
-        return os.path.expanduser("~/GoopLauncherV2/performance/sessions")
+        return SESSIONS_DIR
 
     @staticmethod
     def _safe_number(value):
@@ -5739,7 +5801,7 @@ class GoopLauncher(ctk.CTk):
             current_prefix = self.wineprefix_entry.get().strip()
         prefixes = []
         for candidate in [current_prefix, "~/.local/share/larp/pfx",
-                          *glob.glob(os.path.expanduser("~/GoopLauncherV2/prefixes/*")),
+                          *glob.glob(os.path.join(APP_ROOT, "prefixes", "*")),
                           *glob.glob(os.path.expanduser("~/.local/share/GoopLauncher/prefixes/*"))]:
             if candidate:
                 path = os.path.abspath(os.path.expanduser(candidate))
@@ -6285,8 +6347,9 @@ class GoopLauncher(ctk.CTk):
     def build_settings_view(self):
         """Fills the Appearance, Launch and Advanced sections of the Setup/Settings page."""
         look = self.setup_sections["look"]
-        self.section_header(look, "Appearance", "Pick a color scheme. Goop restarts to apply it.")
+        self.section_header(look, "Appearance", "Goop's colors, and starting Goop from your app menu.")
         self.build_theme_card(look, 2)
+        self.build_app_menu_card(look, 3)
 
         view = self.setup_sections["launch"]
         self.section_header(view, "Launch", "How the game starts. Changes are saved when you press Play or close Goop.")
@@ -6380,29 +6443,38 @@ class GoopLauncher(ctk.CTk):
         self.wineprefix_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
         ctk.CTkButton(f1, text="Create prefix", width=90, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.init_wineprefix).pack(side="right")
 
-        tracking = self.create_card(view, "Performance tracking", 5, "Optional. Both are off by default.")
+        tracking = self.create_card(view, "While you play", 5, "Goop can step aside and measure how the game runs. GameMode and MangoHud are off by default.")
         tracking.grid_columnconfigure(1, weight=1)
         self.gamemode_var = ctk.BooleanVar(value=False)
         self.mangohud_var = ctk.BooleanVar(value=False)
+        self.minimize_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(
-            tracking, text="Use GameMode while playing", variable=self.gamemode_var,
+            tracking, text="Minimize Goop while playing", variable=self.minimize_var,
             command=self.save_config, fg_color=ACCENT, hover_color=ACCENT_HOVER
         ).grid(row=1, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
         ctk.CTkLabel(
-            tracking, text="Lets Linux prioritize the game while it runs. Needs the gamemode package.",
+            tracking, text="Goop gets out of the way once the game is running and comes back when it closes. Uses almost nothing while hidden.",
             font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w"
         ).grid(row=2, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
         ctk.CTkCheckBox(
-            tracking, text="Measure every frame with MangoHud", variable=self.mangohud_var,
+            tracking, text="Use GameMode while playing", variable=self.gamemode_var,
             command=self.save_config, fg_color=ACCENT, hover_color=ACCENT_HOVER
         ).grid(row=3, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
         ctk.CTkLabel(
+            tracking, text="Lets Linux prioritize the game while it runs. Needs the gamemode package.",
+            font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w"
+        ).grid(row=4, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
+        ctk.CTkCheckBox(
+            tracking, text="Measure every frame with MangoHud", variable=self.mangohud_var,
+            command=self.save_config, fg_color=ACCENT, hover_color=ACCENT_HOVER
+        ).grid(row=5, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
+        ctk.CTkLabel(
             tracking, text="Shows an FPS overlay in-game and records every frame, which unlocks 1% lows and stutter insights. Needs the mangohud package.",
             font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w", wraplength=760, justify="left"
-        ).grid(row=4, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
-        ctk.CTkLabel(tracking, text="Skip the first", text_color=TEXT_MUTED).grid(row=5, column=0, padx=(15, 8), pady=(4, 16), sticky="w")
+        ).grid(row=6, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
+        ctk.CTkLabel(tracking, text="Skip the first", text_color=TEXT_MUTED).grid(row=7, column=0, padx=(15, 8), pady=(4, 16), sticky="w")
         warmup_row = ctk.CTkFrame(tracking, fg_color="transparent")
-        warmup_row.grid(row=5, column=1, columnspan=2, sticky="w", pady=(4, 16))
+        warmup_row.grid(row=7, column=1, columnspan=2, sticky="w", pady=(4, 16))
         self.benchmark_warmup_entry = ctk.CTkEntry(warmup_row, width=70, height=34, fg_color=INPUT_BG, border_color=BORDER_COLOR)
         self.benchmark_warmup_entry.insert(0, "60")
         self.benchmark_warmup_entry.pack(side="left")
@@ -6460,6 +6532,43 @@ class GoopLauncher(ctk.CTk):
         self.theme_note = ctk.CTkLabel(swatches, text="", font=(UI_FONT, 11), text_color=TEXT_FAINT)
         self.theme_note.pack(side="left", padx=(8, 0))
         self._on_theme_pick(ACTIVE_THEME)
+
+    DESKTOP_ENTRY = os.path.expanduser("~/.local/share/applications/goop-launcher.desktop")
+
+    def build_app_menu_card(self, view, row):
+        card = self.create_card(view, "App menu", row, "Start Goop from your desktop's app launcher instead of a terminal.")
+        card.grid_columnconfigure(0, weight=1)
+        self.app_menu_note = ctk.CTkLabel(card, text="", font=(UI_FONT, 12), text_color=TEXT_MUTED, anchor="w")
+        self.app_menu_note.grid(row=2, column=0, padx=15, pady=(4, 14), sticky="w")
+        self.app_menu_btn = ctk.CTkButton(card, text="", width=170, height=34, fg_color=SURFACE_2, text_color=TEXT,
+                                          hover_color=HOVER_BG, command=self.toggle_app_menu_entry)
+        self.app_menu_btn.grid(row=2, column=1, padx=15, pady=(4, 14))
+        self._refresh_app_menu_card()
+
+    def _refresh_app_menu_card(self):
+        added = os.path.isfile(self.DESKTOP_ENTRY)
+        self.app_menu_note.configure(text="Goop is in your app menu." if added else "Goop isn't in your app menu yet.")
+        self.app_menu_btn.configure(text="Remove from app menu" if added else "Add to app menu")
+
+    def toggle_app_menu_entry(self):
+        try:
+            if os.path.isfile(self.DESKTOP_ENTRY):
+                os.remove(self.DESKTOP_ENTRY)
+                self.log("🗑 Removed Goop from the app menu.")
+            else:
+                script = os.path.abspath(__file__)
+                icon = os.path.join(APP_ROOT, "assets", "goop_logo_256.png")
+                quote = lambda text: '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+                os.makedirs(os.path.dirname(self.DESKTOP_ENTRY), exist_ok=True)
+                with open(self.DESKTOP_ENTRY, "w", encoding="utf-8") as handle:
+                    handle.write("[Desktop Entry]\nType=Application\nName=Goop Launcher\n"
+                                 "Comment=Set up and play GTA VI ports on Linux\n"
+                                 f"Exec={quote(sys.executable)} {quote(script)}\nPath={APP_ROOT}\nIcon={icon}\n"
+                                 "Terminal=false\nCategories=Game;\n")
+                self.log("📌 Added Goop to the app menu. Look for Goop Launcher under Games.")
+        except OSError as exc:
+            self.log(f"❌ Couldn't change the app menu entry: {exc}")
+        self._refresh_app_menu_card()
 
     def _on_theme_pick(self, name):
         theme = THEMES.get(name, THEMES[DEFAULT_THEME])
@@ -6593,7 +6702,7 @@ class GoopLauncher(ctk.CTk):
             self.log(f"ℹ️ No log file has been written yet ({LOG_FILE}).")
 
     def _init_log_file(self):
-        """Open ~/GoopLauncherV2/logs/goop.log so the history survives a crash or Clear."""
+        """Open Goop's folder/logs/goop.log so the history survives a crash or Clear."""
         try:
             os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
             if os.path.isfile(LOG_FILE) and os.path.getsize(LOG_FILE) > LOG_FILE_MAX_START_BYTES:
@@ -6643,16 +6752,22 @@ class GoopLauncher(ctk.CTk):
     def _drain_log_queue(self):
         if self.closing:
             return
+        active = getattr(self, "_window_active", True)
+        batch = []
         try:
-            batch = []
-            while self._log_queue and len(batch) < 500:
+            # In view, draw in small batches so the log feels live. Out of view,
+            # take everything at once; only the newest lines can be shown anyway.
+            while self._log_queue and (len(batch) < 500 or not active):
                 batch.append(self._log_queue.popleft())
+            batch = batch[-LOG_CONSOLE_MAX_LINES:]
             if batch:
                 self._log_ui_batch(batch)
         except Exception:
             pass
+        # Check often only while lines are arriving; Goop idles quietly otherwise.
+        delay = 1000 if not active else (100 if batch else 300)
         try:
-            self._log_drain_after = self.after(100, self._drain_log_queue)
+            self._log_drain_after = self.after(delay, self._drain_log_queue)
         except Exception:
             self._log_drain_after = None
 
@@ -6669,16 +6784,6 @@ class GoopLauncher(ctk.CTk):
         if len(compact) > 105:
             compact = compact[:102] + "..."
         self.log_summary_label.configure(text=compact or "Activity logged.")
-
-    def _log_ui(self, message):
-        self._log_ui_batch([str(message)])
-
-    def browse_custom_path(self, entry_widget):
-        folder = filedialog.askdirectory()
-        if folder:
-            entry_widget.delete(0, "end")
-            entry_widget.insert(0, folder)
-            self.save_config()
 
     def open_custom_folder(self, entry_widget):
         raw = entry_widget.get().strip()
@@ -6722,6 +6827,7 @@ class GoopLauncher(ctk.CTk):
             "benchmark_warmup_seconds": self.benchmark_warmup_entry.get().strip(),
             "graphics_profile": self.graphics_profile_var.get(),
             "use_gamemode": bool(self.gamemode_var.get()),
+            "minimize_while_playing": bool(self.minimize_var.get()),
             "use_mangohud": bool(self.mangohud_var.get()),
             "auto_backup_saves": bool(self.auto_backup_var.get()),
             "shader_cache": bool(self.shader_cache_var.get()),
@@ -6729,6 +6835,7 @@ class GoopLauncher(ctk.CTk):
             "shader_auto_precompile": bool(self.shader_auto_var.get()),
             "shader_cache_gb": self.shader_size_entry.get().strip(),
             "theme": self.theme_var.get() if self.theme_var.get() in THEMES else ACTIVE_THEME,
+            "window_geometry": self._current_window_geometry(),
             "setup_complete": bool(self.setup_complete),
         }
         temp_file = CONFIG_FILE + ".tmp"
@@ -6754,6 +6861,37 @@ class GoopLauncher(ctk.CTk):
             except OSError:
                 pass
 
+    def _current_window_geometry(self):
+        """Size and position to reopen at. While minimized (e.g. during play) keep the last normal one."""
+        try:
+            state = self.state()
+            if state == "zoomed" or (state == "normal" and self.attributes("-zoomed")):
+                return "zoomed"
+            if state == "normal":
+                self._saved_geometry = self.geometry()
+        except Exception:
+            pass
+        return getattr(self, "_saved_geometry", "")
+
+    def _restore_window_geometry(self, value):
+        self._saved_geometry = value if isinstance(value, str) else ""
+        try:
+            if value == "zoomed":
+                self.after(0, lambda: self.attributes("-zoomed", True))
+                return
+            match = re.fullmatch(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)", value or "")
+            if not match:
+                return
+            width, height, x, y = (int(group) for group in match.groups())
+            screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
+            width, height = max(980, min(width, screen_w)), max(660, min(height, screen_h))
+            if 0 <= x < screen_w - 100 and 0 <= y < screen_h - 100:
+                self.geometry(f"{width}x{height}+{x}+{y}")  # only if it lands on this screen
+            else:
+                self.geometry(f"{width}x{height}")
+        except Exception:
+            pass
+
     def load_config(self):
         if not os.path.exists(CONFIG_FILE):
             return
@@ -6763,6 +6901,7 @@ class GoopLauncher(ctk.CTk):
             if not isinstance(cfg, dict):
                 raise TypeError("config.json does not contain a settings object")
 
+            self._restore_window_geometry(cfg.get("window_geometry"))
             gf = cfg.get("game_folder", "")
             if gf:
                 self.game_folder_entry.insert(0, gf)
@@ -6816,6 +6955,7 @@ class GoopLauncher(ctk.CTk):
             if saved_graphics_profile in LARP_GRAPHICS_PROFILES:
                 self.graphics_profile_var.set(saved_graphics_profile)
             self.gamemode_var.set(bool(cfg.get("use_gamemode", False)))
+            self.minimize_var.set(bool(cfg.get("minimize_while_playing", True)))
             self.mangohud_var.set(bool(cfg.get("use_mangohud", False)))
             self.auto_backup_var.set(bool(cfg.get("auto_backup_saves", True)))
             self.shader_cache_var.set(bool(cfg.get("shader_cache", True)))
@@ -7419,7 +7559,7 @@ class GoopLauncher(ctk.CTk):
                 return current
         if prefer_larp_default:
             return larp_default
-        return os.path.abspath(os.path.expanduser(os.path.join("~/GoopLauncherV2/prefixes", port_name)))
+        return os.path.abspath(os.path.join(APP_ROOT, "prefixes", port_name))
 
     def _apply_port_configuration(self, folder, entry, arguments, launch_mode, status, prefix=None):
         def apply():
@@ -7977,6 +8117,7 @@ class GoopLauncher(ctk.CTk):
             self.log("🧱 Shader cache: " + ("dedicated GTA VI cache" if "MESA_SHADER_CACHE_DIR" in shader_env else "system default")
                      + (" · recording shaders with Fossilize" if "FOSSILIZE_DUMP_PATH" in shader_env else ""))
         precompile_files = self._pending_recordings() if (self.shader_auto_var.get() and self._find_fossilize_replay()) else []
+        minimize = bool(self.minimize_var.get())
 
         def worker():
             try:
@@ -7999,6 +8140,9 @@ class GoopLauncher(ctk.CTk):
                             self.log(f"💾 Saves backed up before launch: {os.path.basename(backup)}")
                     except Exception as exc:
                         self.log(f"⚠️ Automatic save backup skipped: {exc}")
+                if minimize:
+                    # Wait a few seconds first, so a launch that fails right away stays visible.
+                    self._ui_call(lambda: self.after(6000, lambda: self._minimize_for_game(token)))
                 code = self._run_tracked_command(token, command, cwd=working_dir, env=env)
                 if token["cancel_requested"]:
                     self.log("⏹ Launch process stopped.")
@@ -8016,8 +8160,22 @@ class GoopLauncher(ctk.CTk):
                 self._ui_call(lambda: self.runner_status.configure(text="❌ Couldn't start the game. See the activity log.", text_color=DANGER))
             finally:
                 self._finish_operation(token)
+                self._ui_call(self._restore_after_game)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _minimize_for_game(self, token):
+        with self.operation_lock:
+            still_playing = self.active_operation is token and not token.get("cancel_requested")
+        if still_playing and not self.closing:
+            self._minimized_for_game = True
+            self.iconify()
+
+    def _restore_after_game(self):
+        if getattr(self, "_minimized_for_game", False) and not self.closing:
+            self._minimized_for_game = False
+            self.deiconify()
+            self.lift()
 
     def stop_runner(self):
         with self.operation_lock:
@@ -8148,6 +8306,26 @@ class GoopLauncher(ctk.CTk):
         except OSError as exc:
             self.log(f"❌ Could not start dependency installer: {exc}")
 
+def _claim_single_instance():
+    """Allow one Goop at a time: two would fight over settings and could both start
+    the game. A theme restart briefly overlaps the old copy, so wait a few seconds."""
+    import fcntl
+    handle = open(os.path.join(APP_ROOT, ".goop.lock"), "w")
+    for _attempt in range(25):
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handle  # keep it open for as long as Goop runs
+        except OSError:
+            time.sleep(0.2)
+    root = tkinter.Tk()
+    root.withdraw()
+    messagebox.showinfo("Goop is already open", "Goop is already running. Look for its window in your taskbar.")
+    root.destroy()
+    return None
+
+
 if __name__ == "__main__":
-    app = GoopLauncher()
-    app.mainloop()
+    _instance_lock = _claim_single_instance()
+    if _instance_lock is not None:
+        app = GoopLauncher()
+        app.mainloop()

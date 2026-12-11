@@ -13,3 +13,6 @@ logs/
 Saves/
 Mods/
 performance/
+
+# Goop running marker
+.goop.lock

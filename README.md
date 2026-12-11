@@ -39,6 +39,7 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 - A dedicated **shader cache** that keeps compiled shaders between sessions, with a size limit you choose.
 - Optional **shader recording and precompiling** with Valve's Fossilize, so new shaders are prepared before you play instead of during.
 - **GameMode** support so Linux prioritizes the game while it runs.
+- **Minimize Goop while playing** (on by default): Goop steps aside once the game is running, uses no CPU while hidden, and comes back when the game closes.
 
 ![Shader cache settings](docs/screenshots/settings-shaders.png)
 
@@ -73,6 +74,8 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 - **Five color themes**: Slime, Bubblegum, Deep Sea, Ember and Royal. The logo changes color to match.
 - **Folders** page with one-click Open buttons for your game, port, saves, backups, mods, Wine prefix, shader cache, sessions and logs.
 - **Keyboard shortcuts**: Ctrl+1 to Ctrl+4 switch tabs, Ctrl+, opens Settings, Ctrl+L toggles the activity log.
+- **Add to app menu** (Settings → Appearance) so you can start Goop like any other app.
+- **Light on your PC**: animations run only while Goop is on screen and focused, and it remembers its window size.
 - If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` and still opens.
 
 ## How to download and install
@@ -107,23 +110,25 @@ Building a port may also need `cargo` and `wine`. The **Install basic packages (
 
 ### 2. Download Goop
 
-Goop must live in a folder called **`GoopLauncherV2` in your home folder**, because it keeps its settings and downloads there.
+Put Goop in any folder you like. It keeps its settings, ports and downloads next to `GoopLauncher.py`, so pick somewhere with a few GB free.
 
 **With Git** (easiest to update later):
 
 ```bash
-git clone https://github.com/seniorgoop/Goop-Launcher.git ~/GoopLauncherV2
+git clone https://github.com/seniorgoop/Goop-Launcher.git ~/Goop
 ```
 
-**Without Git**: on the GitHub page, click **Code → Download ZIP**, extract it, and rename the extracted folder to `GoopLauncherV2` inside your home folder.
+**Without Git**: on the GitHub page, click **Code → Download ZIP** and extract it wherever you like.
 
 > This repository is private, so you need to be signed in to GitHub with access to it.
 
 ### 3. Start Goop
 
 ```bash
-python3 ~/GoopLauncherV2/GoopLauncher.py
+python3 ~/Goop/GoopLauncher.py
 ```
+
+After the first start you can add Goop to your app menu (Settings → Appearance → Add to app menu) and skip the terminal from then on.
 
 The first time, Goop opens on **Setup**:
 
@@ -138,14 +143,14 @@ The first time, Goop opens on **Setup**:
 If you downloaded with Git:
 
 ```bash
-cd ~/GoopLauncherV2 && git pull
+cd ~/Goop && git pull
 ```
 
 Then close and reopen Goop. Your settings, saves, mods and downloaded ports aren't touched by updates.
 
 ## Where Goop keeps things
 
-Everything lives in `~/GoopLauncherV2`:
+Everything lives in Goop's own folder (the one with `GoopLauncher.py`):
 
 | Folder | Contents |
 |---|---|
