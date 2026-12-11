@@ -133,77 +133,10 @@ def _blend(color_a, color_b, amount):
     return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in zip(a, b))
 
 
-# --- SLIME ART -------------------------------------------------------------
-# Everything decorative is drawn in the style of the logo: a soft gradient fill,
-# a darker outline in the same hue, glossy white highlights on the top-left
-# edges, and drips. Drawn with Pillow (no ImageTk needed) at 3-4x size and
-# scaled down so edges are smooth.
+# --- Small Pillow helpers (Pillow's ImageTk isn't available here) ---
 def _rgb(hex_color, alpha=255):
     return tuple(int(hex_color[i:i + 2], 16) for i in (1, 3, 5)) + (alpha,)
 
-
-def _photo_from_pil(img):
-    """Pillow image -> tkinter.PhotoImage via PNG bytes (works without ImageTk)."""
-    import base64
-    import io
-    buffer = io.BytesIO()
-    img.save(buffer, format="PNG")
-    return tkinter.PhotoImage(data=base64.b64encode(buffer.getvalue()).decode("ascii"), format="png")
-
-
-def _slime_paint(mask, color, outline_px, light=0.35, shine=1.0):
-    """Turn a white-on-black shape mask (L mode) into a slime-styled RGBA layer:
-    vertical gradient fill, same-hue dark outline, glossy rim highlight."""
-    from PIL import Image, ImageChops, ImageFilter
-    width, height = mask.size
-    top, bottom = _rgb(_blend(color, "#ffffff", light)), _rgb(_blend(color, "#000000", 0.12))
-    gradient = Image.linear_gradient("L").resize((width, height))
-    fill = Image.composite(Image.new("RGBA", mask.size, bottom), Image.new("RGBA", mask.size, top), gradient)
-    size = max(3, outline_px * 2 + 1)
-    grown = mask.filter(ImageFilter.MaxFilter(size if size % 2 else size + 1))
-    out = Image.new("RGBA", mask.size, (0, 0, 0, 0))
-    out.paste(Image.new("RGBA", mask.size, _rgb(_blend(color, "#000000", 0.45))), (0, 0), grown)
-    out.paste(fill, (0, 0), mask)
-    if shine:
-        # Rim light: the part of the shape that disappears when shifted down-right.
-        offset = max(2, outline_px)
-        shifted = ImageChops.offset(mask, offset, offset)
-        rim = ImageChops.subtract(mask, shifted).filter(ImageFilter.GaussianBlur(offset * 0.6))
-        rim = rim.point(lambda v: int(min(255, v * 0.75 * shine)))
-        out.paste(Image.new("RGBA", mask.size, (255, 255, 255, 255)), (0, 0), ImageChops.multiply(rim, mask))
-    return out
-
-
-def _wobble(x, seed, amount):
-    """A smooth hand-drawn waver used for slime edges."""
-    return amount * (math.sin(x * 0.013 + seed) * 0.6 + math.sin(x * 0.031 + seed * 2.1) * 0.3
-                     + math.sin(x * 0.071 + seed * 0.7) * 0.1)
-
-
-def _draw_drip(draw, x, top, length, width, fill=255):
-    """A fat, soft drip hanging from `top`, like the ones on the logo: a wide
-    shoulder, a neck that narrows a little, and a round bulb at the end."""
-    bulb = width * 0.75
-    neck = width * 0.5
-    end = top + length
-    steps = 24
-    left, right = [], []
-    for i in range(steps + 1):
-        t = i / steps
-        y = top - width * 0.4 + (end - bulb - (top - width * 0.4)) * t
-        # Shoulder (wide at the top) easing into the neck.
-        half = neck + (width * 1.1 - neck) * (1 - t) ** 3
-        left.append((x - half, y))
-        right.append((x + half, y))
-    draw.polygon(left + right[::-1], fill=fill)
-    draw.ellipse([x - bulb, end - bulb * 2, x + bulb, end], fill=fill)
-
-
-def _drip_shine(draw, x, top, length, width, scale):
-    """The little white highlight the logo has on each drip bulb."""
-    bulb = width * 0.75
-    cx, cy = x - bulb * 0.38, top + length - bulb * 1.2
-    draw.ellipse([cx - bulb * 0.22, cy - bulb * 0.3, cx + bulb * 0.22, cy + bulb * 0.3], fill=(255, 255, 255, 210))
 
 CONFIG_FILE = os.path.expanduser("~/GoopLauncherV2/config.json")
 RUNNERS_DIR = os.path.expanduser("~/GoopLauncherV2/runners")
@@ -311,6 +244,8 @@ THEMES = {
     },
 }
 DEFAULT_THEME = "Slime"
+
+
 
 
 def _saved_theme_name():
@@ -773,11 +708,7 @@ class GoopLauncher(ctk.CTk):
             btn.pack(side="left", padx=(8, 0))
             self.nav_buttons[view_name] = btn
 
-        # A thin line of goo under the top bar, with a few small drips.
-        self.topbar_goo = Canvas(self, height=22, bg=BLACK, highlightthickness=0, borderwidth=0)
-        self.topbar_goo.grid(row=1, column=0, sticky="ew")
-        self._topbar_goo_width = 0
-        self.topbar_goo.bind("<Configure>", lambda _event: self.after_idle(self._draw_topbar_goo))
+        ctk.CTkFrame(self, height=1, corner_radius=0, fg_color=DIVIDER).grid(row=1, column=0, sticky="ew")
 
         # --- CONTENT AREA ---
         self.content_area = ctk.CTkFrame(self, fg_color="transparent")
@@ -1347,7 +1278,8 @@ class GoopLauncher(ctk.CTk):
         self.hero_art.grid(row=0, column=0, sticky="ew")
         self.hero_art.bind("<Configure>", lambda _event: self._schedule_hero_art())
         self._hero_art_after = None
-        self._hero_art_image = None
+        self._hero_anim_after = None
+        self._goo = None
         self._banner_text = ("Grand Theft Auto VI", "", TEXT_MUTED)
 
         # --- Play bar: the main button plus a few plain facts about your playing ---
@@ -1812,6 +1744,20 @@ class GoopLauncher(ctk.CTk):
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
     )
     SETUP_DOT_COLORS = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}
+    # 12x12 pixel-art icons for the Setup rail ('#' = filled).
+    SETUP_ICONS = {
+        "game": ("............", "............", "..########..", ".##########.", "##.#####.###", "#...###.#.##",
+                 "##.#####.###", "############", "####....####", "###......###", ".#........#.", "............"),
+        "port": ("............", "...#....#...", "...#....#...", "...#....#...", ".##########.", ".##########.",
+                 ".##########.", "..########..", "...######...", ".....##.....", ".....##.....", ".....##....."),
+        "shaders": (".....#......", ".....#....#.", ".....#......", "....###.....", "...#####....", "###########.",
+                    "...#####....", "....###.....", ".....#....#.", ".....#...###", ".....#....#.", "............"),
+        "saves": ("##########..", "###....##.#.", "###....##.##", "###....##.##", "############", "############",
+                  "#..........#", "#..........#", "#..........#", "#..........#", "############", "............"),
+        "troubleshoot": (".......##...", "......###..#", "......###.##", "......######", ".....######.", "....#####...",
+                         "...###......", "..###.......", ".###........", "###.........", "##..........", "............"),
+    }
+
     def build_setup_view(self):
         view = ctk.CTkFrame(self.content_area, fg_color="transparent", corner_radius=0)
         self.views["🧰 Setup"] = view
@@ -1868,73 +1814,22 @@ class GoopLauncher(ctk.CTk):
         self.build_compatibility_view(self.setup_sections["troubleshoot"])
         self.show_setup_section("game")
 
-    def _slime_icon_mask(self, key, size):
-        """Shape of a rail icon as a mask, drawn large (size x size) with rounded, slightly
-        uneven forms, plus one small drip so it matches the logo."""
-        from PIL import Image, ImageDraw
-        mask = Image.new("L", (size, size), 0)
-        d = ImageDraw.Draw(mask)
-        u = size / 24.0  # design grid: 24 units
-        if key == "game":
-            d.rounded_rectangle([2 * u, 6 * u, 22 * u, 15 * u], radius=4.5 * u, fill=255)
-            d.ellipse([1.5 * u, 9 * u, 9 * u, 19 * u], fill=255)
-            d.ellipse([15 * u, 9 * u, 22.5 * u, 19 * u], fill=255)
-            d.rectangle([5.2 * u, 8.6 * u, 6.8 * u, 13.4 * u], fill=0)
-            d.rectangle([3.6 * u, 10.2 * u, 8.4 * u, 11.8 * u], fill=0)
-            for cx, cy in ((16.5 * u, 9.8 * u), (18.8 * u, 12.2 * u)):
-                d.ellipse([cx - 1.2 * u, cy - 1.2 * u, cx + 1.2 * u, cy + 1.2 * u], fill=0)
-            drip = (12 * u, 14 * u, 6 * u)
-        elif key == "port":
-            for x in (8 * u, 14 * u):
-                d.rounded_rectangle([x, 1.5 * u, x + 2.4 * u, 8 * u], radius=1.2 * u, fill=255)
-            d.rounded_rectangle([5 * u, 7 * u, 19.5 * u, 15.5 * u], radius=4 * u, fill=255)
-            d.line([(12.2 * u, 15 * u), (12.2 * u, 18 * u), (9 * u, 21 * u)], fill=255, width=int(2.6 * u), joint="curve")
-            drip = (16.5 * u, 14.5 * u, 5 * u)
-        elif key == "shaders":
-            # Sparkle: an astroid (4-point star with curved sides) plus a small one.
-            for cx, cy, outer in ((10.5 * u, 10.5 * u, 9.5 * u), (19 * u, 4.5 * u, 3.6 * u)):
-                points = [(cx + outer * math.cos(t) ** 3, cy + outer * math.sin(t) ** 3)
-                          for t in (i / 96 * 2 * math.pi for i in range(96))]
-                d.polygon(points, fill=255)
-                d.ellipse([cx - outer * 0.22, cy - outer * 0.22, cx + outer * 0.22, cy + outer * 0.22], fill=255)
-            drip = (10.5 * u, 15 * u, 5 * u)
-        elif key == "saves":
-            d.rounded_rectangle([3 * u, 2.5 * u, 21 * u, 19.5 * u], radius=3.5 * u, fill=255)
-            d.rounded_rectangle([7.5 * u, 2.5 * u, 15.5 * u, 8 * u], radius=1.2 * u, fill=0)
-            d.rounded_rectangle([12.4 * u, 3.6 * u, 14.2 * u, 7 * u], radius=0.6 * u, fill=255)
-            d.rounded_rectangle([7 * u, 11.5 * u, 17 * u, 16.5 * u], radius=1.5 * u, fill=0)
-            drip = (6 * u, 18.5 * u, 4.5 * u)
-        else:  # troubleshoot: a wrench
-            d.line([(5 * u, 19 * u), (14.5 * u, 9.5 * u)], fill=255, width=int(4.2 * u))
-            d.ellipse([2.6 * u, 16.6 * u, 7.4 * u, 21.4 * u], fill=255)
-            d.ellipse([11 * u, 2 * u, 22 * u, 13 * u], fill=255)
-            d.polygon([(17.5 * u, 1 * u), (23.5 * u, 1 * u), (23.5 * u, 7 * u), (16.5 * u, 7.5 * u)], fill=0)
-            d.ellipse([15 * u, 5 * u, 19.5 * u, 9.5 * u], fill=0)
-            drip = (11.5 * u, 13 * u, 5.5 * u)
-        x, top, length = drip
-        _draw_drip(d, x, top, length, 1.6 * u)
-        return mask
-
-    def _slime_icon(self, key, color):
-        """A Setup rail icon in the logo's slime style (falls back to a plain dot without Pillow)."""
-        size = 13 * self._icon_zoom
-        try:
-            from PIL import Image
-            big = size * 4
-            mask = self._slime_icon_mask(key, big)
-            layer = _slime_paint(mask, color, outline_px=5, light=0.35, shine=0.9 if color == ACCENT else 0.5)
-            return _photo_from_pil(layer.resize((size, size), Image.LANCZOS))
-        except Exception:
-            image = tkinter.PhotoImage(width=size, height=size)
-            image.put(color, to=(size // 3, size // 3, size * 2 // 3, size * 2 // 3))
-            return image
+    def _pixel_icon(self, key, color):
+        """A rail icon as a Tk image, drawn from SETUP_ICONS (no image files or Pillow needed)."""
+        pattern = self.SETUP_ICONS[key]
+        image = tkinter.PhotoImage(width=len(pattern[0]), height=len(pattern))
+        for y, line in enumerate(pattern):
+            for x, char in enumerate(line):
+                if char == "#":
+                    image.put(color, (x, y))
+        return image.zoom(self._icon_zoom)
 
     def _setup_nav_item(self, parent, key):
         """One rail button: pixel icon, active marker and status dot. Hover shows its name."""
         frame = ctk.CTkFrame(parent, width=50, height=50, fg_color="transparent", corner_radius=12)
         frame.grid_propagate(False)
-        icons = {"idle": self._slime_icon(key, TEXT_FAINT), "hover": self._slime_icon(key, TEXT_MUTED),
-                 "active": self._slime_icon(key, ACCENT)}
+        icons = {"idle": self._pixel_icon(key, TEXT_FAINT), "hover": self._pixel_icon(key, TEXT),
+                 "active": self._pixel_icon(key, ACCENT)}
         icon = tkinter.Label(frame, image=icons["idle"], bg=CARD_BG, bd=0, highlightthickness=0)
         icon.place(relx=0.5, rely=0.5, anchor="center")
         bar = ctk.CTkFrame(parent, width=3, height=22, corner_radius=2, fg_color=ACCENT)
@@ -2019,22 +1914,20 @@ class GoopLauncher(ctk.CTk):
             width = max(title_box[2], caption_box[2]) + pad_x * 2
             gap = round(4 * scale)
             height = pad + title_box[3] + gap + caption_box[3] + pad - round(2 * scale)
-            # A slime blob (with one drip) in the logo's style; the text sits on top.
-            drip_room = round(10 * scale)
-            samples = backdrop(width, height + drip_room) if backdrop else ((BLACK,),)
+            # A pixel-art box: notched corners and an accent bar; the text sits on top.
+            samples = backdrop(width, height) if backdrop else ((BLACK,),)
             cache_key = (key, samples)
             if cache_key in self._setup_tip_frames:
                 return self._setup_tip_frames[cache_key]
             grid = Image.new("RGBA", (len(samples[0]), len(samples)))
             grid.putdata([_rgb(color) for row in samples for color in row])
-            img = grid.resize((width, height + drip_room), Image.NEAREST)
-            big = 4
-            blob = Image.new("L", (width * big, (height + drip_room) * big), 0)
-            blob_draw = ImageDraw.Draw(blob)
-            blob_draw.rounded_rectangle([3 * big, 3 * big, (width - 3) * big, (height - 3) * big], radius=(height - 6) * big // 2, fill=255)
-            _draw_drip(blob_draw, (width - pad_x) * big, (height - 4) * big, (drip_room + 1) * big, 3.2 * scale * big)
-            body = _slime_paint(blob, SURFACE_2, outline_px=3 * big, light=0.12, shine=0.35)
-            img.alpha_composite(body.resize(img.size, Image.LANCZOS))
+            img = grid.resize((width, height), Image.NEAREST)
+            box = ImageDraw.Draw(img)
+            notch = round(3 * scale)
+            box.polygon([(notch, 0), (width - 1 - notch, 0), (width - 1, notch), (width - 1, height - 1 - notch),
+                         (width - 1 - notch, height - 1), (notch, height - 1), (0, height - 1 - notch), (0, notch)],
+                        fill=SURFACE_2, outline=BORDER_COLOR)
+            box.rectangle([0, notch, round(2 * scale), height - 1 - notch], fill=ACCENT)
             draw = ImageDraw.Draw(img)
             draw.text((pad_x, pad - title_box[1] // 2), title, font=title_font, fill=TEXT)
             draw.text((pad_x, pad + title_box[3] + gap - caption_box[1] // 2), caption, font=caption_font, fill=TEXT_MUTED)
@@ -2057,6 +1950,7 @@ class GoopLauncher(ctk.CTk):
         self._hide_setup_tip()
         self._setup_tip_key = key
         view = self.setup_view
+        view.update_idletasks()  # positions below need the finished layout
         if self._setup_tip is None:
             self._setup_tip = tkinter.Label(view, bd=0, highlightthickness=0, bg=BLACK, fg=TEXT,
                                             font=(UI_FONT, 12, "bold"), padx=10, pady=6)
@@ -2437,116 +2331,209 @@ class GoopLauncher(ctk.CTk):
                     self.save_config()
                     break
 
-    def _draw_topbar_goo(self):
-        canvas = self.topbar_goo
-        width, height = canvas.winfo_width(), int(canvas.cget("height"))
-        if width < 50 or width == self._topbar_goo_width:
-            return
-        self._topbar_goo_width = width
-        try:
-            from PIL import Image, ImageDraw, ImageFilter
-            scale = 3
-            W, H = width * scale, height * scale
-            mask = Image.new("L", (W, H), 0)
-            draw = ImageDraw.Draw(mask)
-            draw.polygon([(0, 0), (W, 0)] + [(px, (3 + _wobble(px / scale, 0.4, 0.8)) * scale) for px in range(W + 6, -6, -6)], fill=255)
-            rng = random.Random(3)
-            x = W * 0.06
-            while x < W:
-                _draw_drip(draw, x, 3 * scale, rng.uniform(8, 18) * scale, rng.uniform(3.2, 4.4) * scale)
-                x += rng.uniform(W * 0.14, W * 0.3)
-            color = _blend(BLACK, ACCENT, 0.4)
-            mask = mask.filter(ImageFilter.GaussianBlur(scale * 1.5)).point(lambda v: 255 if v > 118 else 0)
-            layer = _slime_paint(mask, color, outline_px=scale, light=0.2, shine=0.35).resize((width, height), Image.LANCZOS)
-            self._topbar_goo_image = _photo_from_pil(layer)
-            canvas.delete("all")
-            canvas.create_image(0, 0, image=self._topbar_goo_image, anchor="nw")
-        except Exception:
-            canvas.delete("all")
-            canvas.create_line(0, 0, width, 0, fill=DIVIDER)
+    # ---------- Play page banner: pixel-art slime dripping down (animated) ----------
+    BAYER_4 = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
+    HERO_FRAME_MS = 85  # about 12 frames a second; paused while the Play page isn't showing
 
-    # ---------- Play page banner ----------
     def _schedule_hero_art(self):
-        """Redraw the banner shortly after the last resize (drawing on every event is wasteful)."""
+        """Rebuild the banner shortly after the last resize."""
         if self._hero_art_after is not None:
             self.after_cancel(self._hero_art_after)
         self._hero_art_after = self.after(120, self._draw_hero_art)
 
-    def _hero_slime_image(self, width, height):
-        """The banner in the logo's style: slime oozing down from the top edge with
-        glossy drips, a puddle in the corner and a few bubbles, on a dark backdrop."""
-        from PIL import Image, ImageDraw, ImageFilter
-        scale = 3
-        W, H = width * scale, height * scale
-        rng = random.Random(11)
-        backdrop = Image.linear_gradient("L").resize((W, H))
-        img = Image.composite(Image.new("RGBA", (W, H), _rgb(BLACK)), Image.new("RGBA", (W, H), _rgb(HERO_BG)), backdrop)
-        glow = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(glow).ellipse([W * 0.45, -H * 0.6, W * 1.2, H * 0.7], fill=60)
-        img.paste(Image.new("RGBA", (W, H), _rgb(ACCENT)), (0, 0), glow.filter(ImageFilter.GaussianBlur(H * 0.25)))
-
-        # Slime band along the top with fat drips (short over the title, a few long ones on the right).
-        mask = Image.new("L", (W, H), 0)
-        draw = ImageDraw.Draw(mask)
-        base = H * 0.13
-
-        def edge_y(x):
-            return base + _wobble(x / scale, 1.7, H * 0.05)
-
-        draw.polygon([(0, 0), (W, 0)] + [(x, edge_y(x)) for x in range(W + 8, -8, -8)], fill=255)
-        drips = []
-        x = rng.uniform(W * 0.02, W * 0.05)
-        while x < W - W * 0.01:
-            drip_width = rng.uniform(H * 0.045, H * 0.08)
-            long_ok = x > W * 0.55 and rng.random() < 0.45
-            length = rng.uniform(H * 0.25, H * 0.5) if long_ok else rng.uniform(H * 0.07, H * 0.17)
-            top = edge_y(x)
-            _draw_drip(draw, x, top, length, drip_width)
-            drips.append((x, top, length, drip_width))
-            x += rng.uniform(W * 0.05, W * 0.11)
-        # Blur + threshold melts the pieces together like real goo.
-        mask = mask.filter(ImageFilter.GaussianBlur(scale * 4)).point(lambda v: 255 if v > 118 else 0)
-        img.alpha_composite(_slime_paint(mask, ACCENT, outline_px=3 * scale, light=0.3))
-
-        shine_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        shine = ImageDraw.Draw(shine_layer)
-        for x, top, length, drip_width in drips:
-            _drip_shine(shine, x, top, length, drip_width, scale)
-        # Soft glossy streaks along the band, like the highlights on the logo.
-        for start, span in ((0.04, 0.12), (0.33, 0.07), (0.6, 0.15)):
-            points = [(x, base * 0.4 + _wobble(x / scale, 1.7, H * 0.02)) for x in range(int(W * start), int(W * (start + span)), 8)]
-            shine.line(points, fill=(255, 255, 255, 150), width=int(H * 0.022), joint="curve")
-        img.alpha_composite(shine_layer.filter(ImageFilter.GaussianBlur(scale * 0.8)))
-        # A few bubbles rising in the dark (own layer so their transparency blends).
-        bubble_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        bubbles = ImageDraw.Draw(bubble_layer)
-        for _ in range(4):
-            r = rng.uniform(H * 0.02, H * 0.045)
-            bx, by = rng.uniform(W * 0.62, W * 0.95), rng.uniform(H * 0.55, H * 0.88)
-            bubbles.ellipse([bx - r, by - r, bx + r, by + r], fill=_rgb(ACCENT, 28), outline=_rgb(ACCENT, 120), width=max(2, int(r * 0.16)))
-            bubbles.ellipse([bx - r * 0.55, by - r * 0.6, bx - r * 0.15, by - r * 0.25], fill=(255, 255, 255, 170))
-        img.alpha_composite(bubble_layer)
-
-        img = img.resize((width, height), Image.LANCZOS)
-        corners = Image.new("L", (width, height), 0)
-        ImageDraw.Draw(corners).rounded_rectangle([0, 0, width - 1, height - 1], radius=22, fill=255)
-        img.putalpha(corners)
-        return img
+    def _goo_palette(self):
+        return {
+            "out": _blend(ACCENT, BLACK, 0.6), "shadow": _blend(ACCENT, BLACK, 0.28), "base": ACCENT,
+            "light": _blend(ACCENT, "#ffffff", 0.35), "shine": _blend(ACCENT, "#ffffff", 0.8),
+            "bubble": _blend(HERO_BG, ACCENT, 0.35),
+        }
 
     def _draw_hero_art(self):
+        """Build the still parts of the banner (dithered backdrop and the slime band
+        along the top) at low resolution, then start the drip animation over it."""
         self._hero_art_after = None
         canvas = getattr(self, "hero_art", None)
         if canvas is None:
             return
-        try:
-            width, height = max(300, canvas.winfo_width()), max(160, canvas.winfo_height())
-            self._hero_art_image = _photo_from_pil(self._hero_slime_image(width, height))
-            canvas.delete("all")
-            canvas.create_image(0, 0, image=self._hero_art_image, anchor="nw")
-        except Exception:
-            canvas.delete("all")
-            canvas.create_rectangle(0, 0, canvas.winfo_width(), canvas.winfo_height(), fill=HERO_BG, outline="")
+        width, height = max(300, canvas.winfo_width()), max(160, canvas.winfo_height())
+        cell = max(4, round(width / 220))
+        cols, rows = -(-width // cell), -(-height // cell)
+        rng = random.Random(9)
+        pal = self._goo_palette()
+        bayer = self.BAYER_4
+
+        # Slime band: a lumpy pixel edge a few cells down from the top.
+        band = max(4, rows // 6)
+        edge, level, x = [], band, 0
+        while x < cols:
+            run = rng.randint(3, 9)
+            level = max(band - 2, min(band + 2, level + rng.choice((-1, 0, 0, 1))))
+            edge.extend([level] * run)
+            x += run
+        edge = edge[:cols]
+
+        levels = 6
+        backdrop = [_blend(HERO_BG, BLACK, i / levels) for i in range(levels + 1)]
+        grid = []
+        for y in range(rows):
+            t = y / max(1, rows - 1)
+            row = []
+            for x in range(cols):
+                if y < edge[x]:
+                    color = pal["light"] if y < 2 else (pal["shadow"] if y == edge[x] - 1 else pal["base"])
+                elif y == edge[x]:
+                    color = pal["out"]
+                else:
+                    # Ordered-dither gradient, darker toward the bottom-left where the title sits.
+                    shade = min(1.0, t * 0.75 + (1 - x / cols) * t * 0.5) * levels
+                    step = int(shade) + (1 if (shade - int(shade)) * 16 > bayer[y % 4][x % 4] else 0)
+                    color = backdrop[min(levels, step)]
+                row.append(color)
+            grid.append(row)
+        # Glossy dashes along the band, like the logo's highlights.
+        x = rng.randint(2, 8)
+        while x < cols:
+            for dx in range(rng.randint(4, 10)):
+                if x + dx < cols and edge[x + dx] > 3:
+                    grid[1][x + dx] = pal["shine"]
+            x += rng.randint(18, 40)
+
+        base = tkinter.PhotoImage(width=cols, height=rows)
+        base.put(" ".join("{" + " ".join(row) + "}" for row in grid))
+
+        # Drips: short ones that just wobble over the title, long ones on the right that let go.
+        drips, x = [], rng.randint(2, 6)
+        while x < cols - 3:
+            right = x > cols * 0.5
+            drips.append({
+                "x": x, "w": rng.choice((2, 2, 3)), "len": 1.0,
+                "max": rng.uniform(5, rows * 0.55) if right else rng.uniform(2, max(3, rows * 0.16)),
+                "speed": rng.uniform(0.08, 0.22) if right else rng.uniform(0.02, 0.05),
+                "drops": right, "wait": rng.randint(0, 40),
+            })
+            drips[-1]["len"] = rng.uniform(1, drips[-1]["max"])  # start mid-drip so the scene is alive at once
+            x += rng.randint(7, 16)
+        bubbles = [{"x": rng.uniform(cols * 0.55, cols - 2), "y": rng.uniform(rows * 0.4, rows), "vy": rng.uniform(0.08, 0.2),
+                    "phase": rng.uniform(0, 6.3), "big": rng.random() < 0.35} for _ in range(7)]
+        self._goo = {"cols": cols, "rows": rows, "cell": cell, "base": base, "edge": edge, "pal": pal, "rng": rng,
+                     "drips": drips, "drops": [], "splashes": [], "bubbles": bubbles, "frame": 0}
+
+        canvas.delete("all")
+        self._hero_img_item = canvas.create_image(0, 0, anchor="nw")
+        # Rounded corners: mask with the page colour.
+        radius_px = 18
+        for corner_x, corner_y, start in ((0, 0, 90), (width, 0, 0), (0, height, 180), (width, height, 270)):
+            points = [corner_x, corner_y]
+            arc_cx = radius_px if corner_x == 0 else width - radius_px
+            arc_cy = radius_px if corner_y == 0 else height - radius_px
+            for step_index in range(0, 91, 10):
+                angle = math.radians(start + step_index)
+                points.extend((arc_cx + radius_px * math.cos(angle), arc_cy - radius_px * math.sin(angle)))
+            canvas.create_polygon(points, fill=BLACK, outline=BLACK)
         self._draw_banner_text()
+        self._render_hero_frame()
+        if getattr(self, "_hero_anim_after", None) is None:
+            self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
+
+    def _hero_tick(self):
+        self._hero_anim_after = None
+        goo = getattr(self, "_goo", None)
+        if goo is None or self.closing:
+            return
+        if self._current_view != "🏠 Dashboard" or not self.winfo_viewable():
+            self._hero_anim_after = self.after(500, self._hero_tick)  # paused; check again shortly
+            return
+        self._step_goo(goo)
+        self._render_hero_frame()
+        self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
+
+    def _step_goo(self, goo):
+        rng, rows, edge = goo["rng"], goo["rows"], goo["edge"]
+        goo["frame"] += 1
+        for drip in goo["drips"]:
+            if drip["wait"] > 0:
+                drip["wait"] -= 1
+                continue
+            drip["len"] += drip["speed"]
+            if drip["drops"] and drip["len"] >= drip["max"]:
+                # The bulb lets go: a drop falls and the drip snaps back up.
+                goo["drops"].append({"x": drip["x"], "y": edge[drip["x"]] + drip["len"] - drip["w"], "vy": 0.3, "w": drip["w"]})
+                drip["len"] = rng.uniform(1, 2.5)
+                drip["max"] = rng.uniform(5, rows * 0.55)
+                drip["speed"] = rng.uniform(0.08, 0.22)
+                drip["wait"] = rng.randint(4, 40)
+            elif not drip["drops"] and (drip["len"] >= drip["max"] or drip["len"] <= 1):
+                drip["speed"] = -drip["speed"]  # short drips just stretch and settle
+        for drop in goo["drops"]:
+            drop["vy"] = min(2.6, drop["vy"] + 0.14)
+            drop["y"] += drop["vy"]
+            if drop["y"] >= rows - 2:
+                drop["done"] = True
+                for _ in range(rng.randint(3, 5)):
+                    goo["splashes"].append({"x": drop["x"] + drop["w"] / 2, "y": rows - 2.0, "vx": rng.uniform(-0.9, 0.9),
+                                            "vy": rng.uniform(-1.3, -0.5), "life": rng.randint(5, 10)})
+        goo["drops"] = [d for d in goo["drops"] if not d.get("done")]
+        for splash in goo["splashes"]:
+            splash["x"] += splash["vx"]
+            splash["vy"] += 0.18
+            splash["y"] += splash["vy"]
+            splash["life"] -= 1
+        goo["splashes"] = [s for s in goo["splashes"] if s["life"] > 0]
+        for bubble in goo["bubbles"]:
+            bubble["y"] -= bubble["vy"]
+            if bubble["y"] < max(edge) + 3:
+                bubble["y"] = rows + rng.uniform(0, 8)
+                bubble["x"] = rng.uniform(goo["cols"] * 0.55, goo["cols"] - 2)
+
+    def _render_hero_frame(self):
+        goo = self._goo
+        cols, rows, pal, edge = goo["cols"], goo["rows"], goo["pal"], goo["edge"]
+        img = tkinter.PhotoImage(width=cols, height=rows)
+        img.tk.call(img, "copy", goo["base"])
+
+        def rect(color, x0, y0, x1, y1):
+            """Fill cells x0..x1-1, y0..y1-1 (clipped; put() would grow the image otherwise)."""
+            x0, y0, x1, y1 = max(0, int(x0)), max(0, int(y0)), min(cols, int(x1)), min(rows, int(y1))
+            if x0 < x1 and y0 < y1:
+                img.put(color, to=(x0, y0, x1, y1))
+
+        frame = goo["frame"]
+        for bubble in goo["bubbles"]:
+            bx = bubble["x"] + math.sin(frame * 0.08 + bubble["phase"]) * 1.2
+            by = bubble["y"]
+            if bubble["big"]:
+                rect(pal["bubble"], bx - 1, by, bx + 2, by + 1)
+                rect(pal["bubble"], bx - 1, by + 2, bx + 2, by + 3)
+                rect(pal["bubble"], bx - 2, by + 1, bx - 1, by + 2)
+                rect(pal["bubble"], bx + 2, by + 1, bx + 3, by + 2)
+            else:
+                rect(pal["bubble"], bx, by, bx + 1, by + 1)
+        for drip in goo["drips"]:
+            x0, w, length = drip["x"], drip["w"], int(drip["len"])
+            top = edge[min(x0, cols - 1)]
+            bottom = top + length
+            rect(pal["out"], x0 - 1, top + 1, x0 + w + 1, bottom + 1)  # outline sides
+            rect(pal["base"], x0, top, x0 + w, bottom)
+            rect(pal["light"], x0, top, x0 + 1, bottom)
+            if length >= 3:  # a round bulb at the end
+                rect(pal["out"], x0 - 2, bottom - 2, x0 + w + 2, bottom + 1)
+                rect(pal["base"], x0 - 1, bottom - 2, x0 + w + 1, bottom)
+                rect(pal["shadow"], x0 + w, bottom - 2, x0 + w + 1, bottom)
+                rect(pal["shine"], x0, bottom - 2, x0 + 1, bottom - 1)
+            else:
+                rect(pal["out"], x0, bottom, x0 + w, bottom + 1)
+        for drop in goo["drops"]:
+            x0, w = drop["x"], drop["w"]
+            stretch = 1 + int(drop["vy"])  # longer the faster it falls
+            y0 = drop["y"]
+            rect(pal["out"], x0 - 1, y0 - stretch, x0 + w + 1, y0 + w + 1)
+            rect(pal["base"], x0, y0 - stretch, x0 + w, y0 + w)
+            rect(pal["light"], x0, y0 - stretch, x0 + 1, y0 + w - 1)
+        for splash in goo["splashes"]:
+            rect(pal["base"] if splash["life"] > 3 else pal["shadow"], splash["x"], splash["y"], splash["x"] + 1, splash["y"] + 1)
+
+        self._hero_frame_image = img.zoom(goo["cell"])
+        self.hero_art.itemconfigure(self._hero_img_item, image=self._hero_frame_image)
 
     def _draw_banner_text(self):
         canvas = self.hero_art
