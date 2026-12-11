@@ -1765,15 +1765,16 @@ class GoopLauncher(ctk.CTk):
     # ==================== VIEW: SETUP ====================
     # Sections of the Setup page: (key, group, title, caption). Groups are split by a line in the rail.
     SETUP_SECTIONS = (
-        ("game", "ESSENTIALS", "Game", "Where GTA VI is installed"),
-        ("port", "ESSENTIALS", "Port", "The Linux version that runs it"),
-        ("shaders", "YOUR DATA", "Shaders", "Less stutter while you play"),
-        ("saves", "YOUR DATA", "Saves", "Save folder and backups"),
-        ("folders", "YOUR DATA", "Folders", "Open any Goop or game folder"),
-        ("look", "PREFERENCES", "Appearance", "Color theme"),
-        ("launch", "PREFERENCES", "Launch", "Console, Proton and tracking"),
-        ("advanced", "PREFERENCES", "Advanced", "Build options and environment"),
+        # Ordered from what everyone needs to what few people touch.
+        ("game", "GAME", "Game", "Where GTA VI is installed"),
+        ("port", "GAME", "Port", "The Linux version that runs it"),
+        ("launch", "GAME", "Launch", "Console, Proton and tracking"),
+        ("shaders", "GAME", "Shaders", "Less stutter while you play"),
+        ("saves", "FILES", "Saves", "Save folder and backups"),
+        ("folders", "FILES", "Folders", "Open any Goop or game folder"),
+        ("look", "GOOP", "Appearance", "Color theme"),
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
+        ("advanced", "HELP", "Advanced", "Build options and environment"),
     )
     SETUP_DOT_COLORS = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}
     # 12x12 pixel-art icons for the Setup rail ('#' = filled).

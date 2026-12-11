@@ -6,6 +6,8 @@
 
 <p align="center">A Linux launcher for GTA VI PC ports. It sets up the port, starts the game through Proton, and helps you keep it running smoothly.</p>
 
+![The Play page](docs/screenshots/play.png)
+
 ---
 
 ## What is a port?
@@ -27,6 +29,8 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 - **Proton or Wine**: picks up installed Proton versions (including GE-Proton), creates a Wine prefix with one click and launches through UMU. Native, Wine, script, PowerShell and Python launch methods are also available.
 - **Check dependencies** and **Install basic packages (Fedora)** buttons for anything missing.
 
+![Launch settings: console, Proton and Wine prefix](docs/screenshots/settings-launch.png)
+
 ### Graphics
 - **Console profile** (Series X or Series S) and **resolution** (720p up to 4K).
 - **LarpCity graphics presets**: Quality, Balanced, Performance (FSR) or Native.
@@ -36,11 +40,15 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 - Optional **shader recording and precompiling** with Valve's Fossilize, so new shaders are prepared before you play instead of during.
 - **GameMode** support so Linux prioritizes the game while it runs.
 
+![Shader cache settings](docs/screenshots/settings-shaders.png)
+
 ### Performance
 - Live **GPU, CPU, memory, VRAM and temperature** stats while the game runs (AMD and NVIDIA).
 - **MangoHud frame capture**: average FPS, 1% lows and frame times for every session, skipping loading screens.
 - Plain-language verdicts such as "Noticeable stutter" or "GPU temperature is fine", with what to try next.
 - A chart of your average FPS across sessions, and an **Export report** button.
+
+![The Performance page with live stats and a frame rate graph](docs/screenshots/performance.png)
 
 ### Mods
 - Add mod files or folders, switch mods off without deleting them, search and remove them.
@@ -52,10 +60,14 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 ### Ports
 - A live **Port status** board from [PortWatch](https://portwatch-vi.xyz/) showing which ports are playable right now, how many testers say they work and Linux FPS where enough people have reported it.
 
+![Port status from PortWatch](docs/screenshots/ports.png)
+
 ### Troubleshooting
 - **Run checks** tests everything needed to play: game files, port, Proton/UMU, Vulkan driver, audio, GameMode, MangoHud and Fossilize. Every problem comes with how to fix it.
 - **Explain an error message**: paste an error, or read it straight from the activity log, and Goop explains what it means and whether it actually matters.
 - **Diagnostic report export** with your home folder path removed, safe to share when asking for help.
+
+![Troubleshoot with all checks passed](docs/screenshots/troubleshoot.png)
 
 ### Everything else
 - **Five color themes**: Slime, Bubblegum, Deep Sea, Ember and Royal. The logo changes color to match.
@@ -118,6 +130,8 @@ The first time, Goop opens on **Setup**:
 1. **Game**: click **Find automatically**, or **Browse** to `game_scarlett_master.exe`.
 2. **Port**: choose a port and click **Install & build**.
 3. When both dots are green, click **Start playing →** and press **Play**.
+
+![Game settings with the game found](docs/screenshots/settings-game.png)
 
 ### Updating
 
