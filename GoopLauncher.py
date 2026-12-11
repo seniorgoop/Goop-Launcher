@@ -29,8 +29,8 @@ from collections import deque
 from datetime import datetime, timezone
 
 # --- UI THEME ---
-# Brand colors taken from the Goop slime logo: lime slime on a near-black,
-# faintly green-tinted background.
+# Default palette (the "Slime" theme, matching the logo). At startup the theme
+# picked in Settings replaces these values; see THEMES below.
 ACCENT = "#b4e430"              # logo slime body
 BLACK = "#080a06"
 CARD_BG = "#12150f"
@@ -171,6 +171,86 @@ if os.path.exists(os.path.join(dxc_root, "bin/dxc")):
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("dark-blue")
+# --- COLOR THEMES (Settings > Theme). Exactly five; "Slime" matches the logo. ---
+# Each theme sets the palette above plus the dashboard artwork colors.
+THEMES = {
+    "Slime": {
+        "ACCENT": "#b4e430", "ACCENT_HOVER": "#9cc03c", "ACCENT_SOFT": "#1f2b0f",
+        "BLACK": "#080a06", "CARD_BG": "#12150f", "INPUT_BG": "#080a06",
+        "BORDER_COLOR": "#36432a", "TEXT": "#F4F8EE", "TEXT_MUTED": "#B9C2AE",
+        "TEXT_FAINT": "#7C866F", "SURFACE_2": "#1c2216", "CARD_BORDER": "#222a1a",
+        "DIVIDER": "#171c12", "HOVER_BG": "#29331e", "SUCCESS": "#4DD9C6",
+        "WARNING": "#FFC46B", "DANGER": "#FF5C6C", "DANGER_SOFT": "#3a1418",
+        "HERO_BG": "#111a0b",
+        "HERO_SKY": [(0.0, "#070d04"), (0.55, "#1e3a0c"), (1.0, "#4f7f14")],
+        "HERO_SUN_TOP": "#e8e48a", "HERO_BUILDING": "#0a0f07", "HERO_WINDOW": "#d8f070",
+        "HERO_GROUND": "#0b1108", "HERO_GRID": "#2f4d16", "CHART_BAR_IDLE": "#3d5419",
+    },
+    "Bubblegum": {
+        "ACCENT": "#fc0fc0", "ACCENT_HOVER": "#d10ca0", "ACCENT_SOFT": "#2f1234",
+        "BLACK": "#0a0614", "CARD_BG": "#15121e", "INPUT_BG": "#0a0614",
+        "BORDER_COLOR": "#3d2b5c", "TEXT": "#F5F3FF", "TEXT_MUTED": "#B8B4CC",
+        "TEXT_FAINT": "#7E7896", "SURFACE_2": "#211a30", "CARD_BORDER": "#241c35",
+        "DIVIDER": "#1b1528", "HOVER_BG": "#2d1f47", "SUCCESS": "#5BE3A8",
+        "WARNING": "#FFC46B", "DANGER": "#FF4D7D", "DANGER_SOFT": "#3a1027",
+        "HERO_BG": "#1a0f2b",
+        "HERO_SKY": [(0.0, "#1b0b33"), (0.55, "#6a1a6e"), (1.0, "#ff5aa5")],
+        "HERO_SUN_TOP": "#ffd77a", "HERO_BUILDING": "#12091f", "HERO_WINDOW": "#ff7ccf",
+        "HERO_GROUND": "#120a20", "HERO_GRID": "#4a1650", "CHART_BAR_IDLE": "#5a1f5e",
+    },
+    "Deep Sea": {
+        "ACCENT": "#2ad4ff", "ACCENT_HOVER": "#1aa8cc", "ACCENT_SOFT": "#0c2633",
+        "BLACK": "#050a12", "CARD_BG": "#0d1520", "INPUT_BG": "#050a12",
+        "BORDER_COLOR": "#26405a", "TEXT": "#EEF6FF", "TEXT_MUTED": "#AEC0D4",
+        "TEXT_FAINT": "#6E8299", "SURFACE_2": "#16212f", "CARD_BORDER": "#1a2636",
+        "DIVIDER": "#121b27", "HOVER_BG": "#1f3044", "SUCCESS": "#5BE3A8",
+        "WARNING": "#FFC46B", "DANGER": "#FF5C7A", "DANGER_SOFT": "#3a1420",
+        "HERO_BG": "#0a1626",
+        "HERO_SKY": [(0.0, "#040a18"), (0.55, "#0c2f55"), (1.0, "#1f7fa8")],
+        "HERO_SUN_TOP": "#d8f6ff", "HERO_BUILDING": "#060d1a", "HERO_WINDOW": "#9be8ff",
+        "HERO_GROUND": "#06101c", "HERO_GRID": "#14405e", "CHART_BAR_IDLE": "#164a63",
+    },
+    "Ember": {
+        "ACCENT": "#ff8a2a", "ACCENT_HOVER": "#d96d14", "ACCENT_SOFT": "#33190a",
+        "BLACK": "#0d0806", "CARD_BG": "#18110d", "INPUT_BG": "#0d0806",
+        "BORDER_COLOR": "#4a3226", "TEXT": "#FFF5EE", "TEXT_MUTED": "#CDBBAE",
+        "TEXT_FAINT": "#8E7A6C", "SURFACE_2": "#241912", "CARD_BORDER": "#2a1e16",
+        "DIVIDER": "#1d1510", "HOVER_BG": "#33241a", "SUCCESS": "#7FDB8A",
+        "WARNING": "#FFE066", "DANGER": "#FF4D5E", "DANGER_SOFT": "#3d1216",
+        "HERO_BG": "#1f120b",
+        "HERO_SKY": [(0.0, "#120806"), (0.55, "#5a1e0c"), (1.0, "#e0561c")],
+        "HERO_SUN_TOP": "#ffe08a", "HERO_BUILDING": "#120a07", "HERO_WINDOW": "#ffb35c",
+        "HERO_GROUND": "#120a07", "HERO_GRID": "#5a2a14", "CHART_BAR_IDLE": "#5e3218",
+    },
+    "Royal": {
+        "ACCENT": "#f5c542", "ACCENT_HOVER": "#d4a72c", "ACCENT_SOFT": "#2e2610",
+        "BLACK": "#07061a", "CARD_BG": "#100f26", "INPUT_BG": "#07061a",
+        "BORDER_COLOR": "#33306a", "TEXT": "#F6F4FF", "TEXT_MUTED": "#BDBAD8",
+        "TEXT_FAINT": "#7A7799", "SURFACE_2": "#1b1938", "CARD_BORDER": "#1f1d40",
+        "DIVIDER": "#15132e", "HOVER_BG": "#26234d", "SUCCESS": "#5BE3A8",
+        "WARNING": "#FF9F5A", "DANGER": "#FF5C7A", "DANGER_SOFT": "#3a1228",
+        "HERO_BG": "#13113a",
+        "HERO_SKY": [(0.0, "#06051a"), (0.55, "#2a1f6e"), (1.0, "#7a4fc0")],
+        "HERO_SUN_TOP": "#fff1b0", "HERO_BUILDING": "#0a0820", "HERO_WINDOW": "#ffd966",
+        "HERO_GROUND": "#0a0820", "HERO_GRID": "#3a3280", "CHART_BAR_IDLE": "#3d3a78",
+    },
+}
+DEFAULT_THEME = "Slime"
+
+
+def _saved_theme_name():
+    """The theme chosen in Settings, read straight from config.json at startup
+    (widgets take their colors when they are created, so it must be known first)."""
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            name = json.load(f).get("theme", DEFAULT_THEME)
+    except (OSError, ValueError, AttributeError):
+        return DEFAULT_THEME
+    return name if name in THEMES else DEFAULT_THEME
+
+
+ACTIVE_THEME = _saved_theme_name()
+globals().update(THEMES[ACTIVE_THEME])
 _apply_goop_theme()
 
 GOOP_VERSION = "6.4.0"
@@ -961,6 +1041,14 @@ class GoopLauncher(ctk.CTk):
             self.destroy()
         except Exception:
             pass
+        if getattr(self, "_restart_after_exit", False):
+            # Start a fresh Goop so every widget picks up the new theme.
+            try:
+                subprocess.Popen([sys.executable, os.path.abspath(__file__)], start_new_session=True,
+                                 cwd=os.path.dirname(os.path.abspath(__file__)), stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError as exc:
+                print(f"Could not restart Goop Launcher: {exc}", file=sys.stderr)
 
     def _ui_call(self, callback):
         """Schedule a UI update safely; workers may finish as the window closes."""
@@ -1838,7 +1926,7 @@ class GoopLauncher(ctk.CTk):
 
     # ---------- Dashboard hero helpers ----------
     def _draw_hero_art(self):
-        """Paint a slime-green sunset (gradient sky, striped sun, skyline, grid) with
+        """Paint a sunset in the current theme colors (gradient sky, striped sun, skyline, grid) with
         rounded corners. Pure Tk canvas drawing, so no image files are needed."""
         canvas = getattr(self, "hero_art", None)
         if canvas is None:
@@ -1848,7 +1936,7 @@ class GoopLauncher(ctk.CTk):
             height = max(150, canvas.winfo_height())
             canvas.delete("all")
             horizon = int(height * 0.68)
-            sky_stops = [(0.0, "#070d04"), (0.55, "#1e3a0c"), (1.0, "#4f7f14")]
+            sky_stops = HERO_SKY
             for y in range(horizon):
                 t = y / max(1, horizon - 1)
                 for (t0, c0), (t1, c1) in zip(sky_stops, sky_stops[1:]):
@@ -1867,7 +1955,7 @@ class GoopLauncher(ctk.CTk):
                     continue  # Retro gaps that widen toward the bottom.
                 half = math.sqrt(radius * radius - dy * dy)
                 t = (y - (cy - radius)) / (radius * 2)
-                canvas.create_line(cx - half, y, cx + half, y, fill=_blend("#e8e48a", ACCENT, min(1.0, t * 1.4)))
+                canvas.create_line(cx - half, y, cx + half, y, fill=_blend(HERO_SUN_TOP, ACCENT, min(1.0, t * 1.4)))
             # Skyline silhouette.
             # Skyline silhouette: low buildings on the left and right, leaving the sun open.
             skyline = [(0.00, 0.07, 0.20), (0.07, 0.12, 0.34), (0.12, 0.17, 0.24), (0.18, 0.23, 0.42),
@@ -1876,19 +1964,19 @@ class GoopLauncher(ctk.CTk):
             for index, (x0, x1, level) in enumerate(skyline):
                 left_x, right_x = x0 * width, x1 * width - 2
                 top = horizon - level * height * 0.5
-                canvas.create_rectangle(left_x, top, right_x, horizon, fill="#0a0f07", outline="")
+                canvas.create_rectangle(left_x, top, right_x, horizon, fill=HERO_BUILDING, outline="")
                 for wy in range(int(top) + 6, horizon - 4, 8):
                     for wx in range(int(left_x) + 4, int(right_x) - 3, 6):
                         if (wx * 7 + wy * 3 + index) % 5 == 0:
-                            canvas.create_rectangle(wx, wy, wx + 2, wy + 3, fill="#d8f070", outline="")
+                            canvas.create_rectangle(wx, wy, wx + 2, wy + 3, fill=HERO_WINDOW, outline="")
             # Ground with a perspective grid.
-            canvas.create_rectangle(0, horizon, width, height, fill="#0b1108", outline="")
+            canvas.create_rectangle(0, horizon, width, height, fill=HERO_GROUND, outline="")
             for i in range(-8, 9):
-                canvas.create_line(width / 2 + i * width * 0.06, horizon, width / 2 + i * width * 0.45, height, fill="#2f4d16")
+                canvas.create_line(width / 2 + i * width * 0.06, horizon, width / 2 + i * width * 0.45, height, fill=HERO_GRID)
             step = 4
             y = horizon + 2
             while y < height:
-                canvas.create_line(0, y, width, y, fill="#2f4d16")
+                canvas.create_line(0, y, width, y, fill=HERO_GRID)
                 step *= 1.45
                 y += step
             canvas.create_line(0, horizon, width, horizon, fill=ACCENT, width=2)
@@ -2528,7 +2616,7 @@ class GoopLauncher(ctk.CTk):
                 y0 = bottom - (fps / peak) * (bottom - top)
                 selected = item.get("path") == self._selected_history_path
                 tag = f"bar{index}"
-                canvas.create_rectangle(x0, y0, x0 + bar, bottom, fill=ACCENT if selected else "#3d5419", outline="", tags=(tag,))
+                canvas.create_rectangle(x0, y0, x0 + bar, bottom, fill=ACCENT if selected else CHART_BAR_IDLE, outline="", tags=(tag,))
                 canvas.create_text(x0 + bar / 2, y0 - 9, text=f"{fps:.0f}", fill=TEXT if selected else TEXT_MUTED, font=(UI_FONT, 10, "bold"), tags=(tag,))
                 canvas.create_text(x0 + bar / 2, bottom + 10, text=str(item.get("started_at", ""))[5:10].replace("-", "/"), fill=TEXT_FAINT, font=(UI_FONT, 9), tags=(tag,))
                 canvas.tag_bind(tag, "<Button-1>", lambda _event, p=item.get("path"): self.select_history_session(p))
@@ -5165,7 +5253,9 @@ class GoopLauncher(ctk.CTk):
 
         ctk.CTkLabel(view, text="Settings", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT).grid(row=0, column=0, sticky="w", pady=(0, 15))
 
-        card1 = self.create_card(view, "Console & graphics", 1)
+        self.build_theme_card(view, 1)
+
+        card1 = self.create_card(view, "Console & graphics", 2)
         card1.grid_columnconfigure(1, weight=1)
         card1.grid_columnconfigure(3, weight=1)
 
@@ -5183,7 +5273,7 @@ class GoopLauncher(ctk.CTk):
         )
         self.console_res_hint.grid(row=2, column=0, columnspan=4, padx=15, pady=(0, 12), sticky="w")
 
-        profile_card = self.create_card(view, "LARP graphics profiles", 2)
+        profile_card = self.create_card(view, "LARP graphics profiles", 3)
         self.larp_profile_card = profile_card
         profile_card.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(
@@ -5206,7 +5296,7 @@ class GoopLauncher(ctk.CTk):
             font=(UI_FONT, 10), text_color=TEXT_MUTED, wraplength=760, justify="left"
         ).grid(row=2, column=0, columnspan=3, padx=15, pady=(0, 12), sticky="w")
 
-        card2 = self.create_card(view, "Runner launch backend", 3)
+        card2 = self.create_card(view, "Runner launch backend", 4)
         card2.grid_columnconfigure(1, weight=1)
         card2.grid_columnconfigure(3, weight=1)
 
@@ -5252,7 +5342,7 @@ class GoopLauncher(ctk.CTk):
         self.wineprefix_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
         ctk.CTkButton(f1, text="Init Prefix", width=90, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.init_wineprefix).pack(side="right")
 
-        tracking = self.create_card(view, "Performance tracking", 4, "Optional extras for the Performance page. Both are off by default.")
+        tracking = self.create_card(view, "Performance tracking", 5, "Optional extras for the Performance page. Both are off by default.")
         tracking.grid_columnconfigure(1, weight=1)
         self.gamemode_var = ctk.BooleanVar(value=False)
         self.mangohud_var = ctk.BooleanVar(value=False)
@@ -5283,12 +5373,12 @@ class GoopLauncher(ctk.CTk):
             text_color=TEXT_MUTED
         ).pack(side="left", padx=(8, 0))
 
-        card3 = self.create_card(view, "Launcher updates", 5)
+        card3 = self.create_card(view, "Launcher updates", 6)
         card3.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(card3, text=f"Goop Launcher {GOOP_VERSION}. Update checking requires a configured release feed; no feed is assumed.", text_color=TEXT_MUTED, wraplength=560, justify="left").grid(row=1, column=0, padx=15, pady=10, sticky="w")
         ctk.CTkButton(card3, text="🔄 Check for Updates", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.check_updates).grid(row=1, column=1, padx=(0, 15), pady=10, sticky="e")
 
-        card4 = self.create_card(view, "Advanced runner options", 6)
+        card4 = self.create_card(view, "Advanced runner options", 7)
         card4.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(card4, text="Runner Folder:", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
@@ -5300,7 +5390,7 @@ class GoopLauncher(ctk.CTk):
         self.build_cmd_entry = ctk.CTkEntry(card4, fg_color=INPUT_BG, border_color=BORDER_COLOR)
         self.build_cmd_entry.grid(row=2, column=1, columnspan=2, padx=(0, 15), pady=10, sticky="ew")
 
-        card5 = self.create_card(view, "System & environment variables", 7)
+        card5 = self.create_card(view, "System & environment variables", 8)
         card5.grid_columnconfigure(0, weight=1)
         self.env_box = ctk.CTkTextbox(card5, height=80, fg_color=INPUT_BG, border_color=BORDER_COLOR, border_width=1, font=(MONO_FONT, 12))
         self.env_box.grid(row=1, column=0, sticky="ew", padx=15, pady=(0, 10))
@@ -5313,6 +5403,47 @@ class GoopLauncher(ctk.CTk):
         ctk.CTkButton(f2, text="💾 Save Settings", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.save_config).pack(side="right", expand=True, padx=(10, 0))
 
     # ==================== HELPERS & LOGIC ====================
+    # ---------- Theme picker ----------
+    THEME_SWATCH_KEYS = ("ACCENT", "ACCENT_HOVER", "CARD_BG", "SURFACE_2", "SUCCESS", "WARNING", "DANGER")
+
+    def build_theme_card(self, view, row):
+        card = self.create_card(view, "Theme", row, "Pick a color scheme for Goop. Changing it restarts the launcher.")
+        card.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(card, text="Color scheme:", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(15, 10), pady=(4, 6), sticky="w")
+        self.theme_var = ctk.StringVar(value=ACTIVE_THEME)
+        ctk.CTkOptionMenu(card, values=list(THEMES.keys()), variable=self.theme_var, command=self._on_theme_pick,
+                          fg_color=INPUT_BG, button_color=SURFACE_2, height=34).grid(row=2, column=1, padx=(0, 10), pady=(4, 6), sticky="ew")
+        self.theme_apply_btn = ctk.CTkButton(card, text="Apply & restart", width=140, height=34, fg_color=ACCENT,
+                                             text_color=BLACK, hover_color=ACCENT_HOVER, command=self._apply_theme_and_restart)
+        self.theme_apply_btn.grid(row=2, column=2, padx=(0, 15), pady=(4, 6))
+        # Color chips previewing the selected scheme.
+        swatches = ctk.CTkFrame(card, fg_color="transparent")
+        swatches.grid(row=3, column=0, columnspan=3, padx=15, pady=(2, 14), sticky="w")
+        self._theme_chips = [ctk.CTkFrame(swatches, width=34, height=20, corner_radius=6, border_width=1,
+                                          border_color=CARD_BORDER) for _ in self.THEME_SWATCH_KEYS]
+        for chip in self._theme_chips:
+            chip.pack(side="left", padx=(0, 6))
+        self.theme_note = ctk.CTkLabel(swatches, text="", font=(UI_FONT, 11), text_color=TEXT_FAINT)
+        self.theme_note.pack(side="left", padx=(8, 0))
+        self._on_theme_pick(ACTIVE_THEME)
+
+    def _on_theme_pick(self, name):
+        theme = THEMES.get(name, THEMES[DEFAULT_THEME])
+        for chip, key in zip(self._theme_chips, self.THEME_SWATCH_KEYS):
+            chip.configure(fg_color=theme[key])
+        current = name == ACTIVE_THEME
+        self.theme_note.configure(text="Current theme" if current else f"Click Apply & restart to switch to {name}.")
+        self.theme_apply_btn.configure(state="disabled" if current else "normal")
+
+    def _apply_theme_and_restart(self):
+        name = self.theme_var.get()
+        if name not in THEMES or name == ACTIVE_THEME:
+            return
+        self._restart_after_exit = True
+        self.on_closing()  # Saves config (with the new theme) and asks first if a game is running.
+        if not getattr(self, "_exit_in_progress", False):
+            self._restart_after_exit = False  # The user chose to keep the game running.
+
     def create_card(self, parent, title, row, subtitle=None):
         """A flat rounded surface with a bold title (and optional caption)."""
         frame = ctk.CTkFrame(parent, fg_color=CARD_BG, corner_radius=16, border_width=1, border_color=CARD_BORDER)
@@ -5548,6 +5679,7 @@ class GoopLauncher(ctk.CTk):
             "shader_record": bool(self.shader_record_var.get()),
             "shader_auto_precompile": bool(self.shader_auto_var.get()),
             "shader_cache_gb": self.shader_size_entry.get().strip(),
+            "theme": self.theme_var.get() if self.theme_var.get() in THEMES else ACTIVE_THEME,
         }
         temp_file = CONFIG_FILE + ".tmp"
         try:
