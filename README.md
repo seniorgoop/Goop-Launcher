@@ -40,7 +40,7 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 
 ### Graphics
 - **Console profile** (Series X or Series S) and **resolution** (720p up to 4K).
-- **LarpCity graphics presets**: Quality, Balanced, Performance (FSR) or Native.
+- **Graphics presets**: Goop's own Quality, Balanced, Performance (FSR upscaling), Native or Port default. Pick one with a resolution and Goop translates it for your port at launch (LarpCity today); your own environment variables still win.
 
 ### Less stutter
 - A dedicated **shader cache** that keeps compiled shaders between sessions, with a size limit you choose.

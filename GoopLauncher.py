@@ -447,34 +447,18 @@ CONSOLE_OPTIONS = ["Series X", "Series S"]
 RESOLUTION_OPTIONS = ["720p", "1080p", "1440p", "4K"]
 RESOLUTION_LABELS = {"1280x720": "720p", "1920x1080": "1080p", "2560x1440": "1440p", "3840x2160": "4K"}
 
-# These are documented LARP environment overrides. They are applied only when
-# the user explicitly chooses a profile; the launcher's default remains unchanged.
-LARP_GRAPHICS_PROFILES = {
-    "Quality · FSR Quality · 1440p": {
-        "LARP_RESOLUTION": "2560x1440",
-        "LARP_FRAME_RATE": "60",
-        "LARP_UPSCALER": "fsr",
-        "LARP_UPSCALER_SCALE": "quality",
-    },
-    "Balanced · FSR Balanced · 1440p": {
-        "LARP_RESOLUTION": "2560x1440",
-        "LARP_FRAME_RATE": "60",
-        "LARP_UPSCALER": "fsr",
-        "LARP_UPSCALER_SCALE": "balanced",
-    },
-    "Performance · FSR Performance · 1440p": {
-        "LARP_RESOLUTION": "2560x1440",
-        "LARP_FRAME_RATE": "60",
-        "LARP_UPSCALER": "fsr",
-        "LARP_UPSCALER_SCALE": "performance",
-    },
-    "Native · No upscaler · 1440p": {
-        "LARP_RESOLUTION": "2560x1440",
-        "LARP_FRAME_RATE": "60",
-        "LARP_UPSCALER": "off",
-        "LARP_UPSCALER_SCALE": "native",
-    },
+# Goop's own graphics presets. At launch Goop turns the chosen preset (plus the Resolution
+# setting) into whatever the port understands; for LarpCity that's its LARP_ variables.
+# Anything set under Settings → Advanced → Environment variables still wins.
+GRAPHICS_PRESETS = {
+    "Quality": {"upscaler": "fsr", "scale": "quality", "fps": 60, "about": "FSR upscaling with the sharpest picture."},
+    "Balanced": {"upscaler": "fsr", "scale": "balanced", "fps": 60, "about": "FSR upscaling with a good mix of looks and speed."},
+    "Performance": {"upscaler": "fsr", "scale": "performance", "fps": 60, "about": "FSR upscaling for the highest frame rate."},
+    "Native": {"upscaler": "off", "scale": "native", "fps": 60, "about": "No upscaling. Full resolution, needs a strong graphics card."},
+    "Port default": {"about": "Goop only sets the resolution and leaves everything else to the port."},
 }
+DEFAULT_GRAPHICS_PRESET = "Balanced"
+RESOLUTION_SIZES = {label: size for size, label in RESOLUTION_LABELS.items()}
 
 COMPATIBILITY_KNOWLEDGE = [
     {
@@ -5025,8 +5009,7 @@ class GoopLauncher(ctk.CTk):
 
     # How each port uses the Console / Resolution settings (must match launch_runner).
     PORT_SETTINGS_HINTS = {
-        "LarpCity": ("LarpCity uses the Console setting on every launch. It ignores Resolution; choose a resolution "
-                     "with a graphics preset below.", False),
+        "LarpCity": ("LarpCity uses the Console and Resolution settings and the graphics preset below on every launch.", True),
         "Darner": ("Darner doesn't get these settings from Goop automatically. Console only applies if your launch "
                    "arguments include --console series-x / series-s, and Resolution isn't used.", False),
         "Custom URL": ("Console and Resolution are passed to Victory/FoxHound-style runners (victory.exe, foxhound.exe), and "
@@ -5041,10 +5024,35 @@ class GoopLauncher(ctk.CTk):
         text, uses_resolution = self.PORT_SETTINGS_HINTS.get(key, self.PORT_SETTINGS_HINTS["Custom URL"])
         self.console_res_hint.configure(text=text)
         self.res_menu.configure(state="normal" if uses_resolution else "disabled")
-        if key == "LarpCity":
-            self.larp_profile_card.grid()
+        self._graphics_presets_supported = key == "LarpCity"
+        if not hasattr(self, "graphics_preset_menu"):
+            return
+        self.graphics_preset_menu.configure(state="normal" if self._graphics_presets_supported else "disabled")
+        self._update_graphics_preset_hint()
+
+    def _update_graphics_preset_hint(self, *_args):
+        if not hasattr(self, "graphics_preset_hint"):
+            return
+        if getattr(self, "_graphics_presets_supported", True):
+            about = GRAPHICS_PRESETS.get(self.graphics_preset_var.get(), {}).get("about", "")
+            text = f"{about} Used from the next launch. Lines under Settings → Advanced → Environment variables still win."
         else:
-            self.larp_profile_card.grid_remove()
+            text = "This port doesn't support Goop's graphics presets yet. Change its graphics in the game instead."
+        self.graphics_preset_hint.configure(text=text)
+
+    @staticmethod
+    def _graphics_env_for_larp(preset_name, resolution_label):
+        """The LARP_ variables for one of Goop's graphics presets and a Resolution setting."""
+        preset = GRAPHICS_PRESETS.get(preset_name, GRAPHICS_PRESETS[DEFAULT_GRAPHICS_PRESET])
+        env = {}
+        if resolution_label in RESOLUTION_SIZES:
+            env["LARP_RESOLUTION"] = RESOLUTION_SIZES[resolution_label]
+        if preset.get("upscaler"):
+            env["LARP_UPSCALER"] = preset["upscaler"]
+            env["LARP_UPSCALER_SCALE"] = preset["scale"]
+        if preset.get("fps"):
+            env["LARP_FRAME_RATE"] = str(preset["fps"])
+        return env
 
     def on_preset_change(self, choice):
         is_custom = choice == "Custom URL"
@@ -5626,38 +5634,6 @@ class GoopLauncher(ctk.CTk):
         self._set_setup_state("troubleshoot", "bad" if fails else ("warn" if warns else "ok"))
         self.diag_progress.set(passed / len(scored) if scored else 0)
         self._render_diag_tiles(items)
-
-    def apply_larp_graphics_profile(self):
-        name = self.graphics_profile_var.get()
-        profile = LARP_GRAPHICS_PROFILES.get(name)
-        if not profile:
-            self.log("❌ Choose a graphics preset first.")
-            return
-        if not messagebox.askyesno(
-            "Apply graphics preset?",
-            f"Use the \"{name}\" preset from the next launch?\n\n"
-            + "\n".join(f"{key}={value}" for key, value in profile.items())
-            + "\n\nOnly these settings change. Your other environment variables stay as they are."
-        ):
-            return
-        current_lines = self.env_box.get("1.0", "end").splitlines()
-        managed = set(profile)
-        kept = []
-        for line in current_lines:
-            stripped = line.strip()
-            if stripped and not stripped.startswith("#") and "=" in stripped:
-                key = stripped.split("=", 1)[0].strip()
-                if key.startswith("export "):
-                    key = key[len("export "):].strip()
-                if key in managed:
-                    continue
-            kept.append(line)
-        kept = [line for line in kept if line.strip()]
-        kept.extend(f"{key}={value}" for key, value in profile.items())
-        self.env_box.delete("1.0", "end")
-        self.env_box.insert("1.0", "\n".join(kept))
-        self.save_config()
-        self.log(f"✅ Graphics preset \"{name}\" applied. It takes effect on the next launch.")
 
     def _collect_system_identity(self):
         os_fields = {}
@@ -8184,29 +8160,23 @@ class GoopLauncher(ctk.CTk):
         )
         self.console_res_hint.grid(row=2, column=0, columnspan=4, padx=15, pady=(0, 12), sticky="w")
 
-        profile_card = self.create_card(view, "LarpCity graphics presets", 3)
-        self.larp_profile_card = profile_card
+        profile_card = self.create_card(view, "Graphics preset", 3)
         profile_card.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(
             profile_card, text="Preset", text_color=TEXT_MUTED
         ).grid(row=1, column=0, padx=(15, 10), pady=10, sticky="w")
-        self.graphics_profile_var = ctk.StringVar(value="Balanced · FSR Balanced · 1440p")
-        ctk.CTkOptionMenu(
-            profile_card, values=list(LARP_GRAPHICS_PROFILES.keys()),
-            variable=self.graphics_profile_var, fg_color=INPUT_BG,
-            button_color=SURFACE_2, height=34
-        ).grid(row=1, column=1, padx=(0, 10), pady=10, sticky="ew")
-        ctk.CTkButton(
-            profile_card, text="Apply to launch", width=135, height=34,
-            fg_color=ACCENT, text_color=BLACK, hover_color=ACCENT_HOVER,
-            command=self.apply_larp_graphics_profile
-        ).grid(row=1, column=2, padx=(0, 15), pady=10)
-        ctk.CTkLabel(
-            profile_card,
-            text="Quick graphics presets for LarpCity, used from the next launch. They don't change the game's own settings file, "
-                 "and only replace the LARP_ lines under Settings → Advanced → Environment variables.",
-            font=(UI_FONT, 11), text_color=TEXT_MUTED, wraplength=760, justify="left"
-        ).grid(row=2, column=0, columnspan=3, padx=15, pady=(0, 12), sticky="w")
+        self.graphics_preset_var = ctk.StringVar(value=DEFAULT_GRAPHICS_PRESET)
+        self.graphics_preset_menu = ctk.CTkOptionMenu(
+            profile_card, values=list(GRAPHICS_PRESETS.keys()),
+            variable=self.graphics_preset_var, fg_color=INPUT_BG, button_color=SURFACE_2, height=34,
+            command=lambda _value: (self._update_graphics_preset_hint(), self.save_config()),
+        )
+        self.graphics_preset_menu.grid(row=1, column=1, padx=(0, 15), pady=10, sticky="ew")
+        self.graphics_preset_hint = ctk.CTkLabel(
+            profile_card, text="", font=(UI_FONT, 11), text_color=TEXT_MUTED, wraplength=760, justify="left"
+        )
+        self.graphics_preset_hint.grid(row=2, column=0, columnspan=2, padx=15, pady=(0, 12), sticky="w")
+        self._update_graphics_preset_hint()
 
         card2 = self.create_card(view, "Proton & prefix", 4, "Proton lets Windows games run on Linux. The prefix is a private folder that "
                                  "holds the game's Windows files. The defaults work for most people.")
@@ -8651,7 +8621,7 @@ class GoopLauncher(ctk.CTk):
             "preset": self.preset_var.get(),
             "larp_release_channel": self.release_channel_var.get(),
             "benchmark_warmup_seconds": self.benchmark_warmup_entry.get().strip(),
-            "graphics_profile": self.graphics_profile_var.get(),
+            "graphics_preset": self.graphics_preset_var.get(),
             "use_gamemode": bool(self.gamemode_var.get()),
             "minimize_while_playing": bool(self.minimize_var.get()),
             "use_mangohud": bool(self.mangohud_var.get()),
@@ -8781,9 +8751,11 @@ class GoopLauncher(ctk.CTk):
             self.release_channel_var.set(cfg.get("larp_release_channel", "Stable (recommended)"))
             self.benchmark_warmup_entry.delete(0, "end")
             self.benchmark_warmup_entry.insert(0, str(cfg.get("benchmark_warmup_seconds", "60")))
-            saved_graphics_profile = cfg.get("graphics_profile", "Balanced · FSR Balanced · 1440p")
-            if saved_graphics_profile in LARP_GRAPHICS_PROFILES:
-                self.graphics_profile_var.set(saved_graphics_profile)
+            # Older versions saved LarpCity presets such as "Balanced · FSR Balanced · 1440p".
+            saved_preset = str(cfg.get("graphics_preset") or cfg.get("graphics_profile") or "").split(" · ")[0].strip()
+            if saved_preset in GRAPHICS_PRESETS:
+                self.graphics_preset_var.set(saved_preset)
+            self._update_graphics_preset_hint()
             self.gamemode_var.set(bool(cfg.get("use_gamemode", False)))
             self.minimize_var.set(bool(cfg.get("minimize_while_playing", True)))
             self.mangohud_var.set(bool(cfg.get("use_mangohud", False)))
@@ -9751,6 +9723,14 @@ class GoopLauncher(ctk.CTk):
             os.path.basename(os.path.dirname(runner_file)).lower() == "linux"
             or "larpcity" in (runner_dir or "").lower()
         )
+        if is_larp_linux_wrapper or runner_name in {"larp.exe", "larp"}:
+            graphics = self._graphics_env_for_larp(self.graphics_preset_var.get(), self.res_var.get())
+            for key, value in graphics.items():
+                if key not in user_env:
+                    env[key] = value
+            overridden = sorted(set(graphics) & set(user_env))
+            self.log(f"🎨 Graphics: {self.graphics_preset_var.get()} preset · {self._describe_graphics_settings(env)}"
+                     + (f" (your Environment variables set {', '.join(overridden)})" if overridden else ""))
         if lower_runner.endswith("darner.sh") or is_larp_linux_wrapper:
             env["WINEPREFIX"] = prefix
             env["GAMEID"] = gameid
