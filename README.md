@@ -59,11 +59,11 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/performance.png" alt="Performance page"><br><sub><b>Performance</b>: live stats, plain-language verdicts and past sessions</sub></td>
+    <td width="50%"><img src="docs/screenshots/performance.png" alt="Performance page"><br><sub><b>Performance</b>: how each session ran, and why</sub></td>
     <td width="50%"><img src="docs/screenshots/ports.png" alt="Ports page"><br><sub><b>Ports</b>: live status board from PortWatch</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/settings-launch.png" alt="Launch settings"><br><sub><b>Launch settings</b>: console, Proton and Wine prefix</sub></td>
+    <td width="50%"><img src="docs/screenshots/settings-launch.png" alt="Launch settings"><br><sub><b>Launch settings</b>: console, graphics, Proton and Wine prefix, each in its own fold-out section</sub></td>
     <td width="50%"><img src="docs/screenshots/troubleshoot.png" alt="Troubleshoot page"><br><sub><b>Troubleshoot</b>: every check needed to play, with fixes</sub></td>
   </tr>
 </table>
@@ -152,13 +152,13 @@ No Git? Click **Code → Download ZIP** on this page and extract it wherever you
 python3 ~/Goop/GoopLauncher.py
 ```
 
-After the first start, **Settings → Appearance → Add to app menu** lets you start Goop like any other app.
+After the first start, **Settings → Launch → Add to app menu** lets you start Goop like any other app.
 
 ## Features
 
 <table>
   <tr>
-    <td width="50%" valign="top"><b>Play</b><br>One <b>Play</b> button that starts the game with all your settings, and <b>Stop</b> to close it. Shows your <b>Last session</b> stats and a <b>Next up</b> list, like backing up your saves. An <b>activity log</b> explains what Goop is doing in plain language (Ctrl+L).</td>
+    <td width="50%" valign="top"><b>Play</b><br>One <b>Play</b> button that starts the game with all your settings, and <b>Stop</b> to close it. <b>Quick settings</b> for console, resolution and graphics, your <b>GTA VI screenshots</b> (only ones taken while playing), <b>Last session</b> stats and a <b>Next up</b> list, like backing up your saves. An <b>activity log</b> explains what Goop is doing in plain language (Ctrl+L).</td>
     <td width="50%" valign="top"><b>Easy setup</b><br>First-time setup walks you through the game and a port, with green dots for what's done. <b>Find automatically</b> searches your drives for the game. Goop downloads, updates and builds the port for you.</td>
   </tr>
   <tr>
@@ -167,7 +167,7 @@ After the first start, **Settings → Appearance → Add to app menu** lets you 
   </tr>
   <tr>
     <td valign="top"><b>Less stutter</b><br>A dedicated <b>shader cache</b> with a size limit you choose, optional <b>shader precompiling</b> with Valve's Fossilize, <b>GameMode</b> support and an <b>NTSYNC check</b> after the game starts.</td>
-    <td valign="top"><b>Performance</b><br>Live <b>GPU, CPU, memory, VRAM and temperature</b> stats (AMD and NVIDIA). <b>MangoHud</b> capture of average FPS, 1% lows and frame times, plain-language verdicts, a chart across sessions and an <b>Export report</b> button.</td>
+    <td valign="top"><b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, hitches, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. FPS comes from <b>MangoHud</b>.</td>
   </tr>
   <tr>
     <td valign="top"><b>Mods and saves</b><br>Add, switch off, search and remove mods. <b>Back up your saves</b> with one click or automatically on every Play, and <b>restore</b> any earlier backup.</td>
@@ -191,7 +191,7 @@ After the first start, **Settings → Appearance → Add to app menu** lets you 
 
 **3. Play.** When both dots are green, click **Start playing →** and press **Play**. Goop steps aside while the game runs and comes back when it closes.
 
-**4. Tune it (optional).** After a session, the **Performance** page shows how it went and what to try next. Graphics presets, shader settings and Proton versions are all in **Settings**.
+**4. Tune it (optional).** After a session, the **Performance** page shows how it ran, what slowed it down and what to try next. Graphics presets, shader settings and Proton versions are all in **Settings**.
 
 <p align="center"><img src="docs/screenshots/settings-game.png" alt="Game settings with the game found" width="80%"></p>
 
@@ -211,7 +211,7 @@ Your settings, saves, mods and downloaded ports aren't touched by updates.
 
 Adding Goop to Steam gives you the Steam overlay, controller settings and Remote Play.
 
-1. In Goop, open **Settings → Appearance** and click **Add to app menu**.
+1. In Goop, open **Settings → Launch** and click **Add to app menu**.
 2. In Steam: **Games → Add a Non-Steam Game to My Library**, tick **Goop Launcher** and click **Add Selected Programs**.
 3. Right-click it in your Steam library → **Properties**, and put this in **Launch Options**:
 

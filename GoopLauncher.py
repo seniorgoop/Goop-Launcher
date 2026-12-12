@@ -1,4 +1,6 @@
 import customtkinter as ctk
+import base64
+import io
 import subprocess
 import threading
 import os
@@ -2064,7 +2066,7 @@ class GooPal(tkinter.Canvas):
                 return
             self._shown_key = key
             frame = self._paint_body(0.5, 0.5, q(cols / 2), q(floor - 1.0), q(floor - 2.0), q(9.0), floor)
-            draw, goo = ImageDraw.Draw(frame), _rgb_tuple(ACCENT)
+            draw, goo = ImageDraw.Draw(frame), _rgb_tuple(getattr(self, "_tint", ACCENT))
             for d in self._drops:
                 x, y, r = round(d["x"]), round(d["y"]), d["r"]
                 draw.rectangle((x - r, y - r, x + r, y + r), fill=goo)
@@ -2129,7 +2131,7 @@ class GooPal(tkinter.Canvas):
                       ((cx + wb) * ss, (bottom + 0.5) * ss), ((cx - wb) * ss, (bottom + 0.5) * ss)], fill=255)
         frame = self._cel.shade(soft, ground, blur=1.5)
         if w >= 6 and bottom - top >= 6:  # no shine on a puddle (blown up) or a half-formed blob
-            shine = _mix_rgb(ACCENT, "#ffffff", 0.7)
+            shine = _mix_rgb(getattr(self, "_tint", ACCENT), "#ffffff", 0.7)
             sx, sy = round(cx - wt + lean + 3), round(top + 2)
             ImageDraw.Draw(frame).rectangle((sx, sy, sx + 1, sy + 2), fill=shine)
             ImageDraw.Draw(frame).point((sx + 2, sy), fill=shine)
@@ -2139,7 +2141,7 @@ class GooPal(tkinter.Canvas):
         """Emoticon face: ^v^ idle, >v< excited or poked, T_T sad, o w o busy, -v- sleepy.
         Everything is laid out around one centre column so the face never looks lopsided."""
         ink = _rgb_tuple(BLACK)
-        blush = _mix_rgb(ACCENT, "#ff7aa8", 0.55)
+        blush = _mix_rgb(getattr(self, "_tint", ACCENT), "#ff7aa8", 0.55)
         c = round(cx) + round(self._look[0] * 1.2)   # leans a little toward the pointer
         eye_y = round(top + h * 1.0)
         shapes = {
@@ -2153,7 +2155,7 @@ class GooPal(tkinter.Canvas):
         moody = getattr(self, "_angry", 0) or getattr(self, "_sulk", 0) or getattr(self, "_smug", 0)
         if self.mood == "sleepy" and not moody:  # little z's float up from the top right
             zee = ((0, 0), (1, 0), (2, 0), (3, 0), (2, 1), (1, 2), (0, 3), (1, 3), (2, 3), (3, 3))
-            z_ink = _mix_rgb(ACCENT, "#ffffff", 0.5)
+            z_ink = _mix_rgb(getattr(self, "_tint", ACCENT), "#ffffff", 0.5)
             for k in range(2):
                 phase = (self._t // 4 + k * 6) % 12
                 zx, zy = round(cx + w * 0.9 + phase * 0.5), round(top + 6 - phase)
@@ -2373,6 +2375,7 @@ class GoopLauncher(ctk.CTk):
         self.build_port_view()
         self.build_settings_view()
         self.on_preset_change(self.preset_var.get())
+        self._build_play_quick_settings()
 
         # --- COLLAPSIBLE ACTIVITY LOG (opens above the status bar) ---
         self.log_body = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER)
@@ -3065,7 +3068,7 @@ class GoopLauncher(ctk.CTk):
         self._resume_animations()
         if name == "🏠 Dashboard" and hasattr(self, "hero_play_btn"):
             self._refresh_dashboard_hero()
-        if name == "📊 Performance" and self.performance_labels:
+        if name == "📊 Performance" and hasattr(self, "perf_list"):
             # Widgets are only redrawn while this page is visible; catch up now
             # (and take a fresh reading, since nothing is sampled while idle elsewhere).
             try:
@@ -3105,7 +3108,13 @@ class GoopLauncher(ctk.CTk):
     def build_dashboard_view(self):
         view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
         self.views["🏠 Dashboard"] = view
-        view.grid_columnconfigure(0, weight=1)
+        view.grid_columnconfigure((0, 1), weight=1, uniform="play")
+        # Left: tiles (Play, quick settings, last session, next up). Right: your GTA VI screenshots.
+        left = ctk.CTkFrame(view, fg_color="transparent")
+        left.grid(row=1, column=0, sticky="nsew", padx=(0, 8), pady=(4, 0))
+        left.grid_columnconfigure((0, 1), weight=1, uniform="tiles")
+        left.grid_rowconfigure(2, weight=1)
+        self.play_left = left
 
         # --- Banner: pixel-art scene with the game title over it ---
         # It hangs full width right under the top bar (the same row the slime ceiling uses on
@@ -3120,12 +3129,12 @@ class GoopLauncher(ctk.CTk):
         self._banner_text = ("Grand Theft Auto VI", "", TEXT_MUTED)
 
         # --- Play bar: the main button plus a few plain facts about your playing ---
-        bar = ctk.CTkFrame(view, fg_color="transparent", corner_radius=0, border_width=0)
-        bar.grid(row=1, column=0, sticky="ew", pady=(4, 22))
+        bar = ctk.CTkFrame(left, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER)
+        bar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         bar.grid_columnconfigure(2, weight=1)
         if Image is not None:
             # A slime blob with drips; animated by the banner's timer.
-            self.hero_play_btn = GooButton(bar, "▶   Play", self._hero_primary_action, bg=BLACK,
+            self.hero_play_btn = GooButton(bar, "▶   Play", self._hero_primary_action, bg=CARD_BG,
                                            font=(UI_FONT, 18, "bold"))
             self.hero_play_btn.grid(row=0, column=0, padx=(12, 4), pady=(10, 8), sticky="n")
         else:
@@ -3161,19 +3170,26 @@ class GoopLauncher(ctk.CTk):
             value.pack(anchor="w")
             self.hero_stats[key] = value
 
+        # Quick settings tile; filled by _build_play_quick_settings once the Launch settings exist.
+        self.play_quick_card = ctk.CTkFrame(left, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER)
+        self.play_quick_card.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 12))
 
         # --- Recent sessions ---
-        recent = ctk.CTkFrame(view, fg_color="transparent")
-        recent.grid(row=2, column=0, sticky="ew")
+        recent_card = ctk.CTkFrame(left, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER)
+        recent_card.grid(row=2, column=0, sticky="nsew", padx=(0, 6))
+        recent_card.grid_columnconfigure(0, weight=1)
+        recent = ctk.CTkFrame(recent_card, fg_color="transparent")
+        recent.grid(row=0, column=0, sticky="nsew", padx=14, pady=(10, 12))
         recent.grid_columnconfigure(0, weight=1)
-        self._play_heading(recent, "Last session", "All sessions", lambda: self.switch_view("📊 Performance"))
+        self._play_heading(recent, "Last session", "All", lambda: self.switch_view("📊 Performance"))
         self.play_sessions_list = ctk.CTkFrame(recent, fg_color="transparent", height=1)
         self.play_sessions_list.grid(row=1, column=0, sticky="ew")
         self.play_sessions_list.grid_columnconfigure(1, weight=1)
         self._play_sessions_key = None
         # The Play page no longer lists setup state; these keep the tones for Setup's status dots.
         self.hero_chips, self._chip_dots, self._chip_tones = {}, {}, {}
-        self._build_play_extras(view)
+        self._build_play_extras(left)
+        self._build_play_overview(view)
 
     # ---------- Play page, bottom: handy shortcuts + Goop's slime buddy ----------
     # He's a pet, not a help desk: little reactions, no tips.
@@ -3219,14 +3235,14 @@ class GoopLauncher(ctk.CTk):
     )
 
     def _build_play_extras(self, view):
-        bottom = ctk.CTkFrame(view, fg_color="transparent")
-        bottom.grid(row=3, column=0, sticky="ew", pady=(18, 0))
+        bottom = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER)
+        bottom.grid(row=2, column=1, sticky="nsew", padx=(6, 0))
         bottom.grid_columnconfigure(0, weight=1)
 
         # Next up: only what's worth doing right now (from setup, shaders, backups and the last session).
         handy = ctk.CTkFrame(bottom, fg_color="transparent")
-        handy.grid(row=0, column=0, sticky="nsew")
-        handy.grid_columnconfigure((0, 1), weight=1, uniform="handy")
+        handy.grid(row=0, column=0, sticky="nsew", padx=14, pady=(10, 4))
+        handy.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(handy, text="Next up", text_color=TEXT, anchor="w",
                      font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).grid(row=0, column=0, sticky="w", pady=(0, 8))
         if not hasattr(self, "_icon_zoom"):
@@ -3247,7 +3263,7 @@ class GoopLauncher(ctk.CTk):
         for index, (key, icon, title, action) in enumerate(tiles):
             tile = ctk.CTkFrame(handy, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER,
                                 cursor="hand2")
-            tile.grid(row=1 + index // 2, column=index % 2, sticky="ew", padx=(0 if index % 2 == 0 else 6, 6 if index % 2 == 0 else 0), pady=(0, 10))
+            tile.grid(row=1 + index, column=0, sticky="ew", pady=(0, 8))
             tile.grid_columnconfigure(1, weight=1)
             image = self._pixel_icon(icon, ACCENT)
             glyph = tkinter.Label(tile, image=image, bg=CARD_BG, borderwidth=0)
@@ -3627,12 +3643,12 @@ class GoopLauncher(ctk.CTk):
                 tile, name, status = tiles[key]
                 name.configure(text=title)
                 status.configure(text=detail)
-                tile.grid(row=1 + index // 2, column=index % 2, padx=(0, 6) if index % 2 == 0 else (6, 0))
+                tile.grid(row=1 + index, column=0)
                 shown.add(key)
             for key, (tile, _name, _status) in tiles.items():
                 if key not in shown:
                     tile.grid_remove()
-            self._play_all_clear.grid(row=1, column=0, columnspan=2, sticky="w") if not todo else self._play_all_clear.grid_remove()
+            self._play_all_clear.grid(row=1, column=0, sticky="w") if not todo else self._play_all_clear.grid_remove()
 
         pal = getattr(self, "goo_pal", None)
         if pal is None:
@@ -3719,17 +3735,242 @@ class GoopLauncher(ctk.CTk):
                 trend = ("Same as the time before", TEXT_MUTED)
             else:
                 trend = ("", TEXT_MUTED)
+            if fps is None and low is None:
+                note = ctk.CTkLabel(self.play_sessions_list, text="No FPS numbers for it yet. Turn on MangoHud under Quick settings → More → While you play to see dips and stutter.",
+                                    text_color=TEXT_FAINT, font=(UI_FONT, 12), anchor="w", justify="left")
+                note.grid(row=0, column=0, columnspan=4, sticky="w")
+                # Wrap to the card's width (wraplength is in unscaled units, like the widget sizes).
+                holder = self.play_sessions_list
+                wrap = lambda _e=None, n=note: n.winfo_exists() and n.configure(
+                    wraplength=max(120, int(holder.winfo_width() / n._get_widget_scaling()) - 8))
+                holder.bind("<Configure>", wrap)
+                self.after_idle(wrap)
+                continue
             cells = (
                 (f"Dips to {low:.0f} FPS" if low is not None else "Dips: —", TEXT, "w"),
                 (f"Under 30 FPS {slow:.0f}% of the time" if slow is not None else "", TEXT_MUTED, "w"),
                 (f"GPU peaked at {temp:.0f}°C" if temp is not None else "", TEXT_MUTED, "e"),
                 trend[:1] + (trend[1], "e"),
             )
-            for column, (text, color, anchor) in enumerate(cells):
-                ctk.CTkLabel(self.play_sessions_list, text=text, text_color=color, font=(UI_FONT, 13), anchor=anchor).grid(
-                    row=index * 2, column=column, sticky=anchor, padx=(0 if column == 0 else 18, 0), pady=9)
-            ctk.CTkFrame(self.play_sessions_list, height=1, fg_color=DIVIDER).grid(row=index * 2 + 1, column=0, columnspan=4, sticky="ew")
+            for line, (text, color, _anchor) in enumerate(cell for cell in cells if cell[0]):
+                ctk.CTkLabel(self.play_sessions_list, text=text, text_color=color, font=(UI_FONT, 13), anchor="w",
+                             height=22).grid(row=line, column=0, columnspan=4, sticky="w")
 
+    # ---------- Play page, right column: your GTA VI screenshots ----------
+    PLAY_SHOTS = 4  # one large, all four in the strip under it
+    SHOT_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+
+    def _build_play_overview(self, view):
+        shots = self.play_shots_card = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER)
+        shots.grid(row=1, column=1, sticky="nsew", padx=(8, 0), pady=(4, 0))
+        shots.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(shots, text="Screenshots", text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).grid(row=0, column=0, sticky="w", padx=14, pady=(10, 4))
+        ctk.CTkButton(shots, text="Open folder  →", width=10, height=26, fg_color="transparent", hover_color=HOVER_BG,
+                      text_color=TEXT_FAINT, font=(UI_FONT, 12), command=self._open_shots_folder).grid(row=0, column=1, sticky="e", padx=8, pady=(8, 4))
+        # The big picture; a tkinter.Label so it can hold a PhotoImage (no PIL.ImageTk here).
+        self.play_shot_big = tkinter.Label(shots, bg=INPUT_BG, fg=TEXT_FAINT, borderwidth=0, cursor="hand2",
+                                           font=_pixel_font((UI_FONT, 12)), justify="center")
+        self.play_shot_big.grid(row=1, column=0, columnspan=2, sticky="ew", padx=14)
+        self.play_shot_big.bind("<Button-1>", lambda _e: self._open_featured_shot())
+        self.play_shots_grid = ctk.CTkFrame(shots, fg_color="transparent", height=1)
+        self.play_shots_grid.grid(row=2, column=0, columnspan=2, sticky="ew", padx=10, pady=(6, 12))
+        self.play_shots_grid.grid_columnconfigure(tuple(range(self.PLAY_SHOTS)), weight=1, uniform="shots")
+        shots.bind("<Configure>", lambda _e: self._shots_resized())
+        self._shots_key = None
+        self._shots_checked = 0.0
+        self._shots_busy = False
+        self._shots_resize_after = None
+        self._shot_images = []
+        self._shot_thumbs = []  # [(path, big PhotoImage, small PhotoImage, strip Label)]
+        self._shot_featured = None
+
+    def _shots_resized(self):
+        if self._shots_resize_after:
+            self.after_cancel(self._shots_resize_after)
+        self._shots_resize_after = self.after(300, lambda: self._schedule_shots_scan(force=True))
+
+    def _build_play_quick_settings(self):
+        """Console, resolution and graphics preset next to Play, sharing the Launch settings' values."""
+        card = getattr(self, "play_quick_card", None)
+        if card is None or not hasattr(self, "graphics_preset_var"):
+            return
+        menus = (("Console", CONSOLE_OPTIONS, self.console_var, None),
+                 ("Resolution", RESOLUTION_OPTIONS, self.res_var, None),
+                 ("Graphics", list(GRAPHICS_PRESETS.keys()), self.graphics_preset_var,
+                  lambda _value: (self._update_graphics_preset_hint(), self.save_config())))
+        self.play_quick_menus = {}
+        for index, (title, values, variable, command) in enumerate(menus):
+            pad = (14 if index == 0 else 6, 14 if index == 2 else 6)
+            ctk.CTkLabel(card, text=title, text_color=TEXT_FAINT, anchor="w", font=(UI_FONT, 11), height=16).grid(
+                row=1, column=index, sticky="w", padx=pad)
+            menu = ctk.CTkOptionMenu(card, values=values, variable=variable, fg_color=INPUT_BG, button_color=SURFACE_2,
+                                     width=60, height=32, command=command or (lambda _value: self.save_config()))
+            menu.grid(row=2, column=index, sticky="ew", padx=pad, pady=(2, 14))
+            self.play_quick_menus[title] = menu
+        card.grid_columnconfigure((0, 1, 2), weight=1, uniform="quick")
+        ctk.CTkLabel(card, text="Quick settings", text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).grid(row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(10, 4))
+        ctk.CTkButton(card, text="More  →", width=10, height=26, fg_color="transparent", hover_color=HOVER_BG,
+                      text_color=TEXT_FAINT, font=(UI_FONT, 12),
+                      command=lambda: self.switch_view("🧰 Setup", section="launch")).grid(row=0, column=2, sticky="e", padx=8, pady=(8, 4))
+        self._sync_play_quick_settings()
+
+    def _sync_play_quick_settings(self):
+        """Grey out what the selected port ignores, the same as on the Launch page."""
+        menus = getattr(self, "play_quick_menus", None)
+        if not menus:
+            return
+        menus["Resolution"].configure(state=self.res_menu.cget("state"))
+        menus["Graphics"].configure(state="normal" if getattr(self, "_graphics_presets_supported", True) else "disabled")
+
+    def _refresh_play_overview(self, items):
+        if not hasattr(self, "play_shots_grid"):
+            return
+        self._play_session_spans = []
+        for item in items or []:
+            try:
+                start = datetime.fromisoformat(str(item.get("started_at", "")).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+            self._play_session_spans.append((start, start + float(item.get("duration_seconds") or 0) + 60))
+        if time.monotonic() - self._shots_checked > 20:  # this runs every second; the folders rarely change
+            self._schedule_shots_scan()
+
+    def _shot_folders(self):
+        """Where screenshots end up on Linux: the desktop's Screenshots folder and Steam's (F12)."""
+        pictures = os.path.expanduser("~/Pictures")
+        try:
+            out = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True, text=True, timeout=2).stdout.strip()
+            pictures = out or pictures
+        except (OSError, subprocess.SubprocessError):
+            pass
+        folders = [os.path.join(pictures, "Screenshots"), pictures]
+        folders += glob.glob(os.path.expanduser("~/.local/share/Steam/userdata/*/760/remote/*/screenshots"))
+        folders += glob.glob(os.path.expanduser("~/.steam/steam/userdata/*/760/remote/*/screenshots"))
+        seen, result = set(), []
+        for folder in folders:
+            real = os.path.realpath(folder)
+            if os.path.isdir(real) and real not in seen:
+                seen.add(real)
+                result.append(folder)
+        return result
+
+    def _open_shots_folder(self):
+        folders = self._shot_folders()
+        if folders:
+            self._open_with_desktop(folders[0])
+        else:
+            self.log("No screenshots folder found yet. Take one with Print Screen (or F12 in Steam) first.")
+
+    def _open_featured_shot(self):
+        if self._shot_featured:
+            self._open_with_desktop(self._shot_featured)
+
+    def _schedule_shots_scan(self, force=False):
+        if self._shots_busy or not self.play_shot_big.winfo_exists():
+            return
+        if force:
+            self._shots_key = None
+        self._shots_checked = time.monotonic()
+        self._shots_busy = True
+        spans = list(getattr(self, "_play_session_spans", []))
+        width = max(160, self.play_shots_grid.winfo_width())
+        big_w = width - 8
+        small_w = max(60, int(width / self.PLAY_SHOTS) - 10)
+        small_h = int(small_w * 9 / 16)
+        # The big picture takes what's left of the window under the card's title and above the strip,
+        # so the page never needs to scroll; never taller than 16:9.
+        visible = getattr(self.views["🏠 Dashboard"], "_parent_canvas", self.content_area)
+        top = self.play_shots_card.winfo_rooty() - visible.winfo_rooty()
+        room = visible.winfo_height() - top - 40 - (small_h + 24) - 16
+        big_h = max(120, min(int(big_w * 9 / 16), room))
+
+        def worker():
+            try:
+                files = []
+                for folder in self._shot_folders():
+                    try:
+                        names = os.listdir(folder)
+                    except OSError:
+                        continue
+                    for name in names:
+                        if name.lower().endswith(self.SHOT_EXTENSIONS):
+                            path = os.path.join(folder, name)
+                            try:
+                                files.append((os.path.getmtime(path), path))
+                            except OSError:
+                                pass
+                # Only GTA VI: screenshots taken while one of your game sessions was running.
+                chosen = [entry for entry in sorted(set(files), reverse=True)
+                          if any(start <= entry[0] <= end for start, end in spans)][:self.PLAY_SHOTS]
+                key = (tuple(chosen), big_w, big_h)
+                if key == self._shots_key:
+                    return
+                thumbs = []
+                for _mtime, path in chosen:
+                    big = self._shot_thumbnail(path, big_w, big_h)
+                    small = self._shot_thumbnail(path, small_w, small_h)
+                    if big and small:
+                        thumbs.append((path, big, small))
+                self._ui_call(lambda: self._render_shots(key, thumbs, big_w, big_h, small_h))
+            finally:
+                self._shots_busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @staticmethod
+    def _shot_thumbnail(path, width, height):
+        """A 16:9 center-cropped PNG thumbnail as base64 (Tk shows PNG itself; PIL.ImageTk is missing here)."""
+        if Image is None:
+            return None
+        try:
+            with Image.open(path) as image:
+                image = image.convert("RGB")
+                ratio = max(width / image.width, height / image.height)
+                image = image.resize((max(1, round(image.width * ratio)), max(1, round(image.height * ratio))), Image.LANCZOS)
+                left, top = (image.width - width) // 2, (image.height - height) // 2
+                image = image.crop((left, top, left + width, top + height))
+                buffer = io.BytesIO()
+                image.save(buffer, format="PNG")
+                return base64.b64encode(buffer.getvalue())
+        except Exception:
+            return None
+
+    def _render_shots(self, key, thumbs, big_w, big_h, small_h):
+        self._shots_key = key
+        self.play_shot_big.configure(image="")  # let go of the old picture before it's freed
+        for widget in self.play_shots_grid.winfo_children():
+            widget.destroy()
+        self._shot_thumbs = []
+        if not thumbs:
+            self._shot_featured = None
+            # An empty 16:9 box the size the picture would be, with how to fill it.
+            blank = tkinter.PhotoImage(width=big_w, height=big_h + small_h + 6)  # also fills the empty strip
+            self._shot_images = [blank]
+            self.play_shot_big.configure(
+                image=blank, compound="center", cursor="arrow",
+                text="Screenshots you take while playing GTA VI show up here.\n\nPress Print Screen in-game (or F12 with Steam).")
+            return
+        self.play_shot_big.configure(text="", cursor="hand2")
+        for index, (path, big, small) in enumerate(thumbs):
+            big_img, small_img = tkinter.PhotoImage(data=big), tkinter.PhotoImage(data=small)
+            cell = tkinter.Label(self.play_shots_grid, image=small_img, bg=CARD_BG, borderwidth=0, cursor="hand2",
+                                 highlightthickness=2, highlightbackground=CARD_BORDER)
+            cell.grid(row=0, column=index, padx=4)
+            cell.bind("<Button-1>", lambda _e, i=index: self._feature_shot(i))
+            self._shot_thumbs.append((path, big_img, small_img, cell))
+        self._feature_shot(0)
+
+    def _feature_shot(self, index):
+        """Show one screenshot large and ring its thumbnail."""
+        if not 0 <= index < len(self._shot_thumbs):
+            return
+        path, big_img, _small, _cell = self._shot_thumbs[index]
+        self._shot_featured = path
+        self.play_shot_big.configure(image=big_img)
+        for other, (_p, _b, _s, cell) in enumerate(self._shot_thumbs):
+            cell.configure(highlightbackground=ACCENT if other == index else CARD_BORDER)
 
     # ==================== SHADER PRE-COMPILER ====================
     # How it works (the same approach Steam uses on Linux):
@@ -4087,11 +4328,11 @@ class GoopLauncher(ctk.CTk):
         # Ordered from what everyone needs to what few people touch.
         ("game", "GAME", "Game", "Where GTA VI is installed"),
         ("port", "GAME", "Port", "The Linux version that runs it"),
-        ("launch", "GAME", "Launch", "Console, Proton and tracking"),
+        ("launch", "GAME", "Launch", "Console, Proton, Steam"),
         ("shaders", "GAME", "Shaders", "Less stutter while you play"),
         ("saves", "FILES", "Saves", "Save folder and backups"),
         ("folders", "FILES", "Folders", "Open any Goop or game folder"),
-        ("look", "GOOP", "Appearance", "Colors and app menu"),
+        ("look", "GOOP", "Appearance", "Colors and text style"),
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
         ("advanced", "HELP", "Advanced", "Build options and environment"),
     )
@@ -5006,6 +5247,7 @@ class GoopLauncher(ctk.CTk):
             if label is not None and label.cget("text") != value:
                 label.configure(text=value)
         self._render_play_sessions(items)
+        self._refresh_play_overview(items)
         self._update_play_extras(running_game, game_ok and runner_ok, not (game_ok and runner_ok) and not scanning,
                                  fps, total)
 
@@ -5040,6 +5282,7 @@ class GoopLauncher(ctk.CTk):
             return
         self.graphics_preset_menu.configure(state="normal" if self._graphics_presets_supported else "disabled")
         self._update_graphics_preset_hint()
+        self._sync_play_quick_settings()
 
     def _update_graphics_preset_hint(self, *_args):
         if not hasattr(self, "graphics_preset_hint"):
@@ -5168,90 +5411,502 @@ class GoopLauncher(ctk.CTk):
             self.save_config()
 
     # ==================== VIEW 2: PERFORMANCE ====================
+    # ==================== PERFORMANCE PAGE ====================
+    # Left: your sessions as cards (a stripe in the session's rating color). Right: the picked
+    # session: a pixel-block FPS graph you can point at, what your PC was doing (goo bars, like
+    # the Ports page), and Goop, colored and talking by how well it ran.
+    PERF_RATING_COLORS = {"smooth": None, "okay": "#b8e05a", "rough": "#ff9a4a", "none": None}  # None = ACCENT / faint
+    PERF_MAX_CARDS = 60
+
+    def _perf_color(self, rating):
+        if rating == "smooth":
+            return ACCENT
+        if rating == "none":
+            return TEXT_FAINT
+        return self.PERF_RATING_COLORS[rating]
+
     def build_performance_view(self):
-        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
+        view = ctk.CTkFrame(self.content_area, fg_color="transparent", corner_radius=0)
         self.views["📊 Performance"] = view
-        view.grid_columnconfigure(0, weight=1)
-        self.page_header(
-            view, "Performance",
-            "Live stats while you play, and how each session went."
-        )
+        view.grid_columnconfigure(1, weight=1)
+        view.grid_rowconfigure(0, weight=1)
 
-        # --- Session status strip ---
-        session_card = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=22, border_width=1, border_color=CARD_BORDER)
-        session_card.grid(row=2, column=0, sticky="ew", pady=(0, 16))
-        session_card.grid_columnconfigure(0, weight=1)
-        self.performance_session_label = ctk.CTkLabel(
-            session_card, text="No GTA VI session recorded yet.",
-            font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold"), text_color=TEXT_MUTED, anchor="w"
-        )
-        self.performance_session_label.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 0))
-        self.performance_session_detail = ctk.CTkLabel(
-            session_card, text="Start GTA VI from the Play page to collect session data.",
-            font=(UI_FONT, 12), text_color=TEXT_FAINT, anchor="w"
-        )
-        self.performance_session_detail.grid(row=1, column=0, sticky="ew", padx=18, pady=(2, 14))
-        ctk.CTkButton(
-            session_card, text="Session files", width=10, height=30, fg_color="transparent",
-            text_color=TEXT_FAINT, hover_color=HOVER_BG, font=(UI_FONT, 12), command=self.open_performance_history
-        ).grid(row=0, column=1, rowspan=2, padx=14)
+        # --- Left: session cards ---
+        left = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=22, border_width=1, border_color=CARD_BORDER, width=300)
+        left.grid(row=0, column=0, sticky="nsw", padx=(0, 16))
+        left.grid_propagate(False)
+        left.grid_columnconfigure(0, weight=1)
+        left.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(left, text="Sessions", text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold")).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 6))
+        self.perf_list = ctk.CTkScrollableFrame(left, fg_color="transparent", corner_radius=0)
+        self.perf_list.grid(row=1, column=0, sticky="nsew", padx=(8, 4), pady=(0, 12))
+        self.perf_list.grid_columnconfigure(0, weight=1)
+        self._perf_cards = {}
+        self._perf_cards_key = None
 
-        # --- Live readings: one quiet card, game on the first row, hardware on the second ---
-        metrics_frame = self.create_card(view, None, 3)
-        for col in range(5):
-            metrics_frame.grid_columnconfigure(col, weight=1, uniform="performance_metrics")
-        metric_specs = [
-            ("fps", "FPS"), ("fps_avg", "Session average"), ("mango_1_low", "1% low"), ("frame", "Frame pacing"),
-            ("game_mem", "Game memory"), ("gpu", "GPU load"), ("gpu_temp", "GPU temp"), ("vram", "Video memory"),
-            ("cpu", "CPU load"), ("ram", "System RAM"),
-        ]
-        for index, (key, title) in enumerate(metric_specs):
-            row, col = divmod(index, 5)
-            cell = ctk.CTkFrame(metrics_frame, fg_color="transparent")
-            cell.grid(row=row, column=col, sticky="nw", padx=(18, 6), pady=(16 if row == 0 else 6, 4 if row == 0 else 2))
-            ctk.CTkLabel(cell, text=title, font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w", height=16).pack(anchor="w")
-            value_label = ctk.CTkLabel(cell, text="—", font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold"),
-                                       text_color=TEXT, anchor="w", height=24)
-            value_label.pack(anchor="w")
-            # Each reading's detail text (filled by the update code) shows in the hint line on hover.
-            detail_label = ctk.CTkLabel(cell, text="", font=(UI_FONT, 10), text_color=TEXT_MUTED)
-            self.performance_labels[key] = (value_label, detail_label)
-            for widget in (cell, *cell.winfo_children()):
-                widget.bind("<Enter>", lambda _event, t=title, d=detail_label: self.perf_hint.configure(text=f"{t}: {d.cget('text')}"))
-                widget.bind("<Leave>", lambda _event: self.perf_hint.configure(text=""))
-        self.perf_hint = ctk.CTkLabel(metrics_frame, text="", font=(UI_FONT, 11), text_color=TEXT_MUTED, anchor="w", height=18)
-        self.perf_hint.grid(row=2, column=0, columnspan=5, sticky="w", padx=18, pady=(2, 10))
+        # --- Right: the picked session ---
+        right = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=22, border_width=1, border_color=CARD_BORDER)
+        right.grid(row=0, column=1, sticky="nsew")
+        right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(1, weight=1)
+        head = ctk.CTkFrame(right, fg_color="transparent")
+        head.grid(row=0, column=0, sticky="ew", padx=24, pady=(18, 10))
+        head.grid_columnconfigure(1, weight=1)
+        self.perf_title = ctk.CTkLabel(head, text="", anchor="w", font=ctk.CTkFont(family=UI_FONT, size=24, weight="bold"))
+        self.perf_title.grid(row=0, column=0, sticky="w")
+        self.perf_meta = ctk.CTkLabel(head, text="", anchor="w", text_color=TEXT_FAINT, font=(UI_FONT, 15))
+        self.perf_meta.grid(row=0, column=1, sticky="w", padx=(14, 0))
+        self.perf_score = ctk.CTkLabel(head, text="", anchor="e", text_color=TEXT_FAINT,
+                                       font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold"))
+        self.perf_score.grid(row=0, column=2, sticky="e")
 
-        # --- Insights ---
-        insights_card = self.create_card(view, "Insights", 5)
-        insights_card.grid_columnconfigure(0, weight=1)
-        self.insights_context = ctk.CTkLabel(
-            insights_card, text="", font=(UI_FONT, 12), text_color=TEXT_FAINT, anchor="w"
-        )
-        self.insights_context.grid(row=1, column=0, sticky="ew", padx=15, pady=(0, 8))
-        self.insights_body = ctk.CTkFrame(insights_card, fg_color="transparent")
-        self.insights_body.grid(row=2, column=0, sticky="ew", padx=15, pady=(0, 14))
-        self.insights_body.grid_columnconfigure(0, weight=1)
-        self._insights_signature = None
-        self._live_insights_tick = 0
+        self.perf_graph = Canvas(right, bg=INPUT_BG, highlightthickness=0, borderwidth=0, height=260)
+        self.perf_graph.grid(row=1, column=0, sticky="nsew", padx=24)
+        self.perf_graph.bind("<Configure>", lambda _e: self._perf_draw_graph())
+        self.perf_graph.bind("<Motion>", self._perf_graph_hover)
+        self.perf_graph.bind("<Leave>", lambda _e: self.perf_graph.delete("hover"))
 
-        # --- Session history ---
-        history_card = self.create_card(view, "Your sessions", 6, "Click a session to see its insights.")
-        history_card.grid_columnconfigure(0, weight=1)
-        self.history_chart = Canvas(history_card, height=150, bg=CARD_BG, highlightthickness=0, borderwidth=0)
-        self.history_chart.grid(row=1, column=0, sticky="ew", padx=12, pady=(4, 6))
-        self.history_chart.bind("<Configure>", lambda _event: self._draw_history_chart())
-        self.history_list = ctk.CTkFrame(history_card, fg_color="transparent")
-        self.history_list.grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 12))
-        self.history_list.grid_columnconfigure(0, weight=1)
+        bottom = ctk.CTkFrame(right, fg_color="transparent")
+        bottom.grid(row=2, column=0, sticky="ew", padx=24, pady=(18, 18))
+        bottom.grid_columnconfigure(0, weight=1)
+        self.perf_meters = Canvas(bottom, bg=CARD_BG, highlightthickness=0, borderwidth=0, height=5 * 30)
+        self.perf_meters.grid(row=0, column=0, sticky="sew", padx=(0, 24))
+        self.perf_meters.bind("<Configure>", lambda _e: self._perf_draw_meters())
+
+        goop = ctk.CTkFrame(bottom, fg_color="transparent", width=240)
+        goop.grid(row=0, column=1, sticky="se")
+        self.perf_say = ctk.CTkLabel(goop, text="", wraplength=210, justify="left", anchor="w", corner_radius=12,
+                                     fg_color=SURFACE_2, text_color=TEXT, font=(UI_FONT, 14))
+        self.perf_say.grid(row=0, column=0, sticky="e", ipadx=10, ipady=8)
+        # The speech box's stepped pixel tail, pointing down at Goop.
+        self._perf_tail = [tkinter.Frame(goop, width=12, height=6, bg=SURFACE_2, borderwidth=0),
+                           tkinter.Frame(goop, width=6, height=6, bg=SURFACE_2, borderwidth=0)]
+        self._perf_tail[0].grid(row=1, column=0, sticky="e", padx=(0, 60))
+        self._perf_tail[1].grid(row=2, column=0, sticky="e", padx=(0, 60))
+        self.perf_pal = None
+        if Image is not None:
+            self.perf_pal = GooPal(goop, CARD_BG)
+            self.perf_pal._tint = TEXT_FAINT
+            self.perf_pal._perf_color = TEXT_FAINT
+            self.perf_pal._cel = GooCel(TEXT_FAINT, BLACK)
+            self.perf_pal._pool_cel = GooCel(_blend(TEXT_FAINT, BLACK, 0.35), BLACK)
+            self.perf_pal.grid(row=3, column=0, sticky="e", pady=(2, 0))
+        self._perf_pal_after = None
+
         self._selected_history_path = None
-
+        self._perf_selected_live = False
+        self._perf_view = None  # what the right side shows: a dict built by _perf_session_view
+        self._perf_live_tick = 0
         self.refresh_benchmark_history()
-        self._render_performance_metrics({})
+
+    # ----- data -----
+    def _perf_rating(self, summary):
+        num = self._safe_number
+        avg = num(summary.get("benchmark_fps_average"))
+        slow = num(summary.get("fps_below_30_pct")) or 0.0
+        if avg is None:
+            return "none"
+        if avg >= 50 and slow < 5:
+            return "smooth"
+        if avg < 36 or slow >= 15:
+            return "rough"
+        return "okay"
+
+    def _perf_session_view(self, summary, live=False):
+        """Everything the right side needs for one session, worked out once."""
+        session = summary.get("session") or {}
+        num = self._safe_number
+        fps = []
+        for item in session.get("fps_samples") or []:
+            if isinstance(item, dict) and num(item.get("fps")) is not None:
+                fps.append((float(num(item.get("elapsed_seconds")) or 0.0), float(item["fps"])))
+        hw = [item for item in (session.get("hardware_samples") or []) if isinstance(item, dict)]
+        values = sorted(v for _t, v in fps)
+        median = values[len(values) // 2] if values else 0.0
+        hitch_line = max(20.0, median * 0.6)
+        ident = session.get("hardware_identity") or summary.get("hardware_identity") or {}
+        peak = lambda key: max((num(item.get(key)) for item in hw if num(item.get(key)) is not None), default=None)
+        gib = 1024 ** 3
+        vram_total = (num(ident.get("gpu_vram_bytes")) or 0) / gib or None
+        ram_total = (num(ident.get("system_ram_bytes")) or 0) / gib or None
+        vram = peak("vram_used_bytes")
+        ram = peak("ram_used_bytes")
+        launch = session.get("launch_configuration") or {}
+        return {
+            "summary": summary, "live": live, "rating": self._perf_rating(summary),
+            "fps": fps, "hw": hw, "hitch_line": hitch_line,
+            "hitches": sum(1 for _t, v in fps if v < hitch_line),
+            "avg": num(summary.get("benchmark_fps_average")),
+            "duration": num(summary.get("duration_seconds")) or (fps[-1][0] if fps else 0.0),
+            "gpu": peak("gpu_percent"), "temp": peak("gpu_temp_c"), "cpu": peak("cpu_percent"),
+            "vram": vram / gib if vram else None, "vram_total": vram_total,
+            "ram": ram / gib if ram else None, "ram_total": ram_total,
+            "setup": " ".join(str(part) for part in (launch.get("console"), launch.get("resolution")) if part),
+        }
+
+    # ----- left: session cards -----
+    def _render_history_list(self):
+        if not hasattr(self, "perf_list"):
+            return
+        items = self.benchmark_history_items[:self.PERF_MAX_CARDS]
+        live = self._live_session_summary()
+        key = (bool(live), tuple(item.get("path") for item in items))
+        if key != self._perf_cards_key:
+            self._perf_cards_key = key
+            for widget in self.perf_list.winfo_children():
+                widget.destroy()
+            self._perf_cards = {}
+            entries = ([("__live__", live)] if live else []) + [(item.get("path"), item) for item in items]
+            if not entries:
+                ctk.CTkLabel(self.perf_list, text="Nothing yet. Each time you play,\nthe session shows up here.",
+                             text_color=TEXT_FAINT, justify="left", anchor="w", font=(UI_FONT, 13)).grid(row=0, column=0, sticky="w", padx=8, pady=8)
+            for row, (path, summary) in enumerate(entries):
+                self._perf_cards[path] = self._perf_build_card(row, path, summary)
+        for path, (card, stripe, number, color) in self._perf_cards.items():
+            picked = (path == "__live__") if getattr(self, "_perf_selected_live", False) else (path == self._selected_history_path)
+            card.configure(fg_color=SURFACE_2 if picked else INPUT_BG, border_color=color if picked else INPUT_BG)
+
+    def _perf_build_card(self, row, path, summary):
+        is_live = path == "__live__"
+        rating = self._perf_rating(summary)
+        color = self._perf_color(rating)
+        card = ctk.CTkFrame(self.perf_list, fg_color=INPUT_BG, corner_radius=14, border_width=2, border_color=INPUT_BG, cursor="hand2")
+        card.grid(row=row, column=0, sticky="ew", pady=(0, 8))
+        card.grid_columnconfigure(1, weight=1)
+        stripe = tkinter.Frame(card, width=8, bg=color, borderwidth=0, cursor="hand2")
+        stripe.grid(row=0, column=0, rowspan=2, sticky="ns", padx=(4, 0), pady=6)
+        when = "Playing now" if is_live else self._friendly_date(summary.get("started_at", ""))
+        sub = f"{summary.get('port', 'GTA VI')} · {self._short_duration(summary.get('duration_seconds'))}"
+        avg = self._safe_number(summary.get("benchmark_fps_average"))
+        day = ctk.CTkLabel(card, text=when, anchor="w", text_color=ACCENT if is_live else TEXT, height=20,
+                           font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold"))
+        day.grid(row=0, column=1, sticky="sw", padx=12, pady=(8, 0))
+        info = ctk.CTkLabel(card, text=sub, anchor="w", text_color=TEXT_FAINT, height=16, font=(UI_FONT, 12))
+        info.grid(row=1, column=1, sticky="nw", padx=12, pady=(0, 8))
+        number = ctk.CTkLabel(card, text=f"{avg:.0f}" if avg is not None else "—", text_color=color, height=26,
+                              font=ctk.CTkFont(family=MONO_FONT, size=22, weight="bold"))
+        number.grid(row=0, column=2, sticky="se", padx=(4, 14), pady=(6, 0))
+        unit = ctk.CTkLabel(card, text="avg FPS", text_color=TEXT_FAINT, height=14, font=(UI_FONT, 10))
+        unit.grid(row=1, column=2, sticky="ne", padx=(4, 14), pady=(0, 8))
+        for widget in (card, stripe, day, info, number, unit):
+            widget.bind("<Button-1>", lambda _e, p=path: self.select_history_session(None if p == "__live__" else p, live=p == "__live__"))
+        return card, stripe, number, color
+
+    def select_history_session(self, path, live=False):
+        self._selected_history_path = path
+        self._perf_selected_live = live
+        self._render_history_list()
+        self._perf_show_selected()
+
+    def _update_history_views(self, select_newest=False):
+        if not hasattr(self, "perf_list"):
+            return
+        paths = [item.get("path") for item in self.benchmark_history_items]
+        if select_newest or self._selected_history_path not in paths:
+            self._selected_history_path = paths[0] if paths else None
+            self._perf_selected_live = False
+        self._render_history_list()
+        self._perf_show_selected()
+
+    def _update_insights_panel(self, force=False):
+        """Kept for the live refresh: redraw the picked session (the live one updates as you play)."""
+        if hasattr(self, "perf_list"):
+            self._render_history_list()
+            if getattr(self, "_perf_selected_live", False):
+                self._perf_show_selected()
+
+    # ----- right: the picked session -----
+    def _perf_show_selected(self):
+        live = self._live_session_summary() if getattr(self, "_perf_selected_live", False) else None
+        summary = live or getattr(self, "benchmark_session_paths", {}).get(self._selected_history_path)
+        if summary is None:
+            self._perf_view = None
+            self.perf_title.configure(text="No sessions yet", text_color=TEXT)
+            self.perf_meta.configure(text="Play GTA VI from the Play page and Goop records how it ran.")
+            self.perf_score.configure(text="")
+        else:
+            view = self._perf_view = self._perf_session_view(summary, live=live is not None)
+            color = self._perf_color(view["rating"])
+            self.perf_title.configure(text="Playing now" if view["live"] else self._friendly_date(summary.get("started_at", "")),
+                                      text_color=color if view["rating"] != "none" else TEXT)
+            meta = [summary.get("port", "GTA VI"), self._short_duration(view["duration"]), view["setup"]]
+            self.perf_meta.configure(text=" · ".join(part for part in meta if part))
+            if view["avg"] is not None:
+                self.perf_score.configure(text=f"{view['avg']:.0f} avg FPS  ·  {view['hitches']} hitches", text_color=color)
+            else:
+                self.perf_score.configure(text="no FPS readings", text_color=TEXT_FAINT)
+        self._perf_draw_graph()
+        self._perf_draw_meters()
+        self._perf_update_goop()
+
+    # The graph: stacked pixel blocks per time slice, an FPS scale, minutes, the average and the worst dip.
+    def _perf_draw_graph(self):
+        canvas = getattr(self, "perf_graph", None)
+        if canvas is None:
+            return
+        canvas.delete("all")
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        view = self._perf_view
+        if width < 120 or height < 80:
+            return
+        font = _pixel_font((MONO_FONT, 11))
+        if not view or len(view["fps"]) < 2:
+            canvas.create_text(width / 2, height / 2, fill=TEXT_FAINT, font=_pixel_font((UI_FONT, 13)), justify="center",
+                               text="No FPS readings for this session.\nShort sessions (under a minute or so) usually have none.")
+            self._perf_cols = []
+            return
+        k = self.perf_title._get_widget_scaling()
+        left, right, top, bottom = round(44 * k), width - round(10 * k), round(14 * k), height - round(26 * k)
+        from tkinter import font as tkfont
+        measure = tkfont.Font(root=self, font=font)
+        tag_h = measure.metrics("linespace") + 4 * k
+        fps = view["fps"]
+        span = max(view["duration"], fps[-1][0], 1.0)
+        peak = max(v for _t, v in fps)
+        scale = 75 if peak <= 72 else (150 if peak <= 145 else (int(peak / 60) + 1) * 60)
+        y_of = lambda v: bottom - (bottom - top) * min(v, scale) / scale
+        for tick in [v for v in (0, 30, 60, 90, 120, 180, 240) if v <= scale]:
+            y = round(y_of(tick))
+            canvas.create_line(left, y, right, y, fill=_blend(INPUT_BG, TEXT_FAINT, 0.25), dash=() if tick == 0 else (3, 5))
+            if tick:
+                canvas.create_text(left - 8 * k, y, text=str(tick), anchor="e", fill=TEXT_FAINT, font=font)
+        cols = max(12, min(90, int((right - left) // (14 * k))))
+        col_w = (right - left) / cols
+        buckets = [[] for _ in range(cols)]
+        for t, v in fps:
+            buckets[min(cols - 1, int(t / span * cols))].append(v)
+        self._perf_cols = []
+        warn_color = self.PERF_RATING_COLORS["rough"]
+        last = None
+        for index, bucket in enumerate(buckets):
+            value = sum(bucket) / len(bucket) if bucket else last
+            self._perf_cols.append((index, bucket))
+            if value is None:
+                continue
+            last = value
+            color = warn_color if value < 36 else ACCENT
+            x0 = left + index * col_w + 1
+            x1 = left + (index + 1) * col_w - 1
+            step = max(5, round(6 * k))
+            blocks = max(1, int((bottom - y_of(value)) // step))
+            for b in range(blocks):
+                shade = _blend(INPUT_BG, color, 0.3 + 0.7 * (b + 1) / blocks)
+                y1 = bottom - b * step
+                canvas.create_rectangle(x0, y1 - step + 1, x1, y1, fill=shade, outline="")
+        if view["avg"] is not None:
+            y = round(y_of(view["avg"]))
+            canvas.create_line(left, y, right, y, fill=TEXT, width=2, dash=(8, 4))
+            text = f"avg {view['avg']:.0f}"
+            tag_w = measure.measure(text) + 12 * k
+            canvas.create_rectangle(right - tag_w, y - 3 - tag_h, right, y - 3, fill=TEXT, outline="")
+            canvas.create_text(right - tag_w / 2, y - 3 - tag_h / 2, text=text, fill=INPUT_BG, font=font)
+        worst = min(((min(b), i) for i, b in enumerate(buckets) if b), default=None)
+        if worst is not None:
+            value, index = worst
+            x = left + (index + 0.5) * col_w
+            y = y_of(sum(buckets[index]) / len(buckets[index]))
+            text = f"worst {value:.0f}"
+            half = (measure.measure(text) + 12 * k) / 2
+            x = min(max(x, left + half), right - half)
+            canvas.create_rectangle(x - half, y - 6 * k - tag_h, x + half, y - 6 * k, fill=warn_color, outline="")
+            canvas.create_text(x, y - 6 * k - tag_h / 2, text=text, fill=INPUT_BG, font=font)
+        minutes = span / 60
+        step = next((s for s in (1, 2, 5, 10, 15, 30, 60) if minutes / s <= 8), 120)
+        for m in range(0, int(minutes) + 1, step):
+            x = left + (right - left) * (m * 60) / span
+            canvas.create_text(x, height - 12 * k, text=f"{m}m", fill=TEXT_FAINT, font=font, anchor="w" if m == 0 else "center")
+        self._perf_geom = (left, right, top, bottom, col_w, span)
+
+    def _perf_graph_hover(self, event):
+        canvas = self.perf_graph
+        canvas.delete("hover")
+        view, cols = self._perf_view, getattr(self, "_perf_cols", None)
+        if not view or not cols:
+            return
+        left, right, top, bottom, col_w, span = self._perf_geom
+        if not left <= event.x <= right:
+            return
+        index = min(len(cols) - 1, int((event.x - left) / col_w))
+        start = index * col_w / (right - left) * span
+        end = (index + 1) * col_w / (right - left) * span
+        # Detail for the minute around the pointer, so it reads like "minute 11".
+        minute = int(((start + end) / 2) // 60)
+        m0, m1 = minute * 60, minute * 60 + 60
+        values = [v for t, v in view["fps"] if m0 <= t < m1]
+        if not values:
+            return
+        num = self._safe_number
+        hw = [item for item in view["hw"] if m0 <= (num(item.get("elapsed_seconds")) or -1) < m1]
+        gpu = max((num(i.get("gpu_percent")) for i in hw if num(i.get("gpu_percent")) is not None), default=None)
+        vram = max((num(i.get("vram_used_bytes")) for i in hw if num(i.get("vram_used_bytes")) is not None), default=None)
+        hitches = sum(1 for v in values if v < view["hitch_line"])
+        lines = [f"MINUTE {minute + 1}",
+                 f"{min(values):.0f} to {max(values):.0f} FPS" if len(values) > 1 else f"{values[0]:.0f} FPS",
+                 f"{hitches} hitch{'es' if hitches != 1 else ''}" + (f" · GPU {gpu:.0f}%" if gpu is not None else "")]
+        if vram is not None:
+            total = view["vram_total"]
+            lines.append(f"video memory {vram / 1024 ** 3:.1f}" + (f" / {total:.0f} GB" if total else " GB"))
+        x = event.x
+        canvas.create_line(x, top, x, bottom, fill=TEXT, width=2, tags="hover")
+        font = _pixel_font((UI_FONT, 11))
+        k = self.perf_title._get_widget_scaling()
+        line_h = 20 * k
+        from tkinter import font as tkfont
+        box_w = 24 * k + max(tkfont.Font(root=self, font=_pixel_font((UI_FONT, 11, "bold"))).measure(line) for line in lines)
+        box_h = 16 * k + line_h * len(lines)
+        bx = x + 14 if x + 14 + box_w < right else x - 14 - box_w
+        by = top + 6
+        canvas.create_rectangle(bx, by + 4, bx + box_w, by + box_h + 4, fill=_blend(INPUT_BG, "#000000", 0.4), outline="", tags="hover")
+        canvas.create_rectangle(bx, by, bx + box_w, by + box_h, fill=TEXT, outline="", tags="hover")
+        for i, line in enumerate(lines):
+            canvas.create_text(bx + 12 * k, by + 8 * k + line_h * i, text=line, anchor="nw", fill=INPUT_BG,
+                               font=_pixel_font((UI_FONT, 11, "bold")) if i == 0 else font, tags="hover")
+
+    # What your PC was doing: Ports-style goo bars (pixel track, slime fill with light flecks).
+    PERF_ICONS = {
+        "gpu": ("........", "########", "#.####.#", "#.#..#.#", "#.####.#", "########", ".#.#.#..", "........"),
+        "temp": ("...##...", "...##...", "...##...", "...##...", "..####..", ".######.", ".######.", "..####.."),
+        "vram": ("........", "########", "#.#.#.##", "########", "########", "#.#.#.##", ".#.#.#.#", "........"),
+        "cpu": (".#.#.#..", "########", "#......#", "#.####.#", "#.####.#", "#......#", "########", ".#.#.#.."),
+        "ram": ("........", "########", "#.##.###", "########", "#.#.#.##", "########", "..#..#..", "........"),
+    }
+
+    def _perf_draw_meters(self):
+        canvas = getattr(self, "perf_meters", None)
+        if canvas is None:
+            return
+        canvas.delete("all")
+        width = canvas.winfo_width()
+        view = self._perf_view
+        if width < 200:
+            return
+        rows = []
+        if view:
+            v = view
+            rows = [
+                ("gpu", "Graphics card", v["gpu"], 100, f"{v['gpu']:.0f}%" if v["gpu"] is not None else "—", 95),
+                ("temp", "GPU heat", v["temp"], 100, f"{v['temp']:.0f}°C" if v["temp"] is not None else "—", 85),
+                ("vram", "Video memory", v["vram"], v["vram_total"],
+                 (f"{v['vram']:.1f} / {v['vram_total']:.0f} GB" if v["vram_total"] else f"{v['vram']:.1f} GB") if v["vram"] is not None else "—", None),
+                ("cpu", "Processor", v["cpu"], 100, f"{v['cpu']:.0f}%" if v["cpu"] is not None else "—", 95),
+                ("ram", "System memory", v["ram"], v["ram_total"],
+                 (f"{v['ram']:.0f} / {v['ram_total']:.0f} GB" if v["ram_total"] else f"{v['ram']:.0f} GB") if v["ram"] is not None else "—", None),
+            ]
+        hot = self.PERF_RATING_COLORS["rough"]
+        from tkinter import font as tkfont
+        label_font = _pixel_font((UI_FONT, 11))
+        value_font = _pixel_font((MONO_FONT, 11))
+        measure_label = tkfont.Font(root=self, font=label_font)
+        measure_value = tkfont.Font(root=self, font=value_font)
+        u = max(3, round(3 * self.perf_title._get_widget_scaling()))
+        pitch = max(30, measure_label.metrics("linespace") + 4 * u)
+        if int(canvas.cget("height")) != pitch * 5:
+            canvas.configure(height=pitch * 5)
+        icon_w = 8 * u + 2 * u
+        bar_x = icon_w + max([measure_label.measure(r[1]) for r in rows] or [0]) + 4 * u
+        value_w = measure_value.measure("00.0 / 00 GB") + 4 * u
+        bar_w = max(60, width - bar_x - value_w) // u * u
+        for i, (icon, label, value, total, text, limit) in enumerate(rows):
+            y = i * pitch + (pitch - 7 * u) // 2 - 2
+            fraction = (value / total) if (value is not None and total) else None
+            maxed = fraction is not None and (fraction >= 0.95 if limit is None else value >= limit)
+            color = hot if maxed else ACCENT
+            mid = y + 2 + 7 * u / 2
+            for r, line in enumerate(self.PERF_ICONS[icon]):
+                for c, ch in enumerate(line):
+                    if ch == "#":
+                        top = mid - 4 * u + r * u
+                        canvas.create_rectangle(c * u, top, c * u + u, top + u, fill=color, outline="")
+            canvas.create_text(icon_w, mid, text=label, anchor="w", fill=TEXT_FAINT, font=label_font)
+            # Track: a lighter rim around a dark well, 5 pixel rows tall.
+            rim = _blend(SURFACE_2, TEXT_FAINT, 0.3)
+            canvas.create_rectangle(bar_x, y + 2, bar_x + bar_w, y + 2 + 7 * u, fill=rim, outline="")
+            canvas.create_rectangle(bar_x + u, y + 2 + u, bar_x + bar_w - u, y + 2 + 6 * u, fill=SURFACE_2, outline="")
+            if fraction:
+                fill_w = int((bar_w - 2 * u) * min(1.0, fraction)) // u * u
+                canvas.create_rectangle(bar_x + u, y + 2 + u, bar_x + u + fill_w, y + 2 + 6 * u, fill=color, outline="")
+                fleck = _blend(color, "#ffffff", 0.55)
+                rng = random.Random(i * 97 + int(fraction * 1000))
+                for fx in range(bar_x + u, bar_x + u + fill_w - u, u):
+                    if rng.random() < 0.35:
+                        canvas.create_rectangle(fx, y + 2 + u, fx + u * rng.choice((1, 2)), y + 2 + 2 * u, fill=fleck, outline="")
+            canvas.create_text(bar_x + bar_w + 3 * u, mid, text=text, anchor="w", fill=color if maxed else TEXT, font=value_font)
+
+    # Goop: colored by the rating, says something about it in his own (grumpy when it ran badly) way.
+    PERF_LINES = {
+        "smooth": ("Smooth one! {avg} FPS.", "{avg} FPS. I'm basically a genius.", "Butter. Goo butter. {avg} FPS."),
+        "okay": ("Eh. {avg} FPS. Fine, I guess.", "Not bad. Not great. Very medium.", "{avg} FPS. I've seen worse. -_-"),
+        "rough": ("Ugh. {avg} FPS. My goo hurts.", "That was rough. {avg} FPS. >:(", "{avg} FPS? Really? >:("),
+        "none": ("No FPS numbers for this one. Play a bit longer and I'll grade it.",),
+    }
+
+    def _perf_goop_line(self, view):
+        rating = view["rating"]
+        rng = random.Random(str(view["summary"].get("path") or view["summary"].get("started_at")))
+        avg = f"{view['avg']:.0f}" if view["avg"] is not None else "?"
+        parts = [rng.choice(self.PERF_LINES[rating]).format(avg=avg, hitches=view["hitches"])]
+        if rating == "none":
+            return parts[0]
+        vram_full = view["vram"] and view["vram_total"] and view["vram"] / view["vram_total"] >= 0.95
+        gpu_maxed = view["gpu"] is not None and view["gpu"] >= 95
+        cpu_busy = view["cpu"] is not None and view["cpu"] >= 90
+        hot = view["temp"] is not None and view["temp"] >= 85
+        if rating == "smooth":
+            if vram_full:
+                parts.append("Video memory got tight though.")
+            elif hot:
+                parts.append(f"Your GPU got toasty ({view['temp']:.0f}°C).")
+            return " ".join(parts)
+        if gpu_maxed and vram_full:
+            parts.append("Graphics card maxed, video memory stuffed.")
+        elif vram_full:
+            parts.append("Video memory was stuffed.")
+        elif gpu_maxed:
+            parts.append("Your graphics card was maxed.")
+        elif cpu_busy:
+            parts.append("Your processor was busy. Something else running?")
+        if gpu_maxed or vram_full:
+            parts.append("Try a lower Graphics preset." + (" Or don't." if rating == "rough" else ""))
+        elif hot:
+            parts.append(f"And your GPU hit {view['temp']:.0f}°C.")
+        return " ".join(parts)
+
+    def _perf_update_goop(self):
+        view = self._perf_view
+        rating = view["rating"] if view else "none"
+        color = self._perf_color(rating)
+        tint = _blend(SURFACE_2, color, 0.16) if rating != "smooth" else SURFACE_2
+        text = self._perf_goop_line(view) if view else "Go play something. I'll be here. Judging."
+        self.perf_say.configure(text=text, fg_color=tint, text_color=_blend(TEXT, color, 0.25) if rating in ("okay", "rough") else TEXT)
+        for piece in self._perf_tail:
+            piece.configure(bg=tint)
+        pal = self.perf_pal
+        if pal is not None:
+            if getattr(pal, "_perf_color", None) != color:
+                pal._perf_color = color
+                pal._tint = color
+                pal._cel = GooCel(color, BLACK)
+                pal._pool_cel = GooCel(_blend(color, BLACK, 0.35), BLACK)
+                pal._shown_key = None  # his frames are cached by shape; repaint now in the new color
+                pal.__dict__.pop("_frames", None)
+            pal.mood = {"smooth": "idle", "okay": "busy", "rough": "sad"}.get(rating, "idle")
+            self._perf_pal_tick()
+
+    def _perf_pal_tick(self):
+        """Animate Goop only while the Performance page is on screen."""
+        if self._perf_pal_after is not None:
+            return
+        def tick():
+            self._perf_pal_after = None
+            if self.closing or self.perf_pal is None or not self._in_view("📊 Performance"):
+                return
+            self.perf_pal.step(ANIM_DT)
+            self.perf_pal.render()
+            self._perf_pal_after = self.after(self.HERO_FRAME_MS, tick)
+        self._perf_pal_after = self.after(self.HERO_FRAME_MS, tick)
 
     # ---------- Performance insights ----------
-    HISTORY_ROWS = 12
-    HISTORY_BARS = 20
 
     @staticmethod
     def _compute_session_insights(summary, previous=None, live=False):
@@ -5425,146 +6080,9 @@ class GoopLauncher(ctk.CTk):
             snapshot["duration_seconds"] = max(0.0, time.monotonic() - session.get("started_monotonic", time.monotonic()))
         summary = self._summarize_benchmark_session(snapshot)
         summary["path"] = None
+        summary["session"] = snapshot
         return summary
 
-    def _update_insights_panel(self, force=False):
-        if not hasattr(self, "insights_body"):
-            return
-        live = self._live_session_summary()
-        if live is not None:
-            summary, is_live = live, True
-            context = f"Live · current {live.get('port', 'GTA VI')} session · {self._format_duration(live.get('duration_seconds'))} · updates every few seconds"
-        else:
-            summary = next((item for item in self.benchmark_history_items if item.get("path") == self._selected_history_path), None)
-            is_live = False
-            if summary is not None:
-                when = str(summary.get("started_at", ""))[:16].replace("T", " at ")
-                context = f"Session on {when} · {summary.get('port')} {summary.get('port_version') or ''} · {self._format_duration(summary.get('duration_seconds'))}"
-        if summary is None:
-            insights = [("info", "No sessions yet", "Launch GTA VI from the Play page. When you close the game, Goop saves the session and explains how it ran here.")]
-            context = ""
-        else:
-            insights = self._compute_session_insights(summary, self._previous_sessions_for(summary), live=is_live)
-        signature = (context.split(" · ")[0:2] if is_live else context, tuple(insights))
-        if not force and signature == self._insights_signature:
-            if self.insights_context.cget("text") != context:
-                self.insights_context.configure(text=context)
-            return
-        self._insights_signature = signature
-        self.insights_context.configure(text=context)
-        for widget in self.insights_body.winfo_children():
-            widget.destroy()
-        tone_colors = {"good": SUCCESS, "info": ACCENT, "warn": WARNING, "bad": DANGER}
-        for index, (tone, title, detail) in enumerate(insights):
-            row = ctk.CTkFrame(self.insights_body, fg_color=INPUT_BG, corner_radius=12)
-            row.grid(row=index, column=0, sticky="ew", pady=(0, 8))
-            row.grid_columnconfigure(1, weight=1)
-            ctk.CTkLabel(
-                row, text="●", text_color=tone_colors.get(tone, TEXT_MUTED), width=18,
-                font=ctk.CTkFont(family=UI_FONT, size=14)
-            ).grid(row=0, column=0, rowspan=2, sticky="n", padx=(14, 6), pady=(10, 0))
-            ctk.CTkLabel(
-                row, text=title, text_color=TEXT, anchor="w",
-                font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold")
-            ).grid(row=0, column=1, sticky="w", padx=(0, 14), pady=(10, 0))
-            if detail:
-                ctk.CTkLabel(
-                    row, text=detail, text_color=TEXT_MUTED, anchor="w", justify="left",
-                    wraplength=820, font=(UI_FONT, 12)
-                ).grid(row=1, column=1, sticky="w", padx=(0, 14), pady=(1, 10))
-
-    def select_history_session(self, path):
-        self._selected_history_path = path
-        self._render_history_list()
-        self._draw_history_chart()
-        self._update_insights_panel(force=True)
-
-    def _render_history_list(self):
-        if not hasattr(self, "history_list"):
-            return
-        for widget in self.history_list.winfo_children():
-            widget.destroy()
-        items = self.benchmark_history_items[:self.HISTORY_ROWS]
-        if not items:
-            ctk.CTkLabel(
-                self.history_list, text="Sessions you play through Goop will appear here.",
-                text_color=TEXT_FAINT, font=(UI_FONT, 12)
-            ).grid(row=0, column=0, sticky="w", padx=6, pady=(0, 4))
-            return
-        widths = (150, 0, 90, 90, 90, 80)
-        headers = ("DATE", "PORT", "LENGTH", "AVG FPS", "1% LOW", "GPU MAX")
-        header = ctk.CTkFrame(self.history_list, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew")
-        for column, (text, width) in enumerate(zip(headers, widths)):
-            header.grid_columnconfigure(column, weight=1 if width == 0 else 0, minsize=width)
-            ctk.CTkLabel(header, text=text, text_color=TEXT_FAINT, anchor="w",
-                         font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).grid(row=0, column=column, sticky="w", padx=8)
-        for index, item in enumerate(items, start=1):
-            selected = item.get("path") == self._selected_history_path
-            row = ctk.CTkFrame(self.history_list, fg_color=SURFACE_2 if selected else "transparent", corner_radius=10)
-            row.grid(row=index, column=0, sticky="ew", pady=1)
-            low = item.get("one_percent_low_fps")
-            fps = item.get("benchmark_fps_average")
-            temp = item.get("max_gpu_temp_c")
-            values = (
-                str(item.get("started_at", ""))[:16].replace("T", "  "),
-                f"{item.get('port', 'Unknown port')}  {item.get('port_version') if item.get('port_version') not in (None, 'Unknown version') else ''}".strip(),
-                self._format_duration(item.get("duration_seconds")),
-                f"{fps:.0f}" if isinstance(fps, (int, float)) else "—",
-                f"{low:.0f}" if isinstance(low, (int, float)) else "—",
-                f"{temp:.0f} °C" if isinstance(temp, (int, float)) else "—",
-            )
-            path = item.get("path")
-            for column, (text, width) in enumerate(zip(values, widths)):
-                row.grid_columnconfigure(column, weight=1 if width == 0 else 0, minsize=width)
-                label = ctk.CTkLabel(
-                    row, text=text, anchor="w", text_color=ACCENT if column == 3 and fps is not None else (TEXT if selected else TEXT_MUTED),
-                    font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold" if column in (0, 3) else "normal")
-                )
-                label.grid(row=0, column=column, sticky="w", padx=8, pady=6)
-                label.bind("<Button-1>", lambda _event, p=path: self.select_history_session(p))
-            row.bind("<Button-1>", lambda _event, p=path: self.select_history_session(p))
-
-    def _draw_history_chart(self):
-        canvas = getattr(self, "history_chart", None)
-        if canvas is None:
-            return
-        try:
-            width = max(300, canvas.winfo_width())
-            height = max(100, canvas.winfo_height())
-            canvas.delete("all")
-            items = [item for item in self.benchmark_history_items[:self.HISTORY_BARS] if isinstance(item.get("benchmark_fps_average"), (int, float))]
-            items.reverse()  # Oldest on the left.
-            if not items:
-                canvas.create_text(width / 2, height / 2, text="Your sessions' average FPS will be charted here.", fill=TEXT_FAINT, font=_pixel_font((UI_FONT, 12)))
-                return
-            top, bottom, left, right = 22, height - 20, 10, width - 10
-            peak = max(60.0, max(item["benchmark_fps_average"] for item in items))
-            slot = (right - left) / max(len(items), 8)
-            bar = min(44.0, slot * 0.62)
-            for index, item in enumerate(items):
-                fps = item["benchmark_fps_average"]
-                x0 = left + index * slot + (slot - bar) / 2
-                y0 = bottom - (fps / peak) * (bottom - top)
-                selected = item.get("path") == self._selected_history_path
-                tag = f"bar{index}"
-                canvas.create_rectangle(x0, y0, x0 + bar, bottom, fill=ACCENT if selected else CHART_BAR_IDLE, outline="", tags=(tag,))
-                canvas.create_text(x0 + bar / 2, y0 - 9, text=f"{fps:.0f}", fill=TEXT if selected else TEXT_MUTED, font=_pixel_font((UI_FONT, 10, "bold")), tags=(tag,))
-                canvas.create_text(x0 + bar / 2, bottom + 10, text=str(item.get("started_at", ""))[5:10].replace("-", "/"), fill=TEXT_FAINT, font=_pixel_font((UI_FONT, 9)), tags=(tag,))
-                canvas.tag_bind(tag, "<Button-1>", lambda _event, p=item.get("path"): self.select_history_session(p))
-            canvas.create_line(left, bottom, right, bottom, fill=CARD_BORDER)
-        except Exception:
-            return
-
-    def _update_history_views(self, select_newest=False):
-        paths = [item.get("path") for item in self.benchmark_history_items]
-        if select_newest or self._selected_history_path not in paths:
-            self._selected_history_path = paths[0] if paths else None
-        self._render_history_list()
-        self._draw_history_chart()
-        self._update_insights_panel(force=True)
-
-    # ==================== VIEW: DIAGNOSTICS ====================
     def build_compatibility_view(self, view):
         """Setup > Troubleshoot: system checks and the plain-English error explainer."""
         actions = self.section_header(view, "Troubleshoot", "Checks what GTA VI needs on Linux.")
@@ -6533,132 +7051,16 @@ class GoopLauncher(ctk.CTk):
         return metrics
 
     def _render_performance_metrics(self, metrics=None):
-        if not hasattr(self, "performance_labels"):
+        """Once a second while the Performance page shows: keep the live session's card and view fresh."""
+        if not hasattr(self, "perf_list"):
             return
-        if metrics is None:
-            metrics = self._collect_performance_metrics()
-        session = metrics.get("session") or {}
-        active = metrics.get("active", False)
-        if active:
-            port = session.get("port", "GTA VI port")
-            self.performance_session_label.configure(
-                text=f"● Playing  ·  {port}", text_color=SUCCESS
-            )
-            self.performance_session_detail.configure(
-                text=f"Elapsed {self._format_duration(metrics.get('elapsed'))}  ·  Started {str(session.get('started_at', 'unknown'))[11:16] or 'just now'}"
-            )
-        elif session:
-            self.performance_session_label.configure(
-                text=f"Last session  ·  {session.get('port', 'GTA VI port')}", text_color=TEXT_MUTED
-            )
-            self.performance_session_detail.configure(
-                text=f"Duration {self._format_duration(metrics.get('elapsed'))}  ·  History saved in {_scrub_home(SESSIONS_DIR)}"
-            )
-        elif self.benchmark_history_items:
-            latest = self.benchmark_history_items[0]
-            fps = latest.get("benchmark_fps_average")
-            when = str(latest.get("started_at", ""))[:16].replace("T", " at ")
-            self.performance_session_label.configure(text=f"Last played {when}", text_color=TEXT)
-            self.performance_session_detail.configure(
-                text=f"{latest.get('port', 'GTA VI')} · {self._format_duration(latest.get('duration_seconds'))}"
-                + (f" · averaged {fps:.0f} FPS" if isinstance(fps, (int, float)) else "")
-                + " · live stats appear here while the game runs"
-            )
-        else:
-            self.performance_session_label.configure(
-                text="No GTA VI session recorded yet.", text_color=TEXT_MUTED
-            )
-            self.performance_session_detail.configure(
-                text="Launch GTA VI from the Play page to start a monitored session."
-            )
-
-        frame = metrics.get("frame_stats") or {}
-        if metrics.get("fps") is None:
-            fps_value, fps_detail = "—", "Waiting for FPS data from the game"
-        else:
-            fps_value = f"{metrics['fps']:.1f} FPS"
-            fps_detail = f"Latest LARP sample · {metrics.get('fps_count', 0)} sample(s) this session"
-        if metrics.get("fps_average") is None:
-            avg_value, avg_detail = "—", "No FPS samples received yet"
-        else:
-            avg_value = f"{metrics['fps_average']:.1f} FPS"
-            avg_detail = f"Mean of {metrics.get('fps_count', 0)} reported samples; not a per-frame average"
-        if frame:
-            frame_value = f"{frame['p95_ms']:.1f} / {frame['p99_ms']:.1f} ms"
-            frame_detail = f"Median {frame['median_ms']:.1f} ms · p95 / p99 from latest LARP window"
-        else:
-            frame_value, frame_detail = "—", "Waiting for LARP frame-pacing telemetry"
-
-        gpu_value = f"{metrics['gpu_busy']:.0f}%" if metrics.get("gpu_busy") is not None else "Unavailable"
-        gpu_detail = metrics.get("gpu_name", "No supported GPU telemetry source found")
-        temp_value = f"{metrics['gpu_temperature']:.0f} °C" if metrics.get("gpu_temperature") is not None else "Unavailable"
-        temp_detail = metrics.get("gpu_temperature_label") or "GPU temperature sensor not exposed"
-        if metrics.get("vram_used") is not None:
-            vram_value = self._format_bytes_gib(metrics["vram_used"])
-            if metrics.get("vram_total"):
-                vram_detail = f"of {self._format_bytes_gib(metrics['vram_total'])} dedicated VRAM"
-            else:
-                vram_detail = "VRAM used reported by the available driver telemetry"
-        else:
-            vram_value, vram_detail = "Unavailable", "GPU VRAM counters not exposed"
-        cpu_value = f"{metrics['cpu']:.0f}%" if metrics.get("cpu") is not None else "Unavailable"
-        cpu_detail = f"Game process group: {metrics['process_cpu']:.1f}% CPU" if metrics.get("process_cpu") is not None else "Whole-system CPU usage"
-        if metrics.get("ram_used") is not None:
-            ram_value = f"{self._format_bytes_gib(metrics['ram_used'])} / {self._format_bytes_gib(metrics['ram_total'])}"
-            ram_detail = f"{metrics['ram_percent']:.0f}% physical RAM in use"
-        else:
-            ram_value, ram_detail = "Unavailable", "/proc/meminfo could not be read"
-        game_mem_value = self._format_bytes_gib(metrics.get("process_memory"))
-        game_mem_detail = "Summed RSS for the launched process group; shared pages may be counted more than once" if metrics.get("process_memory") is not None else "Available while the port process group is running"
-        mango_summary = metrics.get("mangohud_summary") if isinstance(metrics.get("mangohud_summary"), dict) else {}
-        mango_one_low = mango_summary.get("one_percent_low_fps")
-        if isinstance(mango_one_low, (int, float)) and mango_summary.get("confidence_eligible"):
-            mango_value = f"{mango_one_low:.1f} FPS"
-            mango_detail = f"MangoHud · {mango_summary.get('frame_time_samples', 0):,} post-warm-up frame-time samples"
-        elif active and session.get("mangohud_requested"):
-            mango_value, mango_detail = "Recording", "MangoHud CSV is imported after the game exits"
-        elif session.get("mangohud_requested") and mango_summary:
-            mango_value = "Insufficient data"
-            mango_detail = f"{mango_summary.get('frame_time_samples', 0):,} frame-time samples; Goop requires {MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS:,} for a confident 1% low"
-        elif session.get("mangohud_requested"):
-            mango_value, mango_detail = "Not captured", "No usable MangoHud frametime CSV was found; check the Vulkan overlay layer and MangoHud logs"
-        else:
-            mango_value, mango_detail = "—", "Shows up after a little play"
-        if not (isinstance(mango_one_low, (int, float)) and mango_summary.get("confidence_eligible")):
-            # No MangoHud result: estimate from the port's frame times / FPS readings.
-            if active or session:
-                warmup = max(0, int(session.get("benchmark_warmup_seconds", 0) or 0))
-                p99 = [float(item["p99_ms"]) for item in session.get("frame_stats_samples", []) or []
-                       if isinstance(item, dict) and isinstance(item.get("p99_ms"), (int, float))
-                       and float(item.get("elapsed_seconds", 0)) >= warmup]
-                fps_list = [float(item["fps"]) for item in session.get("fps_samples", []) or []
-                            if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))
-                            and float(item.get("elapsed_seconds", 0)) >= warmup]
-                low, source = self._one_percent_low(p99, fps_list)
-            else:
-                latest = (self.benchmark_history_items or [{}])[0]
-                low, source = latest.get("one_percent_low_fps"), latest.get("one_percent_low_source")
-            if isinstance(low, (int, float)):
-                mango_value = f"{low:.0f} FPS"
-                mango_detail = f"Slowest 1% of frames, estimated from {source}" + (" (last session)" if not (active or session) else "")
-
-        values = {
-            "fps": (fps_value, fps_detail),
-            "fps_avg": (avg_value, avg_detail),
-            "frame": (frame_value, frame_detail),
-            "gpu": (gpu_value, gpu_detail),
-            "gpu_temp": (temp_value, temp_detail),
-            "vram": (vram_value, vram_detail),
-            "cpu": (cpu_value, cpu_detail),
-            "ram": (ram_value, ram_detail),
-            "game_mem": (game_mem_value, game_mem_detail),
-            "mango_1_low": (mango_value, mango_detail),
-        }
-        for key, (value, detail) in values.items():
-            labels = self.performance_labels.get(key)
-            if labels:
-                labels[0].configure(text=value)
-                labels[1].configure(text=detail)
+        self._perf_live_tick = (self._perf_live_tick + 1) % 5
+        if self._perf_live_tick == 0 or metrics is None:
+            self._render_history_list()
+            if getattr(self, "_perf_selected_live", False):
+                self._perf_show_selected()
+        if self.perf_pal is not None and self._in_view("📊 Performance"):
+            self._perf_pal_tick()
 
     @staticmethod
     def _mangohud_number(value):
@@ -8169,10 +8571,8 @@ class GoopLauncher(ctk.CTk):
     def build_settings_view(self):
         """Fills the Appearance, Launch and Advanced sections of the Setup/Settings page."""
         look = self.setup_sections["look"]
-        self.section_header(look, "Appearance", "Goop's colors, and starting Goop from your app menu or Steam.")
+        self.section_header(look, "Appearance", "Goop's colors and text style.")
         self.build_theme_card(look, 2)
-        self.build_app_menu_card(look, 3)
-        self.build_steam_card(look, 4)
 
         view = self.setup_sections["launch"]
         self.section_header(view, "Launch", "How the game starts. Changes are saved when you press Play or close Goop.")
@@ -8300,6 +8700,10 @@ class GoopLauncher(ctk.CTk):
             text_color=TEXT_MUTED
         ).pack(side="left", padx=(8, 0))
 
+        self.build_app_menu_card(view, 6)
+        self.build_steam_card(view, 7)
+        self._fold_cards(view, open_first=True)
+
         view = self.setup_sections["advanced"]
         self.section_header(view, "Advanced", "Rarely needed. Only change these if a port's guide tells you to.")
         card4 = self.create_card(view, "Port folder & build", 2)
@@ -8324,6 +8728,7 @@ class GoopLauncher(ctk.CTk):
         f2.grid(row=2, column=0, sticky="ew", padx=15, pady=(0, 15))
         ctk.CTkButton(f2, text="Check dependencies", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.check_deps).pack(side="left", padx=(0, 8))
         ctk.CTkButton(f2, text="Install basic packages (Fedora)", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.install_deps).pack(side="left")
+        self._fold_cards(view)
 
     # ==================== HELPERS & LOGIC ====================
     # ---------- Theme picker ----------
@@ -8453,7 +8858,45 @@ class GoopLauncher(ctk.CTk):
                 ctk.CTkLabel(
                     heading, text=subtitle, font=(UI_FONT, 12), text_color=TEXT_FAINT, anchor="w"
                 ).pack(anchor="w", pady=(1, 0))
+            frame._goop_heading = heading
         return frame
+
+    def _fold_cards(self, view, open_first=False):
+        """Turn the titled cards of a section into dropdowns: click a title to open or close it."""
+        cards = [w for w in view.winfo_children() if getattr(w, "_goop_heading", None) is not None]
+        for index, card in enumerate(cards):
+            self._make_foldable(card, opened=open_first and index == 0)
+
+    def _make_foldable(self, card, opened=False):
+        heading = card._goop_heading
+        chevron = ctk.CTkLabel(card, text="", width=24, font=(UI_FONT, 16, "bold"), text_color=TEXT_MUTED, cursor="hand2")
+        scale = card._get_widget_scaling()
+
+        def paint(is_open):
+            chevron.configure(text="▾" if is_open else "▸")
+            title_h = sum(w.winfo_reqheight() for w in heading.winfo_children()) / scale + 1
+            chevron.place(relx=1.0, x=-18, y=round((16 + title_h / 2) * scale), anchor="e")
+            heading.grid_configure(pady=(16, 6 if is_open else 16))
+            if is_open:
+                for widget in card._goop_folded:
+                    if widget.winfo_exists():
+                        widget.grid()  # grid_remove kept its old options
+                card._goop_folded = []
+            else:
+                card._goop_folded = [w for w in card.winfo_children()
+                                     if w is not heading and w.winfo_manager() == "grid"]
+                for widget in card._goop_folded:
+                    widget.grid_remove()
+            card._goop_open = is_open
+
+        def toggle(_event=None):
+            paint(not card._goop_open)
+
+        for widget in (heading, chevron, *heading.winfo_children()):
+            widget.configure(cursor="hand2")
+            widget.bind("<Button-1>", toggle)
+        card._goop_open, card._goop_folded = opened, []
+        card.after_idle(lambda: paint(opened))  # the title's height is known once Tk has laid it out
 
     def page_header(self, view, title, subtitle, row=0):
         """Large page title plus a muted one-line description."""
