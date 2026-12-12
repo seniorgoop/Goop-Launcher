@@ -13,7 +13,7 @@
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-3a9a3a?labelColor=3a3a3a">
   <img alt="Tested on Fedora" src="https://img.shields.io/badge/tested%20on-Fedora-51a2da?labelColor=3a3a3a">
   <img alt="Python 3" src="https://img.shields.io/badge/Python-3-3776ab?labelColor=3a3a3a">
-  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-3a9a3a?labelColor=3a3a3a">
+  <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-3a9a3a?labelColor=3a3a3a"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3a9a3a?labelColor=3a3a3a"></a>
 </p>
 
