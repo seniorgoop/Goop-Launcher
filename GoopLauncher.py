@@ -3051,9 +3051,15 @@ class GoopLauncher(ctk.CTk):
                 self.hero_art.grid()
             else:
                 self.hero_art.grid_remove()
-        self.content_area.grid_configure(pady=(10 if name == "🏠 Dashboard" else 4, 8))
+        self.content_area.grid_configure(pady=(4, 8))
+        if name == "🏠 Dashboard":
+            self._fit_play_banner()
         if getattr(self, "_pal_spot", None) is not None:  # the slime buddy only lives on Play
-            self._pal_spot.grid() if name == "🏠 Dashboard" else self._pal_spot.grid_remove()
+            if name == "🏠 Dashboard":
+                self._pal_spot.place(relx=1.0, rely=1.0, anchor="se")
+                tkinter.Misc.tkraise(self._pal_spot)
+            else:
+                self._pal_spot.place_forget()
             self._place_pal_bubble()
         self._resume_animations()
         if name in ("🧰 Setup", "🏠 Dashboard") and hasattr(self, "shader_stats") \
@@ -3123,6 +3129,8 @@ class GoopLauncher(ctk.CTk):
         self.hero_art.grid(row=1, column=0, sticky="ew", pady=(6, 0))
         self.hero_art.grid_remove()  # shown by switch_view on the Play page
         self.hero_art.bind("<Configure>", lambda _event: self._schedule_hero_art())
+        # On short windows the banner gives up some of its empty drip space so the tiles fit.
+        self.bind("<Configure>", lambda event: event.widget is self and self._fit_play_banner(), add="+")
         self._hero_art_after = None
         self._hero_anim_after = None
         self._goo = None
@@ -3299,9 +3307,10 @@ class GoopLauncher(ctk.CTk):
         # Right: the slime buddy and what it has to say.
         self.goo_pal = None
         if Image is not None:
-            # He sits on the floor of the Play page, under the scrolling part, just above the log.
+            # He sits in the Play page's bottom-right corner, under the screenshots, just above the
+            # log. He's placed over the page rather than given his own row, so the tiles on the left
+            # can use the full height on small windows.
             pal_spot = self._pal_spot = ctk.CTkFrame(self.content_area, fg_color="transparent")
-            pal_spot.grid(row=1, column=0, sticky="e")
             self.goo_pal = GooPal(pal_spot, BLACK, on_poke=self._pal_poked)
             self.goo_pal.grid(row=0, column=0, sticky="s")
             # What he says pops up in a dialog box over his head and types itself out.
@@ -3762,7 +3771,7 @@ class GoopLauncher(ctk.CTk):
 
     def _build_play_overview(self, view):
         shots = self.play_shots_card = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER)
-        shots.grid(row=1, column=1, sticky="nsew", padx=(8, 0), pady=(4, 0))
+        shots.grid(row=1, column=1, sticky="new", padx=(8, 0), pady=(4, 0))  # sized by its picture, so it stops above the slime buddy
         shots.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(shots, text="Screenshots", text_color=TEXT, anchor="w",
                      font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).grid(row=0, column=0, sticky="w", padx=14, pady=(10, 4))
@@ -3884,7 +3893,13 @@ class GoopLauncher(ctk.CTk):
         visible = getattr(self.views["🏠 Dashboard"], "_parent_canvas", self.content_area)
         top = self.play_shots_card.winfo_rooty() - visible.winfo_rooty()
         room = visible.winfo_height() - top - 40 - (small_h + 24) - 16
-        big_h = max(120, min(int(big_w * 9 / 16), room))
+        if getattr(self, "_pal_spot", None) is not None:
+            room -= self._pal_spot.winfo_reqheight() + 4  # leave the slime buddy his corner below the card
+        if room < 120:
+            # Short window: drop the thumbnail strip and give its space to the picture.
+            room += small_h + 24
+            small_h = 0
+        big_h = max(80, min(int(big_w * 9 / 16), room))
 
         def worker():
             try:
@@ -3943,10 +3958,16 @@ class GoopLauncher(ctk.CTk):
         for widget in self.play_shots_grid.winfo_children():
             widget.destroy()
         self._shot_thumbs = []
+        if small_h:
+            self.play_shots_grid.grid()
+            self.play_shot_big.grid_configure(pady=0)
+        else:
+            self.play_shots_grid.grid_remove()  # short window: just the big picture
+            self.play_shot_big.grid_configure(pady=(0, 12))
         if not thumbs:
             self._shot_featured = None
             # An empty 16:9 box the size the picture would be, with how to fill it.
-            blank = tkinter.PhotoImage(width=big_w, height=big_h + small_h + 6)  # also fills the empty strip
+            blank = tkinter.PhotoImage(width=big_w, height=big_h + (small_h + 6 if small_h else 0))  # also fills the empty strip
             self._shot_images = [blank]
             self.play_shot_big.configure(
                 image=blank, compound="center", cursor="arrow",
@@ -5056,13 +5077,28 @@ class GoopLauncher(ctk.CTk):
             self.after_cancel(self._hero_art_after)
         self._hero_art_after = self.after(120, self._draw_hero_art)
 
+    PLAY_BANNER_MAX, PLAY_BANNER_MIN = 230, 160
+
+    def _fit_play_banner(self):
+        """Banner height for this window: full size when there's room, shorter on small screens."""
+        canvas = getattr(self, "hero_art", None)
+        if canvas is None:
+            return
+        scale = self.play_left._get_widget_scaling()
+        # About 500 (unscaled) px go to the top bar, tiles and log below the banner.
+        height = max(self.PLAY_BANNER_MIN, min(self.PLAY_BANNER_MAX, int(self.winfo_height() - 500 * scale)))
+        if int(canvas.cget("height")) != height:
+            canvas.configure(height=height)
+        if getattr(self, "_current_view", None) == "🏠 Dashboard":
+            self.content_area.grid_configure(pady=(10 if height >= 200 else 2, 8))
+
     def _draw_hero_art(self):
         """Set up the slime scene for the banner's size and start animating it."""
         self._hero_art_after = None
         canvas = getattr(self, "hero_art", None)
         if canvas is None:
             return
-        width, height = max(300, canvas.winfo_width()), max(160, canvas.winfo_height())
+        width, height = max(300, canvas.winfo_width()), max(self.PLAY_BANNER_MIN, canvas.winfo_height())
         cell = _slime_bar_cell(width)
         cols, rows = -(-width // cell), -(-height // cell)
         canvas.delete("all")
@@ -5117,8 +5153,10 @@ class GoopLauncher(ctk.CTk):
         canvas = self.hero_art
         canvas.delete("banner_text")
         title, status, color = self._banner_text
-        height = max(160, canvas.winfo_height())
+        height = max(self.PLAY_BANNER_MIN, canvas.winfo_height())
         x = 28  # lines up with the page content below the banner
+        lift = 0 if height >= 200 else 16  # a short banner moves its text down, closer to the tiles
+        height += lift
         canvas.create_text(x + 2, height - 64, text=title, anchor="sw", fill=BLACK, tags="banner_text",
                            font=_pixel_font((UI_FONT, 30, "bold")))
         canvas.create_text(x, height - 66, text=title, anchor="sw", fill=TEXT, tags="banner_text",
@@ -7299,11 +7337,13 @@ class GoopLauncher(ctk.CTk):
             self.perf_session = session
             serializable = dict(session)
             serializable["fps_samples"] = list(session.get("fps_samples", []))
-            # A launch that died within seconds without any FPS telemetry is not a
-            # benchmark; saving it would only clutter the comparison lists.
-            discard = session["duration_seconds"] < 5.0 and not all_fps_samples
+            # Only real play goes in the history: launches that crashed, failed or were
+            # closed before the game got going would only clutter it.
+            discard = not self._session_was_played(serializable)
         if discard:
-            self.log("ℹ️ The run ended within 5 seconds without FPS telemetry, so it was not saved as a benchmark session.")
+            self.log("ℹ️ This run ended before the game really got going (a crash or quick exit), so it isn't kept on the Performance page.")
+            if session.get("runner_exit_code") not in (None, 0) and not session.get("stopped_by_user"):
+                self._pal_react("Oof… that hurt. T_T", good=False)
             self._ui_call(self._render_performance_metrics)
             return
         history_dir = SESSIONS_DIR
@@ -7538,6 +7578,19 @@ class GoopLauncher(ctk.CTk):
             "hardware_identity": session.get("hardware_identity", {}) if isinstance(session.get("hardware_identity"), dict) else {},
         }
 
+    PLAYED_MIN_SECONDS = 120          # shorter runs are failed starts, crashes or quick checks
+    PLAYED_MIN_GAME_MEMORY = 1024 ** 3  # GTA VI uses far more than this once it has loaded
+
+    @classmethod
+    def _session_was_played(cls, session):
+        """True when the game really ran: long enough, and it rendered frames or loaded."""
+        if (cls._safe_number(session.get("duration_seconds")) or 0) < cls.PLAYED_MIN_SECONDS:
+            return False
+        if any(isinstance(item, dict) and cls._safe_number(item.get("fps")) for item in session.get("fps_samples") or []):
+            return True
+        return any(isinstance(item, dict) and (cls._safe_number(item.get("game_memory_bytes")) or 0) >= cls.PLAYED_MIN_GAME_MEMORY
+                   for item in session.get("hardware_samples") or [])
+
     def _load_benchmark_history(self):
         folder = self._benchmark_history_directory()
         os.makedirs(folder, exist_ok=True)
@@ -7559,6 +7612,10 @@ class GoopLauncher(ctk.CTk):
                 with open(path, "r", encoding="utf-8") as handle:
                     session = json.load(handle)
                 if not isinstance(session, dict):
+                    self._benchmark_summary_cache[path] = (signature, None)
+                    continue
+                if not self._session_was_played(session):
+                    # Saved by an older Goop before crashes and failed starts were left out.
                     self._benchmark_summary_cache[path] = (signature, None)
                     continue
                 summary = self._summarize_benchmark_session(session)
