@@ -23,6 +23,7 @@
   <a href="#features">Features</a> ·
   <a href="#how-to-use">How to use</a> ·
   <a href="#updating">Updating</a> ·
+  <a href="#play-from-steam">Steam</a> ·
   <a href="#reference">Reference</a> ·
   <a href="#license">License</a> ·
   <a href="https://github.com/seniorgoop/Goop-Launcher/issues/new/choose">Report a bug</a>
@@ -75,12 +76,14 @@
 
 | Requirement | Details |
 |---|---|
-| **A Linux PC** | Tested on Fedora. Other distributions work if you install the same packages. |
+| **A Linux PC** | Tested on Fedora. Install steps for Ubuntu and Arch are below too. |
 | **A Vulkan-capable GPU** | AMD or NVIDIA. VIctory-xmem needs an AMD RX 6000 or newer. |
 | **Disk and network** | A few GB free next to Goop for ports and downloads, and an internet connection for the first setup |
 | **Your own game files** | The folder containing `game_scarlett_master.exe` |
 
 ### 1. Install the packages
+
+**Fedora:**
 
 ```bash
 sudo dnf install -y git python3 python3-pip python3-tkinter python3-pillow
@@ -99,6 +102,34 @@ sudo dnf install -y umu-launcher gamemode mangohud vulkan-tools
 | `gamemode` | Lets Linux prioritize the game while it runs |
 | `mangohud` | Measures FPS and 1% lows on the Performance page |
 | `vulkan-tools` | Lets Goop check that your graphics driver works |
+
+<details>
+<summary><b>Ubuntu, Debian, Linux Mint</b></summary>
+
+&nbsp;
+
+```bash
+sudo apt install -y git python3 python3-pip python3-tk python3-pil
+python3 -m pip install --user --break-system-packages customtkinter
+sudo apt install -y gamemode mangohud vulkan-tools
+```
+
+`--break-system-packages` only means pip installs CustomTkinter for your user; it doesn't touch system Python. `umu-launcher` isn't in Ubuntu's repositories: get the `.deb` from its [releases page](https://github.com/Open-Wine-Components/umu-launcher/releases).
+
+</details>
+
+<details>
+<summary><b>Arch, Manjaro, EndeavourOS</b></summary>
+
+&nbsp;
+
+```bash
+sudo pacman -S --needed git python python-pip tk python-pillow
+python -m pip install --user --break-system-packages customtkinter
+sudo pacman -S --needed umu-launcher gamemode mangohud vulkan-tools
+```
+
+</details>
 
 Building a port may also need `cargo` and `wine`. The **Install basic packages (Fedora)** button in **Settings → Advanced** installs these for you.
 
@@ -147,8 +178,8 @@ After the first start, **Settings → Appearance → Add to app menu** lets you 
     <td valign="top"><b>Light on your PC</b><br><b>Minimize Goop while playing</b> is on by default. Animations run only while Goop is on screen and focused, so it uses no CPU while you play. A diagnostic report export strips your home folder path.</td>
   </tr>
   <tr>
-    <td valign="top"><b>Themes</b><br>Five color themes: Slime, Bubblegum, Deep Sea, Ember and Royal. The logo changes color to match.</td>
-    <td valign="top"><b>The slime pet</b><br>A grumpy little slime sits on the Play page. He reacts to your sessions, and mutters to himself now and then.</td>
+    <td valign="top"><b>Steam and updates</b><br>Add Goop to Steam with <code>--play --exit-on-close</code> for the overlay, controller settings and Remote Play. Goop checks for its own updates on startup and updates in one click.</td>
+    <td valign="top"><b>Themes and the slime pet</b><br>Five color themes: Slime, Bubblegum, Deep Sea, Ember and Royal, with a logo to match. A grumpy little slime on the Play page reacts to your sessions and mutters to himself.</td>
   </tr>
 </table>
 
@@ -166,11 +197,37 @@ After the first start, **Settings → Appearance → Add to app menu** lets you 
 
 ## Updating
 
+If you downloaded Goop with Git, it checks for updates each time it opens. When there's one, an **Update Goop** item appears on the Play page: click it and Goop updates and restarts.
+
+You can also update by hand:
+
 ```bash
 cd ~/Goop && git pull
 ```
 
-Then close and reopen Goop. Your settings, saves, mods and downloaded ports aren't touched by updates.
+Your settings, saves, mods and downloaded ports aren't touched by updates.
+
+## Play from Steam
+
+Adding Goop to Steam gives you the Steam overlay, controller settings and Remote Play.
+
+1. In Goop, open **Settings → Appearance** and click **Add to app menu**.
+2. In Steam: **Games → Add a Non-Steam Game to My Library**, tick **Goop Launcher** and click **Add Selected Programs**.
+3. Right-click it in your Steam library → **Properties**, and put this in **Launch Options**:
+
+```
+--play --exit-on-close
+```
+
+Goop then starts the game right away and closes when the game does. The same options work from any shortcut or terminal:
+
+| Option | What it does |
+|---|---|
+| `--play` | Presses Play as soon as Goop opens |
+| `--console s` / `--console x` | Series S or Series X for this start only; your saved choice stays as it is |
+| `--exit-on-close` | Closes Goop when the game exits, so Steam sees the session end |
+
+Right-clicking Goop in your app menu also offers **Play GTA VI**. If you added Goop to the app menu before this option existed, remove it and add it again.
 
 ## Reference
 

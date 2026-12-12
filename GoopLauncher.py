@@ -2449,6 +2449,10 @@ class GoopLauncher(ctk.CTk):
         for box in (self.log_box, self.compatibility_log_input, self.env_box):
             box._scrollbar_update_time = 1000
         self._schedule_performance_refresh()
+        if LAUNCH_OPTIONS["play"]:
+            self.after(1500, self._cli_play)
+        else:
+            self.after(5000, self._start_update_check)
 
     # ---------- Branding ----------
     def _apply_logo(self, parent):
@@ -3235,7 +3239,8 @@ class GoopLauncher(ctk.CTk):
         self._play_todo_key = None
         self._play_all_clear = ctk.CTkLabel(handy, text="Nothing to do. You're all set, have fun!",
                                             text_color=TEXT_MUTED, anchor="w", font=(UI_FONT, 13))
-        tiles = (("check", "troubleshoot", "Finish setup", self._play_check),
+        tiles = (("update", "update", "Update Goop", self.update_goop),
+                 ("check", "troubleshoot", "Finish setup", self._play_check),
                  ("shaders", "shaders", "Shaders", self._play_shaders),
                  ("tip", "launch", "Last session", lambda: self.switch_view("📊 Performance")),
                  ("backup", "saves", "Back up saves", self._play_backup))
@@ -3542,6 +3547,10 @@ class GoopLauncher(ctk.CTk):
 
         if setup_missing:
             todos.append(("check", "Finish setup", "Check what's missing"))
+
+        updates = getattr(self, "_goop_update_count", 0)
+        if updates:
+            todos.append(("update", "Update Goop", f"{updates} new change{'s' if updates != 1 else ''}, then Goop restarts"))
 
         if precompiling:
             todos.append(("shaders", "Compiling shaders…", "The game starts right after"))
@@ -4089,6 +4098,8 @@ class GoopLauncher(ctk.CTk):
     SETUP_DOT_COLORS = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}
     # 12x12 pixel-art icons for the Setup rail ('#' = filled).
     SETUP_ICONS = {
+        "update": ("....####....", "....####....", "....####....", "....####....", "..########..", "...######...",
+                   "....####....", ".....##.....", "............", "#..........#", "#..........#", "############"),
         "game": ("............", "............", "..########..", ".##########.", "##.#####.###", "#...###.#.##",
                  "##.#####.###", "############", "####....####", "###......###", ".#........#.", "............"),
         "port": ("............", "...#....#...", "...#....#...", "...#....#...", ".##########.", ".##########.",
@@ -8158,9 +8169,10 @@ class GoopLauncher(ctk.CTk):
     def build_settings_view(self):
         """Fills the Appearance, Launch and Advanced sections of the Setup/Settings page."""
         look = self.setup_sections["look"]
-        self.section_header(look, "Appearance", "Goop's colors, and starting Goop from your app menu.")
+        self.section_header(look, "Appearance", "Goop's colors, and starting Goop from your app menu or Steam.")
         self.build_theme_card(look, 2)
         self.build_app_menu_card(look, 3)
+        self.build_steam_card(look, 4)
 
         view = self.setup_sections["launch"]
         self.section_header(view, "Launch", "How the game starts. Changes are saved when you press Play or close Goop.")
@@ -8373,7 +8385,9 @@ class GoopLauncher(ctk.CTk):
                     handle.write("[Desktop Entry]\nType=Application\nName=Goop Launcher\n"
                                  "Comment=Set up and play GTA VI ports on Linux\n"
                                  f"Exec={quote(sys.executable)} {quote(script)}\nPath={APP_ROOT}\nIcon={icon}\n"
-                                 "Terminal=false\nCategories=Game;\n")
+                                 "Terminal=false\nCategories=Game;\nActions=play;\n\n"
+                                 "[Desktop Action play]\nName=Play GTA VI\n"
+                                 f"Exec={quote(sys.executable)} {quote(script)} --play\n")
                 self.log("📌 Added Goop to the app menu. Look for Goop Launcher under Games.")
         except OSError as exc:
             self.log(f"❌ Couldn't change the app menu entry: {exc}")
@@ -10030,11 +10044,12 @@ class GoopLauncher(ctk.CTk):
                         self._log_auto_diagnosis(self.last_command_tail)
             except Exception as exc:
                 message = str(exc)
+                token["failed"] = True
                 self.log(f"❌ Couldn't start the game: {message}")
                 self._ui_call(lambda: self.runner_status.configure(text="❌ Couldn't start the game. See the activity log.", text_color=DANGER))
             finally:
                 self._finish_operation(token)
-                self._ui_call(self._restore_after_game)
+                self._ui_call(lambda: self._restore_after_game(token))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -10057,11 +10072,122 @@ class GoopLauncher(ctk.CTk):
             self._minimized_for_game = True
             self.iconify()
 
-    def _restore_after_game(self):
+    def _restore_after_game(self, token=None):
+        console = getattr(self, "_cli_saved_console", None)
+        if console is not None:  # --console only applies to that one start
+            self._cli_saved_console = None
+            self.console_var.set(console)
+        if (token is not None and getattr(self, "_cli_launch", False) and LAUNCH_OPTIONS["exit_on_close"]
+                and not token.get("failed") and not token.get("cancel_requested") and not self.closing):
+            self.on_closing()  # started from Steam or a shortcut: close so Steam sees the game end
+            return
         if getattr(self, "_minimized_for_game", False) and not self.closing:
             self._minimized_for_game = False
             self.deiconify()
             self.lift()
+
+    # ---------- Starting from Steam or a shortcut (--play) ----------
+    def _cli_play(self):
+        """GoopLauncher.py --play: press Play right away, like a Steam or desktop shortcut expects."""
+        if not self.setup_complete:
+            self.log("⚠️ Goop was started with --play, but setup isn't finished yet. Finish it here first.")
+            return
+        console = LAUNCH_OPTIONS["console"]
+        if console:
+            self._cli_saved_console = self.console_var.get()
+            self.console_var.set(console)
+        self.log("▶ Started with --play: launching the game.")
+        self._cli_launch = True
+        self.switch_view("🏠 Dashboard")
+        self._hero_primary_action()
+        with self.operation_lock:
+            started = self.active_operation is not None
+        if not started:  # the launch was refused
+            self.log("⚠️ The game couldn't start from --play. Check the messages above, or Setup for anything missing.")
+            self._cli_launch = False
+            self._restore_after_game()
+
+    STEAM_LAUNCH_OPTIONS = "--play --exit-on-close"
+
+    def build_steam_card(self, view, row):
+        card = self.create_card(view, "Play from Steam", row,
+                                "Add Goop to Steam to use the Steam overlay, controller settings and Remote Play.")
+        card.grid_columnconfigure(0, weight=1)
+        steps = ("1. Add Goop to your app menu (above).\n"
+                 "2. In Steam: Games → Add a Non-Steam Game to My Library, tick Goop Launcher.\n"
+                 "3. Right-click it in Steam → Properties, and paste this into Launch Options:")
+        ctk.CTkLabel(card, text=steps, font=(UI_FONT, 12), text_color=TEXT_MUTED, anchor="w",
+                     justify="left").grid(row=2, column=0, columnspan=2, padx=15, pady=(4, 6), sticky="w")
+        ctk.CTkLabel(card, text=self.STEAM_LAUNCH_OPTIONS, font=(MONO_FONT, 13), text_color=TEXT,
+                     anchor="w").grid(row=3, column=0, padx=15, pady=(0, 14), sticky="w")
+        ctk.CTkButton(card, text="Copy", width=110, height=34, fg_color=SURFACE_2, text_color=TEXT,
+                      hover_color=HOVER_BG, command=self._copy_steam_options).grid(row=3, column=1, padx=15, pady=(0, 14))
+
+    def _copy_steam_options(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.STEAM_LAUNCH_OPTIONS)
+        self.log("📋 Copied the Steam launch options. Steam starts the game right away and Goop closes with it. "
+                 "Add --console s or --console x to pick the console for that start.")
+
+    # ---------- Goop update notice ----------
+    def _start_update_check(self):
+        if os.path.isdir(os.path.join(APP_ROOT, ".git")) and shutil.which("git"):
+            threading.Thread(target=self._check_for_goop_update, daemon=True).start()
+
+    @staticmethod
+    def _git(*args, timeout=30):
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="", SSH_ASKPASS="",
+                   GIT_SSH_COMMAND="ssh -o BatchMode=yes")
+        return subprocess.run(["git", "-C", APP_ROOT, *args], capture_output=True, text=True,
+                              timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+
+    def _check_for_goop_update(self):
+        """Runs in a thread at startup: fetch quietly and count commits Goop doesn't have yet."""
+        try:
+            if self._git("fetch", "--quiet").returncode != 0:
+                return  # offline or no access: stay quiet
+            result = self._git("rev-list", "--count", "HEAD..@{u}")
+            count = int(result.stdout.strip() or 0) if result.returncode == 0 else 0
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return
+        if count:
+            self._goop_update_count = count
+            self.log(f"⬆️ A Goop update is available ({count} new change{'s' if count != 1 else ''}). "
+                     "Click Update Goop on the Play page.")
+            self._ui_call(lambda: self.status_version_label.configure(
+                text=f"Goop {GOOP_VERSION}  ·  update available"))
+
+    def update_goop(self):
+        with self.operation_lock:
+            busy = self.active_operation is not None
+        if busy:
+            self.log("⚠️ Wait until the game or task is finished, then update Goop.")
+            return
+        if getattr(self, "_goop_updating", False):
+            return
+        self._goop_updating = True
+        self.log("⬆️ Updating Goop…")
+
+        def worker():
+            try:
+                result = self._git("pull", "--ff-only", "--quiet", timeout=120)
+            except (OSError, subprocess.SubprocessError) as exc:
+                result, error = None, str(exc)
+            self._goop_updating = False
+            if result is not None and result.returncode == 0:
+                self.log("✅ Goop is up to date. Restarting…")
+                self._goop_update_count = 0
+
+                def restart():
+                    self._restart_after_exit = True
+                    self.on_closing()
+                self._ui_call(lambda: self.after(1200, restart))
+            else:
+                detail = (result.stderr.strip().splitlines() or [""])[-1] if result is not None else error
+                self.log(f"❌ Couldn't update Goop automatically: {detail}\n"
+                         f"   Run this in a terminal instead: cd {shlex.quote(APP_ROOT)} && git pull")
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def stop_runner(self):
         with self.operation_lock:
@@ -10192,6 +10318,21 @@ class GoopLauncher(ctk.CTk):
         except OSError as exc:
             self.log(f"❌ Could not start dependency installer: {exc}")
 
+LAUNCH_OPTIONS = {"play": False, "console": None, "exit_on_close": False}
+
+
+def _parse_launch_options(argv):
+    """Options for starting from Steam or a shortcut. Unknown ones are ignored."""
+    import argparse
+    parser = argparse.ArgumentParser(prog="GoopLauncher.py", description="Goop Launcher")
+    parser.add_argument("--play", action="store_true", help="press Play as soon as Goop opens")
+    parser.add_argument("--console", choices=("s", "x"), help="Series S or X for this start only")
+    parser.add_argument("--exit-on-close", action="store_true", help="close Goop when the game closes")
+    args, _unknown = parser.parse_known_args(argv)
+    return {"play": args.play, "console": {"s": "Series S", "x": "Series X"}.get(args.console),
+            "exit_on_close": args.exit_on_close}
+
+
 def _claim_single_instance():
     """Allow one Goop at a time: two would fight over settings and could both start
     the game. A theme restart briefly overlaps the old copy, so wait a few seconds."""
@@ -10211,6 +10352,7 @@ def _claim_single_instance():
 
 
 if __name__ == "__main__":
+    LAUNCH_OPTIONS.update(_parse_launch_options(sys.argv[1:]))
     _instance_lock = _claim_single_instance()
     if _instance_lock is not None:
         app = GoopLauncher()
