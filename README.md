@@ -19,7 +19,8 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 ### Play
 - One **Play** button that starts the game with all your settings, and a **Stop** button to close it.
 - An animated pixel-art slime banner.
-- A list of your recent play sessions.
+- **Last session** stats (frame dips, time under 30 FPS, how it compares to before) and a **Next up** list of things worth doing, like backing up your saves.
+- A grumpy little slime pet who sits on the Play page. He reacts to your sessions, and he really doesn't like being poked.
 - An **activity log** at the bottom that shows what Goop is doing in plain language (Ctrl+L to show or hide it).
 
 ### Setup made easy
@@ -39,6 +40,7 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 - A dedicated **shader cache** that keeps compiled shaders between sessions, with a size limit you choose.
 - Optional **shader recording and precompiling** with Valve's Fossilize, so new shaders are prepared before you play instead of during.
 - **GameMode** support so Linux prioritizes the game while it runs.
+- **NTSYNC check**: a little after the game starts, Goop checks that it's actually using NTSYNC and tells you how to turn it on if not.
 - **Minimize Goop while playing** (on by default): Goop steps aside once the game is running, uses no CPU while hidden, and comes back when the game closes.
 
 ![Shader cache settings](docs/screenshots/settings-shaders.png)
@@ -49,7 +51,7 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 - Plain-language verdicts such as "Noticeable stutter" or "GPU temperature is fine", with what to try next.
 - A chart of your average FPS across sessions, and an **Export report** button.
 
-![The Performance page with live stats and a frame rate graph](docs/screenshots/performance.png)
+![The Performance page with live stats, insights and past sessions](docs/screenshots/performance.png)
 
 ### Mods
 - Add mod files or folders, switch mods off without deleting them, search and remove them.
@@ -64,7 +66,7 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 ![Port status from PortWatch](docs/screenshots/ports.png)
 
 ### Troubleshooting
-- **Run checks** tests everything needed to play: game files, port, Proton/UMU, Vulkan driver, audio, GameMode, MangoHud and Fossilize. Every problem comes with how to fix it.
+- **Run checks** tests everything needed to play: game files, port, Proton/UMU, Vulkan driver, audio, GameMode, MangoHud and Fossilize, plus NTSYNC (the kernel's faster thread syncing for Windows games). Every problem comes with how to fix it.
 - **Explain an error message**: paste an error, or read it straight from the activity log, and Goop explains what it means and whether it actually matters.
 - **Diagnostic report export** with your home folder path removed, safe to share when asking for help.
 

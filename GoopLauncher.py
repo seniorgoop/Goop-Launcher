@@ -28,6 +28,10 @@ import uuid
 import urllib.parse
 from collections import deque
 from datetime import datetime, timezone
+try:
+    from PIL import Image, ImageDraw, ImageFilter, ImageChops
+except ImportError:  # the banner falls back to a still picture
+    Image = None
 
 # --- UI THEME ---
 # Default palette (the "Slime" theme, matching the logo). At startup the theme
@@ -124,6 +128,77 @@ def _resolve_fonts(root):
         return
     UI_FONT = next((installed[c.casefold()] for c in UI_FONT_CANDIDATES if c.casefold() in installed), UI_FONT)
     MONO_FONT = next((installed[c.casefold()] for c in MONO_FONT_CANDIDATES if c.casefold() in installed), MONO_FONT)
+    # Widgets created without a font (entries, dropdowns) use the theme's default family.
+    if isinstance(ctk.ThemeManager.theme.get("CTkFont"), dict):
+        ctk.ThemeManager.theme["CTkFont"]["family"] = UI_FONT
+    global PIXEL_FONTS
+    PIXEL_FONTS = PIXEL_FONTS and all(f.casefold() in installed for f in ("Pixelify Sans", "Jersey 10", "VT323"))
+
+
+# --- 8-bit text ---
+# Goop ships three open-source pixel fonts in assets/fonts (SIL OFL, see OFL.txt).
+# They are loaded for this process only (nothing is installed), and every font
+# request for UI_FONT / MONO_FONT is swapped for a pixel one in _pixel_font:
+# big text gets chunky Pixelify Sans, small text the compact and very legible
+# Jersey 10, logs VT323. Settings > Appearance can switch back to plain text.
+PIXEL_FONTS = False
+
+
+def _load_pixel_fonts(enabled):
+    """Hand the bundled fonts to fontconfig, which Tk uses to find fonts. Must run
+    before the first window is created."""
+    global PIXEL_FONTS
+    if not enabled or not sys.platform.startswith("linux"):
+        return
+    try:
+        import ctypes
+        import ctypes.util
+        fontconfig = ctypes.CDLL(ctypes.util.find_library("fontconfig") or "libfontconfig.so.1")
+        folder = os.path.join(APP_ROOT, "assets", "fonts")
+        PIXEL_FONTS = all(fontconfig.FcConfigAppFontAddFile(None, os.path.join(folder, name).encode())
+                          for name in ("PixelifySans.ttf", "Jersey10-Regular.ttf", "VT323-Regular.ttf"))
+    except (OSError, AttributeError):
+        PIXEL_FONTS = False
+
+
+def _pixel_font(font, display=False):
+    """Map a (family, size, *style) font tuple to its pixel-font twin. Sizes are
+    bumped so text keeps the same visual size (pixel fonts draw small). Pixelify
+    Sans is kept for titles (and display=True), since its small digits and B/8/5
+    are easy to misread."""
+    if not PIXEL_FONTS or not isinstance(font, tuple) or len(font) < 2:
+        return font
+    family, size, *style = font
+    if family == UI_FONT:
+        if display or abs(size) >= 20:
+            return ("Pixelify Sans", size, *style)
+        return ("Jersey 10", round(size * 1.3), *style)
+    if family == MONO_FONT:
+        return ("VT323", round(size * 1.4), *style)
+    return font
+
+
+def _install_pixel_text():
+    """Route every customtkinter font through _pixel_font."""
+    if not PIXEL_FONTS:
+        return
+    from customtkinter.windows.widgets.scaling.scaling_base_class import CTkScalingBaseClass
+    base_scale = CTkScalingBaseClass._apply_font_scaling
+    if getattr(base_scale, "_goop_pixel", False):
+        return
+
+    def apply_font_scaling(self, font):
+        if isinstance(font, tuple):
+            font = _pixel_font(font)
+        return base_scale(self, font)
+
+    def create_scaled_tuple(self, font_scaling):
+        family, size, *style = _pixel_font((self._family, self._size))
+        return family, round(-abs(size) * font_scaling), self._tuple_style_string
+
+    apply_font_scaling._goop_pixel = True
+    CTkScalingBaseClass._apply_font_scaling = apply_font_scaling
+    ctk.CTkFont.create_scaled_tuple = create_scaled_tuple
 
 
 def _blend(color_a, color_b, amount):
@@ -263,7 +338,47 @@ def _saved_theme_name():
 
 
 ACTIVE_THEME = _saved_theme_name()
+
+
+def _saved_pixel_text():
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            return bool(json.load(f).get("pixel_text", True))
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+PIXEL_TEXT_SETTING = _saved_pixel_text()
+
+
+def _saved_goo_flat():
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            return json.load(f).get("goo_style", "flat") == "flat"
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+GOO_FLAT = _saved_goo_flat()  # Settings > Appearance: flat 2D goo instead of cel shading
+_load_pixel_fonts(PIXEL_TEXT_SETTING)
 globals().update(THEMES[ACTIVE_THEME])
+
+
+def _slime_tint():
+    """Soak the dark surfaces in a little of the theme's slime color, so the app
+    feels like it's sitting in goo rather than on plain black."""
+    def mix(color_a, color_b, amount):
+        a = [int(color_a[i:i + 2], 16) for i in (1, 3, 5)]
+        b = [int(color_b[i:i + 2], 16) for i in (1, 3, 5)]
+        return "#" + "".join(f"{round(x + (y - x) * amount):02x}" for x, y in zip(a, b))
+    accent = globals()["ACCENT"]
+    for key, amount in (("BLACK", 0.07), ("INPUT_BG", 0.05), ("CARD_BG", 0.1), ("SURFACE_2", 0.13),
+                        ("HOVER_BG", 0.17), ("DIVIDER", 0.1), ("CARD_BORDER", 0.2), ("BORDER_COLOR", 0.28),
+                        ("TEXT_FAINT", 0.12)):
+        globals()[key] = mix(globals()[key], accent, amount)
+
+
+_slime_tint()
 _apply_goop_theme()
 if sys.platform.startswith("linux"):
     # customtkinter polls for DPI changes 10 times a second, but on Linux that check
@@ -587,10 +702,1500 @@ def _match_known_messages(text):
 
 
 
+# ---------- Cel-shaded goo (Play banner) ----------
+def _rgb_tuple(hex_color):
+    return tuple(int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def _mix_rgb(color_a, color_b, amount):
+    return _rgb_tuple(_blend(color_a, color_b, amount))
+
+
+# ---------- Pixel cel-shaded skin for cards, buttons and input boxes ----------
+# CustomTkinter draws each widget's box on its own small canvas. This paints a
+# pixel-art version over that box, in the same style as the goo Play button: a
+# chunky outline with stepped corners, a lit top and left edge and a shaded
+# underside. The inside keeps the widget's exact color so labels on it blend in.
+GOO_SKIN_CELL = 3
+_goo_skin_cache = {}
+
+
+def _luma(hex_color):
+    r, g, b = _rgb_tuple(hex_color)
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255
+
+
+def _goo_photo(img):
+    """A Pillow RGB image as a Tk PhotoImage (PIL.ImageTk isn't always installed)."""
+    return tkinter.PhotoImage(data=b"P6 %d %d 255\n" % img.size + img.tobytes(), format="PPM")
+
+
+def _goo_cached(key, build):
+    image = _goo_skin_cache.get(key)
+    if image is None:
+        image = _goo_photo(build())
+        if len(_goo_skin_cache) > 700:
+            _goo_skin_cache.clear()
+        _goo_skin_cache[key] = image
+    return image
+
+
+def _goo_skin_image(width, height, fill, outline, bg, radius, rims=True):
+    return _goo_cached((width, height, fill, outline, bg, radius, rims),
+                       lambda: _goo_skin_pil(width, height, fill, outline, bg, radius, rims))
+
+
+def _goo_skin_pil(width, height, fill, outline, bg, radius, rims=True, cell=GOO_SKIN_CELL):
+    """The skin as an exact-size Pillow image."""
+    cols, rows = max(3, -(-width // cell)), max(3, -(-height // cell))
+    # Drawn with a 1-cell margin so the straight sides get an outline too, not just the corners.
+    padded = Image.new("L", (cols + 2, rows + 2), 0)
+    # Corner steps are capped so small boxes keep straight sides instead of turning into hexagons.
+    radius_cells = max(1, min(round(radius / cell), 3, (min(cols, rows) - 1) // 3))
+    ImageDraw.Draw(padded).rounded_rectangle((1, 1, cols, rows), radius=radius_cells, fill=255)
+    shape = padded.crop((1, 1, cols + 1, rows + 1))
+    inner = padded.filter(ImageFilter.MinFilter(3)).crop((1, 1, cols + 1, rows + 1))
+
+    def moved(img, dx, dy):
+        out = Image.new("L", img.size, 0)
+        out.paste(img, (dx, dy))
+        return out
+
+    edge = ImageChops.subtract(shape, inner)
+    lit = ImageChops.lighter(ImageChops.subtract(inner, moved(inner, 0, 1)), ImageChops.subtract(inner, moved(inner, 1, 0)))
+    shade = ImageChops.lighter(ImageChops.subtract(inner, moved(inner, 0, -1)), ImageChops.subtract(inner, moved(inner, -1, 0)))
+    bright = _luma(fill) > 0.35
+    frame = Image.new("RGB", (cols, rows), _rgb_tuple(bg))
+    frame.paste(_rgb_tuple(fill), mask=inner)
+    if rims and not GOO_FLAT:  # outline-only buttons (and the flat style) stay flat inside
+        frame.paste(_mix_rgb(fill, "#ffffff", 0.4 if bright else 0.07), mask=lit)
+        frame.paste(_mix_rgb(fill, "#000000", 0.3 if bright else 0.4), mask=shade)
+    frame.paste(_rgb_tuple(outline), mask=edge)
+    # Scale up to chunky pixels, then trim the extra from the plain middle so the
+    # outline lands exactly on the widget's edges.
+    big = frame.resize((cols * cell, rows * cell), Image.NEAREST)
+    extra_x, extra_y = cols * cell - width, rows * cell - height
+    if extra_x or extra_y:
+        exact = Image.new("RGB", (width, height))
+        half_w, half_h = width // 2, height // 2
+        for sx, dx, w in ((0, 0, half_w), (half_w + extra_x, half_w, width - half_w)):
+            for sy, dy, h in ((0, 0, half_h), (half_h + extra_y, half_h, height - half_h)):
+                exact.paste(big.crop((sx, sy, sx + w, sy + h)), (dx, dy))
+        big = exact
+    return big
+
+
+def _goo_outline_for(fill_color):
+    """A darker outline, like the goo button's, for boxes without a border of their own."""
+    return _blend(fill_color, BLACK, 0.55) if _luma(fill_color) > 0.35 else _blend(fill_color, "#ffffff", 0.08)
+
+
+def _goo_hex(widget, color):
+    """A widget color resolved for the current light/dark mode, or None if it isn't plain #rrggbb."""
+    if color in (None, "transparent"):
+        return None
+    color = widget._apply_appearance_mode(color)
+    return color if isinstance(color, str) and color.startswith("#") and len(color) == 7 else None
+
+
+def _goo_place(canvas, image):
+    items = canvas.find_withtag("goo_skin")
+    if len(items) == 1:  # swap the picture in place (no item churn on every repaint)
+        if canvas.itemcget(items[0], "image") != str(image):
+            canvas.itemconfigure(items[0], image=image)
+    else:
+        canvas.delete("goo_skin")
+        canvas.create_image(0, 0, anchor="nw", image=image, tags="goo_skin")
+    canvas.tag_raise("goo_skin")
+
+
+# Bold pixel checkmark on an 8x8 cell grid (the box's outline is the outer ring).
+GOO_CHECK_CELLS = ((6, 1), (5, 2), (6, 2), (2, 3), (4, 3), (5, 3), (2, 4), (3, 4), (4, 4), (3, 5))
+
+
+def _goo_paint_checkbox(w):
+    canvas = w._canvas
+    width = round(w._apply_widget_scaling(w._checkbox_width))
+    height = round(w._apply_widget_scaling(w._checkbox_height))
+    bg = _goo_hex(w, w._bg_color)
+    hovering = getattr(w, "_goo_hover", False) and w._hover and w._state == "normal"
+    checked = w._check_state is True
+    if checked:
+        fill = _goo_hex(w, w._hover_color if hovering else w._fg_color)
+    else:
+        fill = _goo_hex(w, w._hover_color) if hovering else bg
+        if hovering and fill and bg:
+            fill = _blend(bg, fill, 0.35)  # a hint of color, the box still reads as empty
+    border = _goo_hex(w, w._border_color)
+    mark = _goo_hex(w, w._checkmark_color)
+    if not (bg and fill and border and mark):
+        return
+    outline = _goo_outline_for(fill) if checked else border
+    radius = round(w._apply_widget_scaling(w._corner_radius))
+
+    def build():
+        img = _goo_skin_pil(width, height, fill, outline, bg, radius, rims=checked)
+        if checked:
+            draw = ImageDraw.Draw(img)
+            sx, sy = width / 8, height / 8
+            for cx, cy in GOO_CHECK_CELLS:
+                draw.rectangle((round(cx * sx), round(cy * sy), round((cx + 1) * sx) - 1, round((cy + 1) * sy) - 1),
+                               fill=_rgb_tuple(mark))
+        return img
+    _goo_place(canvas, _goo_cached(("check", width, height, fill, outline, bg, radius, checked, mark), build))
+
+
+def _goo_paint_switch(w):
+    canvas = w._canvas
+    width = round(w._apply_widget_scaling(w._switch_width))
+    height = round(w._apply_widget_scaling(w._switch_height))
+    on = w._check_state is True
+    bg = _goo_hex(w, w._bg_color)
+    track = _goo_hex(w, w._progress_color if on else w._fg_color)
+    hovering = getattr(w, "_goo_hover", False) and w._hover and w._state == "normal"
+    knob = _goo_hex(w, w._button_hover_color if hovering else w._button_color)
+    if not (bg and track and knob):
+        return
+    cell = GOO_SKIN_CELL
+    radius = round(w._apply_widget_scaling(w._corner_radius))
+
+    def build():
+        img = _goo_skin_pil(width, height, track, _goo_outline_for(track), bg, radius)
+        size = max(cell * 3, (height // cell - 2) * cell)  # the knob sits inside the outline
+        top = (height - size) // 2
+        x = width - size - cell if on else cell
+        # A small knob is drawn by hand: outline ring with its corners cut, solid inside.
+        draw = ImageDraw.Draw(img)
+        draw.rectangle((x + cell, top, x + size - cell - 1, top + size - 1), fill=_rgb_tuple(_goo_outline_for(track)))
+        draw.rectangle((x, top + cell, x + size - 1, top + size - cell - 1), fill=_rgb_tuple(_goo_outline_for(track)))
+        draw.rectangle((x + cell, top + cell, x + size - cell - 1, top + size - cell - 1), fill=_rgb_tuple(knob))
+        return img
+    _goo_place(canvas, _goo_cached(("switch", width, height, track, knob, bg, radius, on), build))
+
+
+def _goo_flow(draw, x0, x1, y0, y1, cell, phase, fill_rgb, light_rgb, dark_rgb):
+    """Liquid running through a filled bar: light ripples travel right, bubbles rise and
+    the front edge sloshes. Loops every 16 phases."""
+    ncols = (x1 - x0 + 1) // cell
+    nrows = (y1 - y0 + 1) // cell
+    
+    for c in range(ncols):
+        for r in range(nrows):
+            x = x0 + c * cell
+            y = y0 + r * cell
+            rect = (x, y, x + cell - 1, y + cell - 1)
+            
+            if r == 0 and (c - phase) % 8 in (0, 1):
+                draw.rectangle(rect, fill=light_rgb)
+            elif (c - phase) % 8 == 4 and nrows >= 2 and r == 1:
+                draw.rectangle(rect, fill=light_rgb)
+            elif (c * 7 + 3) % 11 == 0 and r == nrows - 1 - ((phase // 2 + c) % nrows):
+                draw.rectangle(rect, fill=light_rgb)
+            elif c == ncols - 1 and (r + phase // 4) % 2 == 0:
+                draw.rectangle(rect, fill=dark_rgb)
+
+
+def _goo_paint_progressbar(w):
+    if w._orientation.lower() != "horizontal":
+        return
+    canvas = w._canvas
+    width = round(w._apply_widget_scaling(w._current_width))
+    height = round(w._apply_widget_scaling(w._current_height))
+    bg, track = _goo_hex(w, w._bg_color), _goo_hex(w, w._fg_color)
+    fill = _goo_hex(w, w._progress_color)
+    if not (bg and track and fill) or width < 12 or height < 4:
+        return
+    cell = GOO_SKIN_CELL if height >= 4 * GOO_SKIN_CELL else 2
+    cols = max(1, (width - 2 * cell) // cell)
+    value = w._determinate_value if w._mode == "determinate" else 0.0
+    filled = max(0, min(cols, round(value * cols)))
+    outline = _goo_outline_for(track)
+    phase = getattr(w, "_goo_phase", None)  # set on bars that flow (Ports), advanced by the app
+
+    def build():
+        img = _goo_skin_pil(width, height, track, outline, bg, cell, rims=False, cell=cell)
+        draw = ImageDraw.Draw(img)
+        # The empty track sits sunken: a shadow along its top.
+        inner_rows = (height - 2 * cell) // cell
+        if inner_rows >= 2 and not GOO_FLAT:
+            draw.rectangle((cell, cell, width - cell - 1, 2 * cell - 1), fill=_mix_rgb(track, "#000000", 0.35))
+        if filled:
+            right = cell + filled * cell - 1
+            bottom = height - cell - 1
+            draw.rectangle((cell, cell, right, bottom), fill=_rgb_tuple(fill))
+            if inner_rows >= 2 and not GOO_FLAT:
+                draw.rectangle((cell, cell, right, 2 * cell - 1), fill=_mix_rgb(fill, "#ffffff", 0.4))
+            if bottom - cell >= 3 * cell - 1 and not GOO_FLAT:
+                draw.rectangle((cell, bottom - cell + 1, right, bottom), fill=_mix_rgb(fill, "#000000", 0.3))
+            if filled < cols and not GOO_FLAT:  # a hard edge where the goo ends
+                draw.rectangle((right - cell + 1, cell, right, bottom), fill=_mix_rgb(fill, "#000000", 0.3))
+            if phase is not None:
+                _goo_flow(draw, cell, right, cell, bottom, cell, phase, _rgb_tuple(fill),
+                          _mix_rgb(fill, "#ffffff", 0.45), _mix_rgb(fill, "#000000", 0.25))
+        return img
+    _goo_place(canvas, _goo_cached(("bar", width, height, track, fill, bg, cell, filled, phase), build))
+
+
+def _goo_paint_segmented(seg):
+    """One pixel strip across all segments; the selected one is a pill inside it.
+    Each segment button shows its own slice of the strip, so there are no seams."""
+    seg._goo_pending = None
+    try:
+        buttons = [seg._buttons_dict[v] for v in seg._value_list]
+        if not buttons:
+            return
+        width, height = seg.winfo_width(), seg.winfo_height()
+        bg, strip = _goo_hex(seg, seg._bg_color), _goo_hex(seg, seg._sb_fg_color)
+        if not (bg and strip) or width < 12 or height < 12:
+            return
+        cell = GOO_SKIN_CELL
+        radius = round(seg._apply_widget_scaling(seg._sb_corner_radius))
+        spans = []
+        for value, button in zip(seg._value_list, buttons):
+            x, bw = button.winfo_x(), button.winfo_width()
+            if value == seg._current_value:
+                color = _goo_hex(seg, seg._sb_selected_hover_color if button._mouse_inside else seg._sb_selected_color)
+            elif button._mouse_inside and button._state == "normal":
+                color = _goo_hex(seg, seg._sb_unselected_hover_color)
+            else:
+                color = None
+            spans.append((x, bw, color))
+        key = ("seg", width, height, bg, strip, radius, tuple(spans))
+        whole = _goo_skin_cache.get(key + ("pil",))
+        if whole is None:
+            whole = _goo_skin_pil(width, height, strip, _goo_outline_for(strip), bg, radius)
+            for x, bw, color in spans:
+                if color and bw > 4 * cell and height > 4 * cell:
+                    pill = _goo_skin_pil(bw - 2 * cell, height - 2 * cell, color, _goo_outline_for(color), strip, radius)
+                    whole.paste(pill, (x + cell, cell))
+            _goo_skin_cache[key + ("pil",)] = whole
+        for (x, bw, _), button in zip(spans, buttons):
+            bh = button.winfo_height()
+            image = _goo_cached(key + (x, bw), lambda x=x, bw=bw, bh=bh: whole.crop((x, 0, x + bw, min(height, bh))))
+            _goo_place(button._canvas, image)
+    except Exception:
+        pass
+
+
+def _goo_queue_segmented(seg):
+    if getattr(seg, "_goo_pending", None) is None:
+        try:
+            seg._goo_pending = seg.after_idle(_goo_paint_segmented, seg)
+        except Exception:
+            pass
+
+
+def _goo_skin_paint(widget, fill, border_color=None, border_width=0):
+    try:
+        canvas = widget._canvas
+        mode = widget._apply_appearance_mode
+        bg = mode(widget._bg_color)
+        border = mode(border_color) if border_width and border_color and border_color != "transparent" else None
+        if fill == "transparent" or fill is None:
+            if border is None:
+                canvas.delete("goo_skin")
+                return
+            fill_color = bg
+        else:
+            fill_color = mode(fill)
+        width = round(widget._apply_widget_scaling(widget._current_width))
+        height = round(widget._apply_widget_scaling(widget._current_height))
+        if min(width, height) < 12 or (fill_color == bg and border is None):
+            canvas.delete("goo_skin")
+            return
+        if not all(isinstance(c, str) and c.startswith("#") and len(c) == 7 for c in (fill_color, bg)):
+            return
+        if border is None or not border.startswith("#") or len(border) != 7:
+            border = _goo_outline_for(fill_color)  # no border of its own
+        radius = round(widget._apply_widget_scaling(widget._corner_radius))
+        _goo_place(canvas, _goo_skin_image(width, height, fill_color, border, bg, radius, rims=fill not in ("transparent", None)))
+    except Exception:
+        pass  # never let the skin break a widget; it just keeps the plain look
+
+
+_goo_cels = {}
+
+
+def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=None, drips=True, cell=GOO_SKIN_CELL):
+    """A button as a blob of slime, like the Play button: a lumpy pill with little
+    drips along its underside. sag lets the drips hang lower, swell (hover) puffs the
+    body out to the widget's edges, squash (click) flattens it."""
+    cols, rows = max(6, -(-width // cell)), max(5, -(-height // cell))
+    cel = _goo_cels.get(fill)
+    if cel is None:
+        cel = _goo_cels[fill] = GooCel(fill, BLACK)
+    ss = GooCel.SS
+    soft, draw = cel.canvas((cols, rows))
+    # Plain buttons (no drips) use the whole height; slime buttons leave room for drips.
+    body_bottom = (rows - 2.4 + 0.3 * (1 - swell) if drips else rows - 0.6 - 0.6 * (1 - swell)) + 0.6 * squash
+    swell = max(swell, squash)  # a squished blob spreads out
+    inset_x = max(0.5, 0.5 + 1.4 * (1 - swell) - 0.8 * squash)
+    inset_y = 0.6 + 0.6 * (1 - swell) + 1.4 * squash
+    if not drips:
+        # Keep the whole outline inside the widget: puff and squish within a margin.
+        inset_x = 1.5 + 0.8 * (1 - swell)
+        inset_y = 1.5 + 0.5 * (1 - swell) + 0.5 * squash
+        body_bottom = rows - 1.5 - 0.5 * (1 - swell)
+    draw.rounded_rectangle((inset_x * ss, inset_y * ss, (cols - inset_x) * ss, body_bottom * ss),
+                           radius=min(3.5, rows / 3) * ss, fill=255)
+    rng = random.Random(cols * 31 + rows)
+    count = (2 if cols < 40 else 3) if drips else 0
+    for k in range(count):
+        x = cols * (k + 1) / (count + 1) + rng.uniform(-cols * 0.08, cols * 0.08)
+        w = rng.uniform(3.4, 4.4)
+        length = min(rows - 0.3 - body_bottom, rng.uniform(-0.6, 0.0) + 2.6 * sag)
+        draw.ellipse(((x - w / 2) * ss, (body_bottom - 2.5) * ss, (x + w / 2) * ss, (body_bottom + length) * ss), fill=255)
+    light = Image.new("L", (cols, rows), 0)
+    ImageDraw.Draw(light).rectangle((2, 1, round(cols * 0.55), 1), fill=255)
+    shine = Image.new("L", (cols, rows), 0)
+    ImageDraw.Draw(shine).rectangle((2, 2, 3, 2), fill=255)
+    frame = cel.shade(soft, Image.new("RGB", (cols, rows), _rgb_tuple(bg)), extra_light=light, extra_shine=shine,
+                      blur=0.8, outline=outline)
+    big = frame.resize((cols * cell, rows * cell), Image.NEAREST)
+    # Trim the extra from the plain middle so the blob fits the widget exactly.
+    extra_x, extra_y = cols * cell - width, rows * cell - height
+    if extra_x or extra_y:
+        exact = Image.new("RGB", (width, height))
+        half_w, half_h = width // 2, height // 2
+        for sx, dx, w in ((0, 0, half_w), (half_w + extra_x, half_w, width - half_w)):
+            for sy, dy, h in ((0, 0, half_h), (half_h + extra_y, half_h, height - half_h)):
+                exact.paste(big.crop((sx, sy, sx + w, sy + h)), (dx, dy))
+        big = exact
+    return big
+
+
+def _goo_button_colors(w):
+    """(fill, outline) for a button's goo, or None when it should stay invisible
+    (a text-only button that isn't hovered)."""
+    hovering = getattr(w, "_mouse_inside", False) and w._hover and w._state == "normal"
+    raw = w._hover_color if hovering and w._hover_color is not None else w._fg_color
+    bg = _goo_hex(w, w._bg_color)
+    border = _goo_hex(w, w._border_color) if w._border_width else None
+    fill = _goo_hex(w, raw)
+    if fill is None:
+        if border is None or bg is None:
+            return None
+        return bg, border            # an outlined button: goo in the page color with its border
+    if border is None and _luma(fill) <= 0.42:
+        border = _goo_outline_for(fill)
+    return fill, border
+
+
+def _goo_paint_pill(w):
+    """Paint a CTkButton as goo. Returns False if it can't be (then the plain skin is used)."""
+    canvas = w._canvas
+    width = round(w._apply_widget_scaling(w._current_width))
+    height = round(w._apply_widget_scaling(w._current_height))
+    bg = _goo_hex(w, w._bg_color)
+    if not bg or min(width, height) < 18:
+        return False
+    colors = _goo_button_colors(w)
+    if colors is None:
+        canvas.delete("goo_skin")
+        return True
+    fill, outline = colors
+    base = _goo_hex(w, w._fg_color)
+    drips = base is not None and _luma(base) > 0.42  # only the bright slime-colored buttons drip
+    q = lambda value: round(value * 4) / 4  # quarter steps, so frames get reused from the cache
+    sag, swell, squash = q(getattr(w, "_goo_sag", 0.0)), q(getattr(w, "_goo_swell", 0.0)), q(getattr(w, "_goo_squash", 0.0))
+    _goo_place(canvas, _goo_cached(("pill", width, height, fill, outline, bg, sag, swell, squash, drips),
+                                   lambda: _goo_pill_pil(width, height, fill, bg, sag, swell, squash, outline, drips)))
+    return True
+
+
+def _goo_animate_pill(w):
+    """Ease drips, swell and squash toward where the pointer says they should be:
+    hovering puffs the goo up and lets the drips hang, pressing squishes it. A few
+    frames, then it stops (nothing runs while buttons sit still)."""
+    w._goo_anim = None
+    try:
+        hovering = getattr(w, "_mouse_inside", False) and w._state == "normal"
+        pressed = hovering and getattr(w, "_goo_pressed", False)
+        moving = False
+        for attr, target, speed in (("_goo_sag", 1.0 if hovering else 0.0, 0.2),
+                                    ("_goo_swell", 1.0 if hovering else 0.0, 0.34),
+                                    ("_goo_squash", 1.0 if pressed else 0.0, 0.5)):
+            value = getattr(w, attr, 0.0)
+            if abs(value - target) > 0.01:
+                setattr(w, attr, value + max(-speed, min(speed, target - value)))
+                moving = True
+        if not moving:
+            return
+        _goo_paint_pill(w)
+        w._goo_anim = w.after(35, _goo_animate_pill, w)
+    except Exception:
+        pass
+
+
+def _goo_kick_pill(w):
+    if getattr(w, "_goo_anim", None) is None:
+        _goo_animate_pill(w)
+
+
+def _goo_bind_press(w):
+    """Squish on click, like the Play button (once per button)."""
+    if getattr(w, "_goo_press_bound", False):
+        return
+    w._goo_press_bound = True
+
+    def press(_event=None):
+        w._goo_pressed = True
+        _goo_kick_pill(w)
+
+    def release(_event=None):
+        w._goo_pressed = False
+        _goo_kick_pill(w)
+    for part in (w._canvas, getattr(w, "_text_label", None), getattr(w, "_image_label", None)):
+        if part is not None:
+            part.bind("<ButtonPress-1>", press, add="+")
+            part.bind("<ButtonRelease-1>", release, add="+")
+
+
+def _goo_center_text(w):
+    """Optically center a goo button's text. The pixel fonts leave room for descenders,
+    so text sits ~2 px high in a plain pill; slime (dripping) pills sit higher in their
+    widget, so there it only needs a nudge right. Done by splitting the spare space
+    unevenly between the spacer rows/columns, so the button never grows (padding did,
+    and the top bar then clipped the tabs)."""
+    label = getattr(w, "_text_label", None)
+    if label is None or not label.winfo_manager():
+        return
+    base = _goo_hex(w, w._fg_color)
+    dripping = base is not None and _luma(base) > 0.42
+    shift = round(w._apply_widget_scaling(2))
+    if label.grid_info().get("padx") not in (0, "0") or label.grid_info().get("pady") not in (0, "0"):
+        label.grid_configure(padx=0, pady=0)
+    # CTk centres the text with spacer rows 0/4 and columns 0/4 (each with a minsize).
+    min_rows = int(w.grid_rowconfigure(0)["minsize"]) + int(w.grid_rowconfigure(4)["minsize"])
+    min_cols = int(w.grid_columnconfigure(0)["minsize"]) + int(w.grid_columnconfigure(4)["minsize"])
+    spare_y = round(w._apply_widget_scaling(w._current_height)) - label.winfo_reqheight() - min_rows
+    spare_x = round(w._apply_widget_scaling(w._current_width)) - label.winfo_reqwidth() - min_cols
+    nudge = min(shift, (spare_y - 1) // 2)  # small buttons have less room to spare
+    if not dripping and nudge > 0:
+        w.grid_rowconfigure(2, weight=0)
+        w.grid_rowconfigure(0, weight=spare_y // 2 + nudge)
+        w.grid_rowconfigure(4, weight=max(1, spare_y // 2 - nudge))
+    # The pixel fonts leave a blank pixel or two after the last letter, so text looks
+    # a touch left: dripping pills shift it 2 px right, plain ones 1 px.
+    push = shift if dripping else max(1, shift // 2)
+    if spare_x > 2 * push + 2:
+        w.grid_columnconfigure(0, weight=spare_x // 2 + push)
+        w.grid_columnconfigure(4, weight=spare_x // 2 - push)
+
+
+def _install_goo_skin():
+    """Wrap CustomTkinter's drawing so every card, button and input box gets the skin."""
+    if Image is None or getattr(ctk, "_goo_skinned", False):
+        return
+    ctk._goo_skinned = True
+
+    def wrap(cls, paint):
+        original = cls._draw
+
+        def _draw(self, no_color_updates=False):
+            original(self, no_color_updates)
+            paint(self)
+        cls._draw = _draw
+
+    wrap(ctk.CTkFrame, lambda w: _goo_skin_paint(w, w._fg_color, w._border_color, w._border_width))
+    wrap(ctk.CTkEntry, lambda w: _goo_skin_paint(w, w._fg_color, w._border_color, w._border_width))
+    wrap(ctk.CTkTextbox, lambda w: _goo_skin_paint(w, w._fg_color, w._border_color, w._border_width))
+
+    def button_fill(w):
+        hovering = getattr(w, "_mouse_inside", False) and w._hover and w._state == "normal"
+        if hovering and w._hover_color is not None:
+            return w._hover_color
+        return w._fg_color
+
+    wrap(ctk.CTkLabel, lambda w: _goo_skin_paint(w, w._fg_color))  # chips and badges
+
+    def option_menu(w):
+        _goo_skin_paint(w, w._fg_color)
+        w._canvas.tag_raise("dropdown_arrow")  # the arrow is drawn on the same canvas
+    wrap(ctk.CTkOptionMenu, option_menu)
+    def button(w):
+        if isinstance(w.master, ctk.CTkSegmentedButton):
+            _goo_queue_segmented(w.master)  # segments share one strip, painted together
+            return
+        try:
+            if _goo_paint_pill(w):  # every button is goo, like Play
+                _goo_bind_press(w)
+                _goo_center_text(w)
+                return
+        except Exception:
+            pass
+        _goo_skin_paint(w, button_fill(w), w._border_color, w._border_width)
+    wrap(ctk.CTkButton, button)
+    for name in ("_on_enter", "_on_leave"):
+        original = getattr(ctk.CTkButton, name)
+
+        def hover(self, event=None, _original=original):
+            _original(self, event)
+            button(self)
+            if not isinstance(self.master, ctk.CTkSegmentedButton):
+                _goo_kick_pill(self)
+        setattr(ctk.CTkButton, name, hover)
+
+    def safe(paint):
+        def run(w):
+            try:
+                paint(w)
+            except Exception:
+                pass  # never let the skin break a widget
+        return run
+    wrap(ctk.CTkProgressBar, safe(_goo_paint_progressbar))
+    for cls, paint in ((ctk.CTkCheckBox, _goo_paint_checkbox), (ctk.CTkSwitch, _goo_paint_switch)):
+        wrap(cls, safe(paint))
+        for name, inside in (("_on_enter", True), ("_on_leave", False)):
+            original = getattr(cls, name)
+
+            def hover(self, event=0, _original=original, _inside=inside, _paint=safe(paint)):
+                _original(self, event)
+                self._goo_hover = _inside
+                _paint(self)
+            setattr(cls, name, hover)
+
+
+class GooCel:
+    """Cel-shaded goo: shapes are drawn soft and fused (metaball style), then shaded in
+    flat tones with a hard outline. All the heavy lifting is Pillow, so it stays cheap."""
+    SS = 2  # shapes are drawn at 2x and fused before shrinking to the pixel grid
+    THRESH = [255 if v >= 118 else 0 for v in range(256)]
+
+    def __init__(self, accent, black):
+        self.pal = {"out": _mix_rgb(accent, black, 0.7), "deep": _mix_rgb(accent, black, 0.45),
+                    "shadow": _mix_rgb(accent, black, 0.24), "base": _rgb_tuple(accent),
+                    "light": _mix_rgb(accent, "#ffffff", 0.38), "shine": _mix_rgb(accent, "#ffffff", 0.88)}
+
+    @staticmethod
+    def _shift(img, dx, dy, fill):
+        out = Image.new("L", img.size, fill)
+        out.paste(img, (dx, dy))
+        return out
+
+    def canvas(self, size):
+        img = Image.new("L", (size[0] * self.SS, size[1] * self.SS), 0)
+        return img, ImageDraw.Draw(img)
+
+    def shade(self, soft, backdrop, extra_light=None, extra_shine=None, blur=1.1, outline=None):
+        sub, sh = ImageChops.subtract, self._shift
+        m = soft.filter(ImageFilter.GaussianBlur(self.SS * blur)).resize(backdrop.size, Image.BOX).point(self.THRESH)
+        outline_color = _rgb_tuple(outline) if outline else None
+        outline = sub(m.filter(ImageFilter.MaxFilter(3)), m)
+        lit = sub(m, sh(m, 1, 0, 255))                 # hard highlight on the side facing the light
+        shadow = ImageChops.lighter(sub(m, sh(m, -2, 0, 255)), sub(m, sh(m, 0, -1, 255)))  # far side and underside
+        frame = backdrop.copy()
+        pal = self.pal
+        frame.paste(outline_color or pal["out"], mask=outline)
+        frame.paste(pal["base"], mask=m)
+        if GOO_FLAT:  # flat 2D style: solid goo and its outline, no light or shadow
+            return frame
+        if extra_light is not None:
+            frame.paste(pal["light"], mask=ImageChops.multiply(extra_light, m))
+        frame.paste(pal["light"], mask=lit)
+        frame.paste(pal["shadow"], mask=shadow)
+        if extra_shine is not None:
+            frame.paste(pal["shine"], mask=ImageChops.multiply(extra_shine, m.filter(ImageFilter.MinFilter(3))))
+        return frame
+
+
+SLIME_BAR_ROWS = 4.6
+
+
+def _slime_bar_cell(width):
+    """Pixel size shared by the Play banner and the slime ceiling, so their bars match."""
+    return max(3, round(width / 300))
+
+
+def _slime_bar_rest(cols, rng):
+    """The resting, gently lumpy underside of the slime bar (in cells from the top)."""
+    p = [rng.uniform(0, 6.3) for _ in range(3)]
+    return [SLIME_BAR_ROWS + 0.4 * math.sin(x * 0.05 + p[0]) + 0.2 * math.sin(x * 0.13 + p[1])
+            + 0.08 * math.sin(x * 0.27 + p[2]) for x in range(cols + 1)]
+
+
+def _slime_wave(x, t):
+    """The bar's underside rolls in slow waves (cells, added to its resting shape)."""
+    return 0.27 * math.sin(x * 0.07 + t * 0.05) + 0.12 * math.sin(x * 0.19 - t * 0.09)
+
+
+class SlimeBanner:
+    """The Play banner: a liquid bar along the top with drips that fill up, stretch,
+    pinch off and land in puddles that spread and soak away."""
+
+    def __init__(self, cols, rows, accent, black, hero_bg, seed=9, floor=True):
+        self.floor = floor  # False: drops just fall out of view (the thin bar on other pages)
+        self.cols, self.rows = cols, rows
+        self.cel = GooCel(accent, black)
+        rng = self.rng = random.Random(seed)
+        self.frame = 0
+        # Dithered backdrop, darker toward the bottom-left where the title sits.
+        bayer = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
+        shades = [_mix_rgb(hero_bg, black, i / 6) for i in range(7)]
+        back = Image.new("RGB", (cols, rows))
+        px = []
+        for y in range(rows):
+            t = y / max(1, rows - 1)
+            for x in range(cols):
+                s = min(1.0, t * 0.75 + (1 - x / cols) * t * 0.5) * 6
+                px.append(shades[min(6, int(s) + (1 if (s - int(s)) * 16 > bayer[y % 4][x % 4] else 0))])
+        back.putdata(px)
+        self.backdrop = back
+        self.band = SLIME_BAR_ROWS  # same bar as the slime ceiling on the other pages
+        self.rest = _slime_bar_rest(cols, rng)
+        self.u = [0.0] * (cols + 1)
+        self.v = [0.0] * (cols + 1)
+        self.surface = list(self.rest)
+        # Glossy streaks along the top of the bar.
+        self.streaks, x = [], rng.uniform(3, 10)
+        while x < cols:
+            self.streaks.append((x, rng.uniform(5, 12)))
+            x += rng.uniform(20, 45)
+        self.drips, x = [], rng.uniform(4, 9)
+        while x < cols - 4:
+            right = x > cols * 0.5
+            self.drips.append(self._new_drip(x, right))
+            lump_x = x + rng.uniform(6, 9)
+            if rng.random() < 0.6 and lump_x < cols - 2:  # a lazy lump of goo between drips
+                self.drips.append(self._new_drip(lump_x, right, lump=True))
+            x += rng.uniform(14, 26)
+        self.drops, self.puddles, self.specks = [], [], []
+        for _ in range(40):  # start mid-scene, not all at rest
+            self.step()
+
+    def _new_drip(self, x, right, lump=False):
+        rng = self.rng
+        width = rng.uniform(5, 8) if lump else (rng.uniform(3.4, 5.6) if right else rng.uniform(3.0, 4.4))
+        d = {"x": x, "w": width, "right": right, "lump": lump, "len": rng.uniform(0.5, 4), "vel": 0.0,
+             "mass": rng.uniform(0, 0.6), "ox": 0.0, "ovx": 0.0, "pinch": 0.0, "wait": rng.randint(0, 120)}
+        self._plan(d)
+        return d
+
+    def _plan(self, d):
+        rng = self.rng
+        if d["lump"]:  # swells and sags a little, never lets go
+            d["rate"], d["full"], d["reach"] = rng.uniform(0.004, 0.01), 1.0, rng.uniform(1, 3)
+        elif d["right"]:
+            d["rate"], d["full"] = rng.uniform(0.006, 0.016), rng.uniform(0.8, 1.0)
+            d["reach"] = rng.uniform(self.rows * 0.13, self.rows * 0.35)
+        else:  # over the title: slower, shorter
+            d["rate"], d["full"] = rng.uniform(0.003, 0.008), rng.uniform(0.6, 1.0)
+            d["reach"] = rng.uniform(self.rows * 0.07, self.rows * 0.17)
+
+    def kick(self, x, amount):
+        i = int(round(x))
+        for dx, w in ((0, 1.0), (-1, 0.7), (1, 0.7), (-2, 0.35), (2, 0.35), (-3, 0.1), (3, 0.1)):
+            if 0 <= i + dx <= self.cols:
+                self.u[i + dx] += amount * w
+
+    def step(self):
+        rng, rows, cols = self.rng, self.rows, self.cols
+        self.frame += 1
+        u, v = self.u, self.v
+        for _ in range(2):
+            for x in range(cols + 1):
+                left = u[x - 1] if x else u[x]
+                right = u[x + 1] if x < cols else u[x]
+                v[x] = (v[x] + (left + right - 2 * u[x]) * 0.2 - u[x] * 0.02) * 0.985  # ripples bounce a while
+            for x in range(cols + 1):
+                u[x] += v[x]
+        t = self.frame
+        self.surface = [self.rest[x] + u[x] + 0.35 * math.sin(x * 0.08 + t * 0.045) + 0.3 * math.sin(x * 0.045 - t * 0.03)
+                        for x in range(cols + 1)]
+        for d in self.drips:
+            # Sideways wobble: a soft spring, set off when the drip snaps back.
+            d["ovx"] = (d["ovx"] - d["ox"] * 0.08) * 0.96
+            d["ox"] += d["ovx"]
+            if d["wait"] > 0:
+                d["wait"] -= 1
+                d["vel"] = (d["vel"] + (1.0 - d["len"]) * 0.16) * 0.9  # boings up and down after the snap
+                d["len"] += d["vel"]
+                continue
+            d["mass"] += d["rate"]
+            fill = d["mass"] / d["full"]
+            if d["lump"] and (fill >= 1 or fill <= 0):
+                d["rate"] = -d["rate"]
+                fill = max(0.0, min(1.0, fill))
+            if fill < 1:
+                # Slowly fills and sags; heavier goo hangs lower.
+                # Slowly fills and sags, and bobs on its strand like it's on a spring.
+                target = 1.0 + d["reach"] * fill ** 1.6 + 0.5 * fill * math.sin(self.frame * 0.13 + d["x"])
+                d["vel"] = (d["vel"] + (target - d["len"]) * 0.07) * 0.88
+                d["pinch"] = max(0.0, d["pinch"] - 0.05)
+            else:
+                # Too heavy: it stretches faster and faster and the neck pinches thin.
+                d["vel"] = min(1.2, d["vel"] + 0.035 + d["vel"] * 0.04)
+                d["pinch"] = min(1.0, d["pinch"] + 0.06)
+            d["len"] += d["vel"]
+            if d["pinch"] >= 1.0 and d["len"] > 4:
+                self._let_go(d)
+        floor = rows - 1.0
+        for drop in self.drops:
+            drop["vy"] = min(2.6, drop["vy"] + 0.14)
+            drop["y"] += drop["vy"]
+            if not self.floor:
+                drop["done"] = drop["y"] - drop["r"] * 2 > rows
+            elif drop["y"] + drop["r"] * 0.6 >= floor:
+                drop["done"] = True
+                self._land(drop)
+        self.drops = [d for d in self.drops if not d.get("done")]
+        for p in self.puddles:
+            p["age"] += 1
+            p["hv"] = (p["hv"] + (p["h0"] - p["h"]) * 0.18) * 0.8  # jiggles after a hit
+            p["h"] += p["hv"]
+            if p["w"] < p["wmax"]:
+                p["w"] += (p["wmax"] - p["w"]) * 0.12  # spreads out
+            if p["age"] > 60:
+                p["h0"] = max(0.0, p["h0"] - 0.012)  # then soaks away
+                p["wmax"] = max(0.0, p["wmax"] - 0.03)
+                p["w"] = min(p["w"], p["wmax"])
+        self.puddles = [p for p in self.puddles if p["h0"] > 0.15 and p["w"] > 1]
+        for s in self.specks:
+            s["x"] += s["vx"]
+            s["vy"] += 0.18
+            s["y"] += s["vy"]
+            s["life"] -= 1
+        self.specks = [s for s in self.specks if s["life"] > 0 and s["y"] < rows]
+
+    def _let_go(self, d):
+        rng = self.rng
+        top = self.surface[min(int(d["x"]), self.cols)]
+        r = self._bulb_r(d)
+        self.drops.append({"x": d["x"] + d["ox"], "y": top + d["len"] - r, "r": r, "vy": max(0.25, d["vel"])})
+        self.kick(d["x"], 2.6)   # the strand snaps back up into the bar, which bounces
+        d.update(len=d["len"] * 0.35, vel=-0.6, mass=0.05, pinch=0.0, wait=rng.randint(30, 160))
+        d["ovx"] += rng.choice((-1, 1)) * rng.uniform(0.3, 0.5)
+        self._plan(d)
+
+    def _land(self, drop):
+        rng = self.rng
+        for p in self.puddles:
+            if abs(p["x"] - drop["x"]) < p["w"] / 2 + 3:
+                p.update(wmax=min(16, p["wmax"] + drop["r"] * 1.6), h0=min(2.6, p["h0"] + 0.25), age=0)
+                p["hv"] += 0.9 + drop["vy"] * 0.2
+                break
+        else:
+            if len(self.puddles) >= 5:
+                self.puddles.pop(0)
+            self.puddles.append({"x": drop["x"], "w": drop["r"] * 2, "wmax": drop["r"] * 3.5 + rng.uniform(1, 3),
+                                 "h0": 1.5, "h": 0.5, "hv": 1.0, "age": 0})
+        for _ in range(rng.randint(2, 4)):
+            self.specks.append({"x": drop["x"], "y": self.rows - 2.0, "vx": rng.uniform(-0.7, 0.7),
+                                "vy": rng.uniform(-1.3, -0.6), "life": rng.randint(6, 11)})
+
+    @staticmethod
+    def _bulb_r(d):
+        return d["w"] * 0.42 + min(1.0, d["mass"] / d["full"]) * d["w"] * 0.3
+
+    def render(self):
+        cols, rows, ss = self.cols, self.rows, GooCel.SS
+        soft, draw = self.cel.canvas((cols, rows))
+        sf = [v + _slime_wave(x, self.frame) for x, v in enumerate(self.surface)]
+        # The bar.
+        pts = [(0, -ss * 4), (cols * ss, -ss * 4)]
+        pts += [(x * ss, sf[x] * ss) for x in range(cols, -1, -1)]
+        draw.polygon(pts, fill=255)
+        glints = []
+        # Drips: a thick root out of the bar, a strand that thins as it pinches, and a round bulb.
+        for d in self.drips:
+            x, w, length = d["x"], d["w"], max(0.3, d["len"])
+            top = sf[min(int(x), cols)]
+            r = self._bulb_r(d)
+            bx = x + d["ox"]
+            by = top + length - r * (1 + 0.35 * d["pinch"])
+            neck = w * (0.8 - 0.65 * d["pinch"]) / 2
+            root = w * 0.8  # flares out where it leaves the bar
+            draw.polygon([((x - root) * ss, (top - 1) * ss), ((x + root) * ss, (top - 1) * ss),
+                          ((x + w * 0.45) * ss, (top + min(2.5, length * 0.5)) * ss),
+                          ((x - w * 0.45) * ss, (top + min(2.5, length * 0.5)) * ss)], fill=255)
+            draw.polygon([((x - w / 2) * ss, (top - 1) * ss), ((x + w / 2) * ss, (top - 1) * ss),
+                          ((bx + neck) * ss, by * ss), ((bx - neck) * ss, by * ss)], fill=255)
+            ry = r * (1 + 0.3 * d["pinch"])  # heavier bulbs pull long, like a teardrop
+            if length > 1.5:
+                draw.ellipse(((bx - r) * ss, (by - ry * 0.6) * ss, (bx + r) * ss, (by + ry * 1.4) * ss), fill=255)
+                if r > 1.6 and not d["lump"]:
+                    glints.append((bx - r * 0.45, by - ry * 0.1))
+        for drop in self.drops:
+            r, x, y = drop["r"], drop["x"], drop["y"]
+            stretch = 1 + drop["vy"] * 0.18
+            draw.ellipse(((x - r / stretch ** 0.5) * ss, (y - r * stretch) * ss,
+                          (x + r / stretch ** 0.5) * ss, (y + r) * ss), fill=255)
+            if r > 1.6:
+                glints.append((x - r * 0.4, y - r * 0.3))
+            tail = r * 0.45
+            draw.ellipse(((x - tail) * ss, (y - r * stretch - tail * 3) * ss, (x + tail) * ss, (y - r * stretch + tail) * ss), fill=255)
+        for p in self.puddles:
+            h = max(0.4, p["h"])
+            draw.ellipse(((p["x"] - p["w"] / 2) * ss, (rows - h * 1.2) * ss, (p["x"] + p["w"] / 2) * ss, (rows + h) * ss), fill=255)
+        # Cel highlight: a lit band across the top of the bar, glossy streaks and glints.
+        light = Image.new("L", (cols, rows), 0)
+        ImageDraw.Draw(light).polygon([(0, 0), (cols, 0)] + [(x, sf[x] * 0.42) for x in range(cols, -1, -3)], fill=255)
+        gloss = Image.new("L", (cols, rows), 0)
+        gd = ImageDraw.Draw(gloss)
+        for sx, sw in self.streaks:
+            gd.line(((sx, 2), (sx + sw, 2)), fill=255)
+        for gx, gy in glints:
+            gd.rectangle((round(gx), round(gy), round(gx), round(gy) + 1), fill=255)
+        frame = self.cel.shade(soft, self.backdrop, extra_light=light, extra_shine=gloss)
+        fd = ImageDraw.Draw(frame)
+        for s in self.specks:
+            fd.point((s["x"], s["y"]), fill=self.cel.pal["light"] if s["life"] > 4 else self.cel.pal["shadow"])
+        return frame
+
+
+class GooButton(tkinter.Canvas):
+    """A button made of cel-shaded slime: a lumpy pill with drips sagging off its
+    underside. It swells on hover and squishes when clicked. Supports the bits of
+    the CTkButton API Goop uses (configure/cget text, state, fg_color)."""
+    CELL = 3
+
+    def __init__(self, master, text, command, width=180, height=52, drip_room=18, bg=None,
+                 fg_color=None, text_color=None, text_color_disabled=None, font=None):
+        self._cols = -(-(width + 6 * self.CELL) // self.CELL)
+        self._rows = -(-(height + 2 * self.CELL + drip_room) // self.CELL)
+        super().__init__(master, width=self._cols * self.CELL, height=self._rows * self.CELL, bg=bg,
+                         highlightthickness=0, borderwidth=0, cursor="hand2")
+        self._bg = bg
+        self._body_rows = (height + 2 * self.CELL) / self.CELL
+        self._opts = {"text": text, "state": "normal", "fg_color": fg_color or ACCENT,
+                      "text_color": text_color or BLACK, "text_color_disabled": text_color_disabled or TEXT_FAINT}
+        self._command = command
+        self._backdrop = Image.new("RGB", (self._cols, self._rows), _rgb_tuple(bg))
+        self._cel_for = {}
+        rng = random.Random(len(text) + width)
+        self._drips = [{"x": f, "w": rng.uniform(3.0, 4.2), "len": 0.0, "vel": 0.0, "phase": rng.uniform(0, 6.3),
+                        "speed": rng.uniform(0.02, 0.04), "reach": rng.uniform(1.5, 3.2)}
+                       for f in (0.2, 0.47, 0.78)]
+        self._swell = self._swell_v = self._squash = self._squash_v = 0.0
+        self._hover = self._pressed = False
+        self._t = rng.uniform(0, 100)
+        self._image_item = self.create_image(0, 0, anchor="nw")
+        self._font = _pixel_font(font or (UI_FONT, 18, "bold"), display=True)
+        self._fit_cache = {}
+        self._text_item = self.create_text(0, 0, text=text, font=self._font)
+        self.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self.step(settle=True)
+
+    # -- CTkButton-compatible bits --
+    def cget(self, key):
+        if key in self._opts:
+            return self._opts[key]
+        return super().cget(key)
+
+    def configure(self, **kwargs):
+        mine = {k: kwargs.pop(k) for k in list(kwargs) if k in self._opts or k == "command"}
+        if "command" in mine:
+            self._command = mine.pop("command")
+        self._opts.update(mine)
+        if self._opts["state"] == "disabled":
+            self._hover = self._pressed = False
+        if kwargs:
+            super().configure(**kwargs)
+        if mine:
+            super().configure(cursor="hand2" if self._opts["state"] != "disabled" else "arrow")
+            self.render()
+
+    config = configure
+
+    def _fitted_font(self, text):
+        """Shrink the label until it fits inside the blob (e.g. "Finish setup")."""
+        if text not in self._fit_cache:
+            import tkinter.font as tkfont
+            family, size, *style = self._font
+            room = (self._cols - 12) * self.CELL
+            while size > 10 and tkfont.Font(family=family, size=size, weight="bold" if "bold" in style else "normal").measure(text) > room:
+                size -= 1
+            self._fit_cache[text] = (family, size, *style)
+        return self._fit_cache[text]
+
+    # -- interaction --
+    def _enabled(self):
+        return self._opts["state"] != "disabled"
+
+    def _set_hover(self, on):
+        self._hover = on and self._enabled()
+
+    def _on_press(self, _event):
+        if self._enabled():
+            self._pressed = True
+            self._squash_v += 0.5
+
+    def _on_release(self, event):
+        if not self._pressed:
+            return
+        self._pressed = False
+        self._swell_v += 0.35  # springs back up, then wobbles
+        inside = 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height()
+        if inside and self._enabled() and self._command:
+            self._command()
+
+    # -- animation --
+    def step(self, settle=False):
+        """Advance the springs and the drips by one frame (Goop's banner timer drives it)."""
+        self._t += 1
+        live = self._enabled()
+        target_swell = 0.8 if self._hover else 0.0
+        target_squash = 1.0 if self._pressed else 0.0
+        self._swell_v = (self._swell_v + (target_swell - self._swell) * 0.2) * 0.72
+        self._swell += self._swell_v
+        self._squash_v = (self._squash_v + (target_squash - self._squash) * 0.3) * 0.65
+        self._squash += self._squash_v
+        for d in self._drips:
+            sag = 0.5 + 0.5 * math.sin(self._t * d["speed"] + d["phase"]) if live else 0.2
+            target = d["reach"] * sag + (1.6 if self._hover else 0.0)
+            if settle:
+                d["len"], d["vel"] = target, 0.0
+            d["vel"] = (d["vel"] + (target - d["len"]) * 0.08) * 0.8
+            d["len"] += d["vel"]
+
+    def _cel(self):
+        color = self._opts["fg_color"] if self._enabled() or self._opts["fg_color"] != ACCENT else _blend(ACCENT, self._bg, 0.55)
+        if color not in self._cel_for:
+            self._cel_for[color] = GooCel(color, BLACK)
+        return self._cel_for[color]
+
+    def render(self):
+        cols, ss = self._cols, GooCel.SS
+        cel = self._cel()
+        soft, draw = cel.canvas((cols, self._rows))
+        grow, squash = self._swell, self._squash
+        left, top = 3.0 - grow - squash * 0.6, 1.5 - grow + squash * 0.9
+        right, bottom = cols - 3.0 + grow + squash * 0.6, self._body_rows - 0.5 + grow * 0.5
+        radius = (bottom - top) / 2
+        draw.rounded_rectangle((left * ss, top * ss, right * ss, bottom * ss), radius=radius * ss, fill=255)
+        for d in self._drips:
+            x, w = left + (right - left) * d["x"], d["w"]
+            base = bottom - 1.2
+            r = w * 0.48
+            length = max(0.0, min(d["len"], self._rows - 1.5 - r * 1.4 - base))  # stays inside the button
+            draw.polygon([((x - w * 0.8) * ss, (base - 1) * ss), ((x + w * 0.8) * ss, (base - 1) * ss),
+                          ((x + w * 0.35) * ss, (base + length) * ss), ((x - w * 0.35) * ss, (base + length) * ss)], fill=255)
+            draw.ellipse(((x - r) * ss, (base + length - r * 0.4) * ss, (x + r) * ss, (base + length + r * 1.4) * ss), fill=255)
+        light = Image.new("L", (cols, self._rows), 0)
+        ImageDraw.Draw(light).rounded_rectangle((left + 1, top, right - 1, top + (bottom - top) * 0.36),
+                                                radius=max(1, radius * 0.7), fill=255)
+        shine = Image.new("L", (cols, self._rows), 0)
+        sx = round(left + radius * 0.9)
+        ImageDraw.Draw(shine).line(((sx, round(top + 1)), (sx + 6, round(top + 1))), fill=255)
+        frame = cel.shade(soft, self._backdrop, extra_light=light, extra_shine=shine)
+        ppm = b"P6 %d %d 255\n" % frame.size + frame.tobytes()
+        self._image = tkinter.PhotoImage(data=ppm, format="PPM").zoom(self.CELL)
+        self.itemconfigure(self._image_item, image=self._image)
+        middle = (top + bottom) / 2 * self.CELL
+        self.coords(self._text_item, cols * self.CELL / 2, middle)
+        self.itemconfigure(self._text_item, text=self._opts["text"], font=self._fitted_font(self._opts["text"]),
+                           fill=self._opts["text_color"] if self._enabled() else self._opts["text_color_disabled"])
+
+
+class SlimeCeiling(tkinter.Canvas):
+    """The slime bar under the top bar on every page but Play. It is the Play banner's
+    slime (same bar, drips, bounce and drops), just cut short: drops fall out of view
+    instead of landing. Ticked by the app only while Goop is in view."""
+    ROWS = 16
+
+    def __init__(self, master, bg):
+        self.CELL = 4
+        super().__init__(master, height=self.ROWS * self.CELL, bg=bg, highlightthickness=0, borderwidth=0)
+        self._bg = bg
+        self._goo = None
+        self._cols = 0
+        self._dirty = True
+        self._image_item = self.create_image(0, 0, anchor="nw")
+        self.bind("<Configure>", self._on_resize)
+
+    def _on_resize(self, event):
+        cell = _slime_bar_cell(event.width)
+        cols = max(20, event.width // cell + 1)
+        if cols == self._cols and cell == self.CELL:
+            return
+        if cell != self.CELL:
+            self.CELL = cell
+            self.configure(height=self.ROWS * cell)
+        self._cols = cols
+        self._goo = SlimeBanner(cols, self.ROWS, ACCENT, BLACK, self._bg, seed=7, floor=False)
+        self._dirty = True
+        self.render()
+
+    def step(self):
+        """Advance one frame; returns True if anything changed."""
+        if self._goo is None:
+            return False
+        self._goo.step()
+        self._dirty = True
+        return True
+
+    def render(self):
+        if not self._dirty or self._goo is None:
+            return
+        self._dirty = False
+        frame = self._goo.render()
+        ppm = b"P6 %d %d 255\n" % frame.size + frame.tobytes()
+        self._image = tkinter.PhotoImage(data=ppm, format="PPM").zoom(self.CELL)
+        self.itemconfigure(self._image_item, image=self._image)
+
+
+class GooMarker(tkinter.Canvas):
+    """The open tab's marker: a small slime blob. Switching tabs, its front races to
+    the new tab and the back follows a moment later, so it stretches thin like goo
+    and snaps back into a blob."""
+    CELL = 2
+
+    def __init__(self, master, width, bg):
+        self._cols, self._rows = -(-width // self.CELL), 6
+        self._half = 5.5  # half the blob's width in cells; set to the tab label's width
+        super().__init__(master, width=self._cols * self.CELL, height=self._rows * self.CELL, bg=bg,
+                         highlightthickness=0, borderwidth=0)
+        self._cel = GooCel(ACCENT, BLACK)
+        self._backdrop = Image.new("RGB", (self._cols, self._rows), _rgb_tuple(bg))
+        self._head = self._tail = None
+        self._head_v = self._tail_v = 0.0
+        self._target = 0.0
+        self._after = None
+        self._image_item = self.create_image(0, 0, anchor="nw")
+
+    def move_to(self, x_px, animate=True, width_px=None):
+        self._target = x_px / self.CELL
+        if width_px:
+            self._half = max(4.0, width_px / self.CELL / 2 - 1)
+        if self._head is None or not animate:
+            self._head = self._tail = self._target
+            self._head_v = self._tail_v = 0.0
+            self._render()
+        elif self._after is None:
+            self._tick()
+
+    def _tick(self):
+        self._after = None
+        self._head_v = (self._head_v + (self._target - self._head) * 0.3) * 0.55
+        self._head += self._head_v
+        self._tail_v = (self._tail_v + (self._head - self._tail) * 0.09) * 0.72  # the back lags behind
+        self._tail += self._tail_v
+        self._render()
+        if max(abs(self._target - self._head), abs(self._head - self._tail), abs(self._tail_v)) > 0.05:
+            self._after = self.after(16, self._tick)
+        else:
+            self._head = self._tail = self._target
+            self._render()
+
+    def _render(self):
+        ss, mid = GooCel.SS, self._rows / 2
+        soft, draw = self._cel.canvas((self._cols, self._rows))
+        head, tail = self._head, self._tail
+        gap = abs(head - tail)
+        full = self._half
+        for x, half in ((head, full), (tail, max(2.5, full - gap * 0.08))):
+            draw.rounded_rectangle(((x - half) * ss, (mid - 1.3) * ss, (x + half) * ss, (mid + 1.3) * ss),
+                                   radius=1.3 * ss, fill=255)
+        bridge = max(0.5, 1.0 - gap * 0.02)  # the strand thins the further it stretches
+        draw.rectangle((min(head, tail) * ss, (mid - bridge) * ss, max(head, tail) * ss, (mid + bridge) * ss), fill=255)
+        frame = self._cel.shade(soft, self._backdrop, blur=0.7)
+        ppm = b"P6 %d %d 255\n" % frame.size + frame.tobytes()
+        self._image = tkinter.PhotoImage(data=ppm, format="PPM").zoom(self.CELL)
+        self.itemconfigure(self._image_item, image=self._image)
+
+
+class SpeechBubble(tkinter.Canvas):
+    """The slime buddy's speech: a little blob of slime (same goo as the buttons) with
+    drips hanging toward him, and text that types itself out a letter at a time, with
+    short pauses on punctuation. Mimics the bits of CTkLabel the app uses:
+    configure(text=) and cget("text")."""
+
+    def __init__(self, master, font, bg, fill, border, fg, width_px=250):
+        super().__init__(master, bg=bg, highlightthickness=0, borderwidth=0, width=10, height=10)
+        self._font, self._bg, self._fill, self._border, self._fg = font, bg, fill, border, fg
+        self._width_px, self._text, self._shown = width_px, "", 0
+        self._box_item = None
+        self._typing = self._hide_job = None
+        self.on_show = self.on_hide = None
+        self._text_item = self.create_text(2, 1, anchor="nw", font=font, fill=fg, width=width_px, justify="center")
+
+    def configure(self, cnf=None, text=None, text_color=None, **kw):
+        if cnf or kw:
+            super().configure(cnf, **kw)
+        if text is None or text == self._text:
+            return
+        self._text, self._shown = text, 0
+        if self._typing:
+            self.after_cancel(self._typing)
+            self._typing = None
+        self.itemconfigure(self._text_item, text="")
+        if not text:
+            if self.on_hide:
+                self.on_hide()
+            return
+        # Size for the whole line up front, so the words don't shift while typing.
+        self.itemconfigure(self._text_item, text=text)
+        x0, y0, x1, y1 = self.bbox(self._text_item)
+        self.itemconfigure(self._text_item, text="")
+        # A soft box (same skin as the buttons, no outline) sized for the full line, with
+        # a little pixel tail pointing down at him. The text is typed inside it, so the
+        # letters never spill out while they appear.
+        pad_x, pad_y, tail = 10, 5, 6
+        width, box_h = x1 - x0 + 2 * pad_x, y1 - y0 + 2 * pad_y
+        height = box_h + tail
+        img = Image.new("RGB", (width, height), _rgb_tuple(self._bg))
+        img.paste(_goo_skin_pil(width, box_h, self._fill, self._fill, self._bg, 8, rims=False), (0, 0))
+        draw, c, mid = ImageDraw.Draw(img), 3, width // 2
+        for row, half in enumerate((3, 2, 1)):  # stepped pixel tail
+            y = box_h - 3 + row * c
+            draw.rectangle((mid - half * c, y, mid + half * c - 1, y + c - 1), fill=_rgb_tuple(self._fill))
+        self._box_image = tkinter.PhotoImage(data=b"P6 %d %d 255\n" % img.size + img.tobytes(), format="PPM")
+        if getattr(self, "_box_item", None) is None:
+            self._box_item = self.create_image(0, 0, anchor="nw")
+            self.tag_lower(self._box_item)
+        self.itemconfigure(self._box_item, image=self._box_image)
+        super().configure(width=width, height=height)
+        self.coords(self._text_item, width // 2, pad_y - 1)
+        self.itemconfigure(self._text_item, anchor="n")
+        if self.on_show:
+            self.on_show()
+        self._type()
+
+    config = configure
+
+    def cget(self, key):
+        return self._text if key == "text" else super().cget(key)
+
+    def hide_after(self, ms):
+        if self._hide_job:
+            self.after_cancel(self._hide_job)
+        self._hide_job = self.after(ms, lambda: self.configure(text=""))
+
+    def _type(self):
+        self._typing = None
+        self._shown += 1
+        self.itemconfigure(self._text_item, text=self._text[:self._shown])
+        if self._shown < len(self._text):
+            last = self._text[self._shown - 1]
+            self._typing = self.after(200 if last in ".!?" else 90 if last == "," else 35, self._type)
+
+
+def _install_auto_scrollbars():
+    """Scrolling pages only show their scrollbar when there's something to scroll."""
+    if getattr(ctk.CTkScrollableFrame, "_goo_auto", False):
+        return
+    ctk.CTkScrollableFrame._goo_auto = True
+    original = ctk.CTkScrollableFrame.__init__
+
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+
+        def follow(top, bottom):
+            # Runs whenever the visible part changes (that's how the scrollbar is told).
+            self._scrollbar.set(top, bottom)
+            if not getattr(self, "_goo_fit_pending", False):  # set() can re-enter; decide once, settled
+                self._goo_fit_pending = True
+                self.after_idle(settle)
+
+        def settle():
+            self._goo_fit_pending = False
+            top, bottom = self._parent_canvas.yview()
+            fits = top <= 0.0 and bottom >= 1.0
+            bar = self._scrollbar
+            if fits == getattr(bar, "_goo_hidden", False):
+                return
+            # Tk can leave a removed scrollbar drawn where it was, so it's also parked off-screen.
+            if fits:
+                bar.grid_remove()
+                bar.place(x=-10000, y=-10000)
+            else:
+                bar.place_forget()
+                bar.grid()
+            bar._goo_hidden = fits
+        self._parent_canvas.configure(yscrollcommand=follow)
+        relayout = self._create_grid
+
+        def create_grid():  # CTk re-adds the scrollbar when it redoes its layout
+            relayout()
+            follow(*self._parent_canvas.yview())
+        self._create_grid = create_grid
+    ctk.CTkScrollableFrame.__init__ = init
+
+
+class GooPal(tkinter.Canvas):
+    """Goop's little slime buddy on the Play page. It breathes, blinks, watches the
+    pointer, hops while you play, wobbles while shaders cook, droops after a rough
+    session, and squishes when you poke it. It is a little
+    bigger the more you've played. Animated by the banner's timer; no timer of its own."""
+    CELL = 3
+
+    def __init__(self, master, bg, on_poke=None, width=168, height=120):
+        self._cols, self._rows = width // self.CELL, height // self.CELL
+        super().__init__(master, width=self._cols * self.CELL, height=self._rows * self.CELL, bg=bg,
+                         highlightthickness=0, borderwidth=0, cursor="hand2")
+        self._cel = GooCel(ACCENT, BLACK)
+        self._backdrop = Image.new("RGB", (self._cols, self._rows), _rgb_tuple(bg))
+        self._on_poke = on_poke
+        self._rng = random.Random()
+        self.mood = "idle"          # idle, happy (playing), busy (compiling), sad (rough last session), sleepy (setup)
+        self.size = 1.0             # grows a little with play time
+        self._t = 0
+        self._hop = self._hop_v = 0.0       # height above the floor (cells)
+        self._squash = self._squash_v = 0.0
+        self._blink = 0
+        self._wince = 0
+        self._look = [0.0, 0.0]
+        self._look_target = [0.0, 0.0]
+        self._drops = []
+        self._image_item = self.create_image(0, 0, anchor="nw")
+        self.bind("<Motion>", self._on_motion)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<ButtonPress-1>", self._poke)
+        self.step()
+        self.render()
+
+    def _on_motion(self, event):
+        cx, cy = self._cols * self.CELL / 2, self._rows * self.CELL * 0.55
+        self._look_target = [max(-1.0, min(1.0, (event.x - cx) / 60)), max(-1.0, min(1.0, (event.y - cy) / 50))]
+        # The pointer is getting close: he narrows his eyes and watches it.
+        self._wary = math.hypot(event.x - cx, event.y - cy) < 48
+
+    def _on_leave(self, _event=None):
+        self._look_target = [0.0, 0.0]
+        self._wary = False
+
+    def _poke(self, _event=None):
+        self.last_poke = time.monotonic()
+        if getattr(self, "_sulk", 0) > 0:  # hiding in his puddle: he ignores you
+            self._sulk = max(self._sulk, 40)
+            if self._on_poke:
+                self._on_poke()
+            return
+        self._squash_v = min(self._squash_v + 0.55, 0.6)  # rapid clicks don't stack into a crushed blob
+        self._angry = 22  # he hates being touched: glares and shakes for a couple of seconds
+        self._excited = 0
+        self._blink = 0
+        # Pokes in a row make him angrier; at five he sinks into his puddle and sulks.
+        self.poke_streak = getattr(self, "poke_streak", 0) + 1
+        self._streak_cool = 40
+        if self.poke_streak >= 5:
+            self._sulk, self.poke_streak, self._angry = 70, 0, 0
+        if self._on_poke:
+            self._on_poke()
+
+    def smug(self):
+        """A smug look, for when something went wrong right after you poked him."""
+        self._smug = 50
+        self._angry = self._excited = 0
+
+    def cheer(self):
+        """A happy hop, for good news."""
+        if self._hop <= 0:
+            self._hop_v = 1.4
+        self._squash_v -= 0.3
+        self._excited = 9
+
+    def flinch(self):
+        """A wince, for bad news."""
+        self._squash_v += 0.6
+        self._wince = 22  # about two seconds of T_T
+
+    def step(self):
+        self._t += 1
+        t, rng = self._t, self._rng
+        # Eyes ease toward where they're looking; blink now and then.
+        for i in (0, 1):
+            self._look[i] += (self._look_target[i] - self._look[i]) * 0.3
+        if self._wince > 0:
+            self._wince -= 1
+        self._excited = max(0, getattr(self, "_excited", 0) - 1)
+        self._angry = max(0, getattr(self, "_angry", 0) - 1)
+        self._smug = max(0, getattr(self, "_smug", 0) - 1)
+        self._sulk = max(0, getattr(self, "_sulk", 0) - 1)
+        self._streak_cool = max(0, getattr(self, "_streak_cool", 0) - 1)
+        if self._streak_cool == 0:
+            self.poke_streak = 0  # leave him alone for a few seconds and he calms down
+        if self._blink > 0:
+            self._blink -= 1
+        elif rng.random() < (0.012 if self.mood != "sleepy" else 0.03):
+            self._blink = 3
+        # Happy hops while the game runs.
+        if self.mood == "happy" and self._hop <= 0 and t % 18 == 0:
+            self._hop_v = 1.1
+            self._squash_v -= 0.25
+        airborne = self._hop > 0
+        self._hop_v -= 0.16
+        self._hop = max(0.0, self._hop + self._hop_v)
+        if self._hop == 0.0 and self._hop_v < 0:
+            if airborne and self._hop_v < -0.5:
+                self._squash_v += min(0.4, -self._hop_v * 0.25)  # lands with a splat
+            self._hop_v = 0.0  # resting on the floor: no gravity build-up, no phantom splats
+        self._squash_v = (self._squash_v - self._squash * 0.22) * 0.6  # settles after a couple of wobbles
+        self._squash = max(-0.35, min(0.6, self._squash + self._squash_v))
+        floor = self._rows - 3.0
+        for d in self._drops:
+            d["vy"] += 0.18
+            d["x"] += d["vx"]
+            d["y"] += d["vy"]
+            if d["y"] >= floor:
+                d["done"] = True
+        self._drops = [d for d in self._drops if not d.get("done")]
+
+    def render(self):
+        """Draw a frame, but only when something visible changed. Shapes are snapped to
+        half cells and cached, so a resting buddy costs next to nothing."""
+        cols, rows, t = self._cols, self._rows, self._t
+        q = lambda v: round(v * 2) / 2
+        floor = rows - 3.0
+        # Slow breathing: he rises a pixel and settles back, about every 5 seconds.
+        breath = 0.5 if math.sin(t * 0.1) > 0.2 else 0.0
+        sad = self.mood == "sad"
+        w = q(14.0 * self.size * (1 + self._squash * 0.3))
+        h = q(13.0 * self.size * (1 - self._squash * 0.28) * (0.82 if sad else 1.0)) + breath
+        sulk = getattr(self, "_sulk", 0)
+        if sulk:  # sinks fast, then rises slowly again at the end
+            h = q(h * max(0.42, min(1.0, abs(sulk - 35) / 35 * 1.6 - 0.6)))
+        sway = math.sin(t * 0.35) * 2.2 if self.mood == "busy" else 0.0
+        cx, bottom = q(cols / 2 + sway), q(floor - 1.0 - self._hop)
+        top = bottom - 2 * h
+        reach = q((w * 1.5 + 1) * (1 - min(1.0, self._hop / 6) * 0.45))
+        face = (self.mood, self._blink > 0, self._wince > 0, getattr(self, "_excited", 0) > 0, getattr(self, "_angry", 0) > 0, sulk > 0, getattr(self, "_smug", 0) > 0,
+                getattr(self, "_wary", False), round(self._look[0] * 1.2),
+                (self._t // 4) % 12 if self.mood == "sleepy" else 0)
+        # Jelly wobble: his top sways a little side to side, more right after a poke.
+        lean = q(math.sin(t * 0.15) * (0.6 + 1.6 * min(1.0, abs(self._squash) * 3)))
+        if getattr(self, "_angry", 0) > 12:
+            lean = 1.0 if t % 2 else -1.0  # shaking with rage
+        key = (w, h, cx, bottom, reach, lean, face)
+        if key == getattr(self, "_shown_key", None):
+            return  # nothing changed on screen: skip the redraw entirely
+        self._shown_key = key
+        cache = self.__dict__.setdefault("_frames", {})
+        base = cache.get(key[:6])
+        if base is None:
+            if len(cache) > 96:
+                cache.clear()
+            base = cache[key[:6]] = self._paint_body(w, h, cx, bottom, top, reach, floor, lean)
+        frame = base.copy()
+        self._draw_face(ImageDraw.Draw(frame), cx + lean * 0.5, top, h, w)
+        ppm = b"P6 %d %d 255\n" % frame.size + frame.tobytes()
+        self._image = tkinter.PhotoImage(data=ppm, format="PPM").zoom(self.CELL)
+        self.itemconfigure(self._image_item, image=self._image)
+
+    def _paint_body(self, w, h, cx, bottom, top, reach, floor, lean=0.0):
+        """The buddy without his face: a wobbly jelly cube with soft corners and a little
+        square shine, sitting in a darker puddle."""
+        ss, cols, rows = GooCel.SS, self._cols, self._rows
+        pool_cel = getattr(self, "_pool_cel", None)
+        if pool_cel is None:
+            pool_cel = self._pool_cel = GooCel(_blend(ACCENT, BLACK, 0.35), BLACK)
+        # The puddle: its own shape and shade, so it reads as a puddle, not part of him.
+        pool, pool_draw = pool_cel.canvas((cols, rows))
+        pool_draw.ellipse(((cols / 2 - reach) * ss, (floor - 2.4) * ss, (cols / 2 + reach) * ss, (floor + 1.6) * ss),
+                          fill=255)
+        ground = pool_cel.shade(pool, self._backdrop, blur=0.5)
+        # His body: a cube whose top leans with the wobble; the blur in shade() rounds the corners.
+        soft, draw = self._cel.canvas((cols, rows))
+        wt, wb, top = w * 0.88, w * 0.96, top + h * 0.35
+        draw.polygon([((cx - wt + lean) * ss, top * ss), ((cx + wt + lean) * ss, top * ss),
+                      ((cx + wb) * ss, (bottom + 0.5) * ss), ((cx - wb) * ss, (bottom + 0.5) * ss)], fill=255)
+        frame = self._cel.shade(soft, ground, blur=1.5)
+        shine = _mix_rgb(ACCENT, "#ffffff", 0.7)
+        sx, sy = round(cx - wt + lean + 3), round(top + 2)
+        ImageDraw.Draw(frame).rectangle((sx, sy, sx + 1, sy + 2), fill=shine)
+        ImageDraw.Draw(frame).point((sx + 2, sy), fill=shine)
+        return frame
+
+    def _draw_face(self, draw, cx, top, h, w):
+        """Emoticon face: ^v^ idle, >v< excited or poked, T_T sad, o w o busy, -v- sleepy.
+        Everything is laid out around one centre column so the face never looks lopsided."""
+        ink = _rgb_tuple(BLACK)
+        blush = _mix_rgb(ACCENT, "#ff7aa8", 0.55)
+        c = round(cx) + round(self._look[0] * 1.2)   # leans a little toward the pointer
+        eye_y = round(top + h * 1.0)
+        shapes = {
+            "^": [(-2, 1), (-1, 0), (0, -1), (1, 0), (2, 1)],
+            ">": [(-1, -2), (0, -1), (1, 0), (0, 1), (-1, 2)],
+            "<": [(1, -2), (0, -1), (-1, 0), (0, 1), (1, 2)],
+            "-": [(-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0)],
+            "T": [(-2, -1), (-1, -1), (0, -1), (1, -1), (2, -1), (0, 0), (0, 1), (0, 2)],
+            "o": [(-1, -1), (0, -1), (-1, 0), (0, 0)],
+        }
+        moody = getattr(self, "_angry", 0) or getattr(self, "_sulk", 0) or getattr(self, "_smug", 0)
+        if self.mood == "sleepy" and not moody:  # little z's float up from the top right
+            zee = ((0, 0), (1, 0), (2, 0), (3, 0), (2, 1), (1, 2), (0, 3), (1, 3), (2, 3), (3, 3))
+            z_ink = _mix_rgb(ACCENT, "#ffffff", 0.5)
+            for k in range(2):
+                phase = (self._t // 4 + k * 6) % 12
+                zx, zy = round(cx + w * 0.9 + phase * 0.5), round(top + 6 - phase)
+                if zy > 1 and zx + 3 < self._cols:
+                    draw.point([(zx + dx, zy + dy) for dx, dy in zee], fill=z_ink)
+        sad = self.mood == "sad" or self._wince > 0
+        excited = (getattr(self, "_excited", 0) > 0 or self.mood == "happy") and not sad
+        white, tear = (255, 255, 255), (150, 220, 255)
+        gap = 6
+        if getattr(self, "_sulk", 0) > 0:  # sulking: just two flat, unimpressed eyes
+            for ex in (c - gap, c + gap):
+                draw.rectangle((ex - 1, eye_y, ex + 1, eye_y), fill=ink)
+            return
+        if getattr(self, "_smug", 0) > 0:  # told you so: half-shut eyes and a lopsided smirk
+            for ex in (c - gap, c + gap):
+                draw.rectangle((ex - 2, eye_y, ex + 2, eye_y), fill=ink)
+                draw.rectangle((ex - 1, eye_y + 1, ex + 1, eye_y + 1), fill=ink)
+            my = eye_y + 4
+            draw.point([(c - 2, my + 1), (c - 1, my + 1), (c, my + 1), (c + 1, my), (c + 2, my - 1)], fill=ink)
+            return
+        if getattr(self, "_angry", 0) > 0:  # poked: a furious glare
+            red = (235, 70, 80)
+            for side, ex in ((-1, c - gap), (1, c + gap)):
+                # brows slanting down toward the middle, over half-shut glaring eyes
+                draw.point([(ex + 2 * side, eye_y - 3), (ex + side, eye_y - 2), (ex, eye_y - 2), (ex - side, eye_y - 1)], fill=ink)
+                draw.rectangle((ex - 1, eye_y, ex + 1, eye_y + 1), fill=ink)
+                draw.point((ex - side, eye_y), fill=white)
+            my = eye_y + 5
+            draw.point([(c - 2, my + 1), (c - 1, my), (c, my), (c + 1, my), (c + 2, my + 1)], fill=ink)  # scowl
+            vx, vy = round(cx + w * 0.55), round(top + h * 0.5)  # throbbing anger mark
+            if (self._t // 3) % 2:
+                draw.point([(vx, vy), (vx + 2, vy), (vx + 1, vy + 1), (vx, vy + 2), (vx + 2, vy + 2)], fill=red)
+            return
+        if self.mood == "busy":
+            eye_y -= 1  # busy: looking up at what he's cooking
+        elif self._look[1] > 0.3:
+            eye_y += 1
+        for side, ex in ((-1, c - gap), (1, c + gap)):
+            if excited:
+                shape = ">" if side < 0 else "<"
+                draw.point([(ex + dx, eye_y + dy) for dx, dy in shapes[shape]], fill=ink)
+            elif self._blink or self.mood == "sleepy":
+                draw.point([(ex + dx, eye_y + 1) for dx in (-1, 0, 1)], fill=ink)
+            elif sad:
+                draw.point([(ex + dx, eye_y + dy) for dx, dy in shapes["T"]], fill=ink)
+                draw.point((ex + side, eye_y + 3 + (self._t // 3) % 3), fill=tear)  # tear rolling down
+            elif getattr(self, "_wary", False) and self.mood == "idle":  # pointer nearby: suspicious squint
+                draw.rectangle((ex - 2, eye_y, ex + 2, eye_y), fill=ink)
+                draw.rectangle((ex - 1, eye_y + 1, ex + 1, eye_y + 2), fill=ink)
+                draw.point((ex + round(self._look[0]), eye_y + 1), fill=white)
+            else:  # big shiny eyes: a 3x4 oval with a glint
+                draw.rectangle((ex - 1, eye_y - 1, ex + 1, eye_y + 2), fill=ink)
+                draw.point((ex - 1, eye_y - 1), fill=white)
+        if not sad:  # rosy cheeks
+            for bx in (c - gap - 3, c + gap + 2):
+                draw.rectangle((bx, eye_y + 3, bx + 1, eye_y + 3), fill=blush)
+        my = eye_y + 4
+        if excited:  # open mouth with a little tongue
+            draw.rectangle((c - 1, my, c + 1, my + 1), fill=ink)
+            draw.point((c, my + 1), fill=blush)
+        elif sad:
+            draw.point([(c - 1, my + 1), (c, my), (c + 1, my + 1)], fill=ink)      # frown
+        elif self.mood == "busy":
+            draw.rectangle((c - 1, my, c + 1, my), fill=ink)                        # focused
+        elif self._blink or self.mood == "sleepy":
+            draw.point((c, my), fill=ink)
+        elif getattr(self, "_wary", False) and self.mood == "idle":
+            draw.rectangle((c - 1, my + 1, c + 1, my + 1), fill=ink)                # unimpressed
+        else:
+            draw.point([(c - 2, my), (c - 1, my + 1), (c, my + 1), (c + 1, my + 1), (c + 2, my)], fill=ink)  # smile
+
 class GoopLauncher(ctk.CTk):
     def __init__(self):
+        _install_goo_skin()
+        _install_auto_scrollbars()
         super().__init__()
         _resolve_fonts(self)
+        _install_pixel_text()
 
         self.title(f"Goop Launcher V{GOOP_VERSION} - GTA VI Linux Hub")
         self.geometry("1240x860")
@@ -691,6 +2296,11 @@ class GoopLauncher(ctk.CTk):
             )
             btn.pack(side="left", padx=2)
             self.nav_buttons[view_name] = btn
+        # A little slime marker under the open tab that glides (and stretches) between tabs.
+        self._nav_frame = nav
+        self.nav_marker = None  # created once the tabs are laid out (needs their width)
+        self._flow_bars = []  # Ports score bars with slime flowing through them
+        self._nav_marker_after = None
 
         utility = ctk.CTkFrame(self.topbar, fg_color="transparent")
         utility.grid(row=0, column=3, padx=(10, 22), pady=12, sticky="e")
@@ -706,7 +2316,13 @@ class GoopLauncher(ctk.CTk):
             btn.pack(side="left", padx=(8, 0))
             self.nav_buttons[view_name] = btn
 
-        ctk.CTkFrame(self, height=1, corner_radius=0, fg_color=DIVIDER).grid(row=1, column=0, sticky="ew")
+        # A slime ceiling under the top bar (pages other than Play); a hairline if Pillow is missing.
+        self.slime_ceiling, self._ceiling_after = None, None
+        if Image is not None:
+            self.slime_ceiling = SlimeCeiling(self, BLACK)
+            self.slime_ceiling.grid(row=1, column=0, sticky="ew", pady=(6, 0))  # a gap so the tab marker never touches it
+        else:
+            ctk.CTkFrame(self, height=1, corner_radius=0, fg_color=DIVIDER).grid(row=1, column=0, sticky="ew")
 
         # --- CONTENT AREA ---
         self.content_area = ctk.CTkFrame(self, fg_color="transparent")
@@ -782,6 +2398,7 @@ class GoopLauncher(ctk.CTk):
         self._drain_log_queue()
         self.log(f"Welcome to Goop Launcher {GOOP_VERSION}.")
         self.load_config()
+        self.after(1500, self._pal_greet)
         self._setup_goop_folders()
         self._auto_detect_setup()
         self.refresh_shader_status()
@@ -1118,6 +2735,11 @@ class GoopLauncher(ctk.CTk):
             self.bind_all(f"<Control-Key-{number}>", lambda _e, v=view: self.switch_view(v))
         self.bind_all("<Control-comma>", lambda _e: self.switch_view("🧰 Setup"))
         self.bind_all("<Control-l>", lambda _e: self.toggle_log_console())
+        # The slime buddy dozes off when nobody touches Goop for a while (and the Play
+        # page animates slower meanwhile); any mouse or key input wakes it.
+        self._last_input, self._dozing = time.monotonic(), False
+        self.bind_all("<Motion>", self._note_input, add="+")
+        self.bind_all("<KeyPress>", self._note_input, add="+")
 
     def _track_window_activity(self):
         """Goop counts as "in view" only while its window is shown and focused.
@@ -1158,15 +2780,36 @@ class GoopLauncher(ctk.CTk):
     def _resume_animations(self):
         if getattr(self, "_goo", None) is not None and self._hero_anim_after is None and self._in_view("🏠 Dashboard"):
             self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
-        if getattr(self, "_tank", None) is not None and self._tank_after is None and self._in_view("📊 Performance"):
-            self._tank_after = self.after(self.TANK_FRAME_MS, self._tank_tick)
+        if getattr(self, "slime_ceiling", None) is not None and self._ceiling_after is None and self._ceiling_shown():
+            self._ceiling_after = self.after(self.CEILING_FRAME_MS, self._ceiling_tick)
+
+    CEILING_FRAME_MS = 100
+
+    def _ceiling_shown(self):
+        return (not self.closing and getattr(self, "_window_active", True)
+                and self._current_view not in (None, "🏠 Dashboard"))
+
+    def _ceiling_tick(self):
+        self._ceiling_after = None
+        if not self._ceiling_shown():
+            return  # stopped; _resume_animations starts it again
+        try:
+            self.slime_ceiling.step()
+            self.slime_ceiling.render()
+            if self._current_view == "🌐 Port Status" and self._flow_bars:
+                self._flow_bars = [bar for bar in self._flow_bars if bar.winfo_exists()]
+                for bar in self._flow_bars:
+                    bar._goo_phase = (bar._goo_phase + 1) % 16
+                    _goo_paint_progressbar(bar)
+        except Exception:
+            pass
+        self._ceiling_after = self.after(self.CEILING_FRAME_MS, self._ceiling_tick)
 
     def _refresh_visible_page(self):
         """Catch the visible page up after Goop was out of view."""
         try:
             if self._current_view == "📊 Performance":
                 self._render_performance_metrics(self._last_perf_metrics or {})
-                self._draw_performance_graph()
             elif self._current_view == "🏠 Dashboard":
                 self._refresh_dashboard_hero()
             self._refresh_status_bar()
@@ -1324,7 +2967,28 @@ class GoopLauncher(ctk.CTk):
         for view_name, frame in self.views.items():
             frame.grid(row=0, column=0, sticky="nsew") if view_name == name else frame.grid_forget()
         self._current_view = name
-        if name in ("🧰 Setup", "🏠 Dashboard") and hasattr(self, "shader_stats"):
+        self._glide_nav_marker()
+        if getattr(self, "slime_ceiling", None) is not None:
+            # Play has its own slime banner, so the ceiling steps aside there.
+            if name == "🏠 Dashboard":
+                self.slime_ceiling.grid_remove()
+            else:
+                self.slime_ceiling.grid()
+        if hasattr(self, "hero_art"):
+            # The Play banner takes the ceiling's place, edge to edge.
+            if name == "🏠 Dashboard":
+                self.hero_art.grid()
+            else:
+                self.hero_art.grid_remove()
+        self.content_area.grid_configure(pady=(10 if name == "🏠 Dashboard" else 4, 8))
+        if getattr(self, "_pal_spot", None) is not None:  # the slime buddy only lives on Play
+            self._pal_spot.grid() if name == "🏠 Dashboard" else self._pal_spot.grid_remove()
+            self._place_pal_bubble()
+        self._resume_animations()
+        if name in ("🧰 Setup", "🏠 Dashboard") and hasattr(self, "shader_stats") \
+                and time.monotonic() - getattr(self, "_shader_measured_at", -1e9) > 120:
+            # Measuring walks the whole shader cache (often 10k+ files), so tab switches reuse
+            # a recent result; precompiling, clearing and playing refresh it directly.
             self.refresh_shader_status()
         if name == "🧩 Mods" and hasattr(self, "mods_list"):
             self.refresh_mods()
@@ -1340,9 +3004,34 @@ class GoopLauncher(ctk.CTk):
                 self._last_perf_metrics = self._collect_performance_metrics()
                 self._render_performance_metrics(self._last_perf_metrics or {})
                 self._update_insights_panel()
-                self._draw_performance_graph()
             except Exception:
                 pass
+
+    def _glide_nav_marker(self, _retry=0):
+        """Move the slime marker under the open tab (hidden on Settings)."""
+        if Image is None:
+            return
+        if self._nav_marker_after is not None:
+            self.after_cancel(self._nav_marker_after)
+            self._nav_marker_after = None
+        nav = self._nav_frame
+        btn = self.nav_buttons.get(self._current_view)
+        if nav.winfo_width() <= 1:
+            if _retry < 20:  # not laid out yet (first start)
+                self._nav_marker_after = self.after(50, lambda: self._glide_nav_marker(_retry + 1))
+            return
+        if self.nav_marker is None:
+            self.nav_marker = GooMarker(self.topbar, nav.winfo_width() + 8, BLACK)
+        if btn is None or btn.master is not nav:
+            self.nav_marker.place_forget()
+            return
+        shown = bool(self.nav_marker.winfo_ismapped())
+        self.nav_marker.place(x=nav.winfo_x() - 4, y=nav.winfo_y() + nav.winfo_height() + 2)  # below the tabs, never over them
+        label = getattr(btn, "_text_label", None)
+        text_w = label.winfo_reqwidth() if label is not None else btn.winfo_width() * 0.6
+        self.nav_marker.move_to(btn.winfo_x() + btn.winfo_width() / 2 + 4, animate=shown and self.winfo_viewable(),
+                                width_px=min(text_w, btn.winfo_width() - 8))
+
 
     # ==================== VIEW 1: DASHBOARD ====================
     def build_dashboard_view(self):
@@ -1351,27 +3040,34 @@ class GoopLauncher(ctk.CTk):
         view.grid_columnconfigure(0, weight=1)
 
         # --- Banner: pixel-art scene with the game title over it ---
-        self.hero_art = Canvas(view, height=250, bg=BLACK, highlightthickness=0, borderwidth=0)
-        self.hero_art.grid(row=0, column=0, sticky="ew")
+        # It hangs full width right under the top bar (the same row the slime ceiling uses on
+        # other pages), so its slime bar lines up with the ceiling everywhere else.
+        self.hero_art = Canvas(self, height=230, bg=BLACK, highlightthickness=0, borderwidth=0)
+        self.hero_art.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        self.hero_art.grid_remove()  # shown by switch_view on the Play page
         self.hero_art.bind("<Configure>", lambda _event: self._schedule_hero_art())
         self._hero_art_after = None
         self._hero_anim_after = None
-        self._tank = None
-        self._tank_after = None
         self._goo = None
         self._banner_text = ("Grand Theft Auto VI", "", TEXT_MUTED)
 
         # --- Play bar: the main button plus a few plain facts about your playing ---
-        bar = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=22, border_width=1, border_color=CARD_BORDER)
-        bar.grid(row=1, column=0, sticky="ew", pady=(14, 22))
+        bar = ctk.CTkFrame(view, fg_color="transparent", corner_radius=0, border_width=0)
+        bar.grid(row=1, column=0, sticky="ew", pady=(4, 22))
         bar.grid_columnconfigure(2, weight=1)
-        self.hero_play_btn = ctk.CTkButton(
-            bar, text="▶   Play", width=180, height=52, corner_radius=26,
-            fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=BLACK,
-            font=ctk.CTkFont(family=UI_FONT, size=18, weight="bold"),
-            command=self._hero_primary_action
-        )
-        self.hero_play_btn.grid(row=0, column=0, padx=(14, 8), pady=14)
+        if Image is not None:
+            # A slime blob with drips; animated by the banner's timer.
+            self.hero_play_btn = GooButton(bar, "▶   Play", self._hero_primary_action, bg=BLACK,
+                                           font=(UI_FONT, 18, "bold"))
+            self.hero_play_btn.grid(row=0, column=0, padx=(12, 4), pady=(10, 8), sticky="n")
+        else:
+            self.hero_play_btn = ctk.CTkButton(
+                bar, text="▶   Play", width=180, height=52, corner_radius=26,
+                fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=BLACK,
+                font=ctk.CTkFont(family=UI_FONT, size=18, weight="bold"),
+                command=self._hero_primary_action
+            )
+            self.hero_play_btn.grid(row=0, column=0, padx=(14, 8), pady=14)
         self.hero_stop_btn = ctk.CTkButton(
             bar, text="Stop", width=78, height=52, corner_radius=26,
             fg_color="transparent", border_width=1, border_color=BORDER_COLOR,
@@ -1402,13 +3098,283 @@ class GoopLauncher(ctk.CTk):
         recent = ctk.CTkFrame(view, fg_color="transparent")
         recent.grid(row=2, column=0, sticky="ew")
         recent.grid_columnconfigure(0, weight=1)
-        self._play_heading(recent, "Recent sessions", "All sessions", lambda: self.switch_view("📊 Performance"))
+        self._play_heading(recent, "Last session", "All sessions", lambda: self.switch_view("📊 Performance"))
         self.play_sessions_list = ctk.CTkFrame(recent, fg_color="transparent", height=1)
         self.play_sessions_list.grid(row=1, column=0, sticky="ew")
         self.play_sessions_list.grid_columnconfigure(1, weight=1)
         self._play_sessions_key = None
         # The Play page no longer lists setup state; these keep the tones for Setup's status dots.
         self.hero_chips, self._chip_dots, self._chip_tones = {}, {}, {}
+        self._build_play_extras(view)
+
+    # ---------- Play page, bottom: handy shortcuts + Goop's slime buddy ----------
+    # He's a pet, not a help desk: little reactions, no tips.
+    PAL_POKE_LINES = (  # first pokes: annoyed
+        "Don't touch me.",
+        "Ugh. What.",
+        "Ew. Your cursor.",
+        "Personal space!",
+        "Rude.",
+        "Go play your game.",
+    )
+    PAL_ANGRY_LINES = (  # third poke in a row and on: furious
+        "Do that again. I dare you.",
+        "I bite, you know.",
+        "I'm not a stress ball!",
+        "Keep clicking. See what happens.",
+        "ONE more time.",
+    )
+
+    def _build_play_extras(self, view):
+        bottom = ctk.CTkFrame(view, fg_color="transparent")
+        bottom.grid(row=3, column=0, sticky="ew", pady=(18, 0))
+        bottom.grid_columnconfigure(0, weight=1)
+
+        # Next up: only what's worth doing right now (from setup, shaders, backups and the last session).
+        handy = ctk.CTkFrame(bottom, fg_color="transparent")
+        handy.grid(row=0, column=0, sticky="nsew")
+        handy.grid_columnconfigure((0, 1), weight=1, uniform="handy")
+        ctk.CTkLabel(handy, text="Next up", text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).grid(row=0, column=0, sticky="w", pady=(0, 8))
+        if not hasattr(self, "_icon_zoom"):
+            try:
+                scale = ctk.ScalingTracker.get_window_scaling(self)
+            except Exception:
+                scale = 1.0
+            self._icon_zoom = 3 if scale >= 1.5 else 2
+        self._play_tiles = {}
+        self._play_todo_key = None
+        self._play_all_clear = ctk.CTkLabel(handy, text="Nothing to do. You're all set, have fun!",
+                                            text_color=TEXT_MUTED, anchor="w", font=(UI_FONT, 13))
+        tiles = (("check", "troubleshoot", "Finish setup", self._play_check),
+                 ("shaders", "shaders", "Shaders", self._play_shaders),
+                 ("tip", "launch", "Last session", lambda: self.switch_view("📊 Performance")),
+                 ("backup", "saves", "Back up saves", self._play_backup))
+        for index, (key, icon, title, action) in enumerate(tiles):
+            tile = ctk.CTkFrame(handy, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER,
+                                cursor="hand2")
+            tile.grid(row=1 + index // 2, column=index % 2, sticky="ew", padx=(0 if index % 2 == 0 else 6, 6 if index % 2 == 0 else 0), pady=(0, 10))
+            tile.grid_columnconfigure(1, weight=1)
+            image = self._pixel_icon(icon, ACCENT)
+            glyph = tkinter.Label(tile, image=image, bg=CARD_BG, borderwidth=0)
+            glyph.image = image
+            glyph.grid(row=0, column=0, rowspan=2, padx=(14, 12), pady=12)
+            name = ctk.CTkLabel(tile, text=title, text_color=TEXT, anchor="w", height=18,
+                                font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold"))
+            name.grid(row=0, column=1, sticky="sw", pady=(11, 0))
+            status = ctk.CTkLabel(tile, text="", text_color=TEXT_FAINT, anchor="w", height=16, font=(UI_FONT, 12))
+            status.grid(row=1, column=1, sticky="nw", pady=(0, 11))
+            self._play_tiles[key] = (tile, name, status)
+
+            def enter(_e, tile=tile, glyph=glyph):
+                tile.configure(fg_color=HOVER_BG)
+                glyph.configure(bg=HOVER_BG)
+
+            def leave(_e, tile=tile, glyph=glyph):
+                # <Leave> also fires when moving onto a child; only reset when truly outside.
+                x, y = tile.winfo_pointerxy()
+                if tile.winfo_containing(x, y) not in (None,) and str(tile.winfo_containing(x, y)).startswith(str(tile)):
+                    return
+                tile.configure(fg_color=CARD_BG)
+                glyph.configure(bg=CARD_BG)
+
+            for widget in (tile, glyph, name, status):
+                widget.bind("<Enter>", enter, add="+")
+                widget.bind("<Leave>", leave, add="+")
+                widget.bind("<Button-1>", lambda _e, act=action: act(), add="+")
+            for label in (name, status):
+                label.configure(cursor="hand2")
+            glyph.configure(cursor="hand2")
+
+        # Right: the slime buddy and what it has to say.
+        self.goo_pal = None
+        if Image is not None:
+            # He sits on the floor of the Play page, under the scrolling part, just above the log.
+            pal_spot = self._pal_spot = ctk.CTkFrame(self.content_area, fg_color="transparent")
+            pal_spot.grid(row=1, column=0, sticky="e")
+            self.goo_pal = GooPal(pal_spot, BLACK, on_poke=self._pal_poked)
+            self.goo_pal.grid(row=0, column=0, sticky="s")
+            # What he says pops up in a dialog box over his head and types itself out.
+            # No box: his words just type out above his head, small, like he's talking.
+            self.pal_says = SpeechBubble(self, _pixel_font((UI_FONT, 11)), bg=BLACK, fill=SURFACE_2,
+                                         border=ACCENT, fg=TEXT, width_px=190)
+            self.pal_says.on_show = self._place_pal_bubble
+            self.pal_says.on_hide = self.pal_says.place_forget
+            self._pal_line = None
+            self._pal_quip_until = 0
+            self._pal_quip_index = random.randrange(len(self.PAL_POKE_LINES))
+
+    def _pal_react(self, line, good=True):
+        """The buddy hops (or winces) and says something about what just happened.
+        Safe to call from any thread."""
+        def show():
+            pal = getattr(self, "goo_pal", None)
+            if pal is None:
+                return
+            self._dozing = False
+            if good is None:
+                pal.smug()
+            else:
+                pal.cheer() if good else pal.flinch()
+            self._pal_quip_until = time.monotonic() + 9
+            self.pal_says.configure(text=line)
+            self.pal_says.hide_after(9000)
+            self._refresh_dashboard_hero()
+        self._ui_call(show)
+
+    def _place_pal_bubble(self):
+        """Show the dialog box over the buddy's head (only on Play, only with something to say)."""
+        bubble, pal = getattr(self, "pal_says", None), getattr(self, "goo_pal", None)
+        if bubble is None or pal is None:
+            return
+        if self._current_view == "🏠 Dashboard" and bubble.cget("text"):
+            bubble.place(in_=pal, relx=0.5, y=40, anchor="s")
+            tkinter.Misc.tkraise(bubble)  # Canvas.lift means tag_raise
+        else:
+            bubble.place_forget()
+
+    def _pal_poked(self):
+        pal = self.goo_pal
+        self._pal_pokes = getattr(self, "_pal_pokes", 0) + 1  # enough of these and he holds a grudge
+        sulk = getattr(pal, "_sulk", 0)
+        if sulk >= 70:
+            line = "That's it. I'm leaving."
+        elif sulk:
+            line = "..."
+        else:
+            lines = self.PAL_ANGRY_LINES if pal.poke_streak >= 3 else self.PAL_POKE_LINES
+            self._pal_quip_index = (self._pal_quip_index + 1) % len(lines)
+            line = lines[self._pal_quip_index]
+        self._pal_quip_until = time.monotonic() + 7
+        self.pal_says.configure(text=line)
+        self.pal_says.hide_after(7000)
+
+    def _pal_greet(self):
+        """Poked him a lot last time? He remembers."""
+        if getattr(self, "_pal_grudge", False) and getattr(self, "goo_pal", None) is not None:
+            self._pal_quip_until = time.monotonic() + 8
+            self.pal_says.configure(text="Oh. It's you.")
+            self.pal_says.hide_after(8000)
+
+    def _play_backup(self):
+        if hasattr(self, "backup_now_btn"):
+            self.backup_saves_now()
+            self.after(1500, self._refresh_dashboard_hero)
+
+    def _play_todo(self, newest_backup, last_session, insights, shader_info, precompiling, setup_missing):
+        todos = []
+
+        if setup_missing:
+            todos.append(("check", "Finish setup", "Check what's missing"))
+
+        if precompiling:
+            todos.append(("shaders", "Compiling shaders…", "The game starts right after"))
+        elif shader_info.get("pending") and shader_info.get("replay"):
+            n = len(shader_info["pending"])
+            todos.append(("shaders", f"Precompile {n} new shaders", "Less stutter the first time you see a place"))
+
+        for tone, title, detail in insights:  # only real problems; the rest is on Last session already
+            if tone == "bad":
+                todos.append(("tip", title, (detail[:70] + "…") if len(detail) > 70 else detail))
+                break
+
+        if last_session and (newest_backup is None or (last_session.get("ended_epoch") and newest_backup < last_session["ended_epoch"])):
+            todos.append(("backup", "Back up your saves", "Your last session isn't backed up yet" if newest_backup else "No backups yet"))
+
+        return todos[:4]
+
+    def _play_shaders(self):
+        info = getattr(self, "_shader_info", {}) or {}
+        with self.operation_lock:
+            busy = self.active_operation is not None
+        if info.get("pending") and info.get("replay") and not busy:
+            self.precompile_shaders()
+        else:
+            self.switch_view("🧰 Setup", "shaders")
+
+    def _play_check(self):
+        self.switch_view("🛠 Compatibility")
+        self.run_compatibility_check()
+
+    @staticmethod
+    def _ago(timestamp):
+        seconds = max(0, time.time() - timestamp)
+        if seconds < 90:
+            return "just now"
+        if seconds < 3600:
+            return f"{seconds // 60:.0f} min ago"
+        if seconds < 86400 * 2:
+            return f"{seconds // 3600:.0f} h ago"
+        return f"{seconds // 86400:.0f} days ago"
+
+    def _update_play_extras(self, running_game, ready, setup_missing, last_fps, total_seconds):
+        """Statuses on the shortcut tiles and the buddy's mood (from _refresh_dashboard_hero)."""
+        tiles = getattr(self, "_play_tiles", None)
+        if not tiles:
+            return
+        # Runs every second on the Play page: only rescan backups when the folder changed.
+        try:
+            stamp = os.stat(self.SAVE_BACKUP_DIR).st_mtime_ns
+        except OSError:
+            stamp = None
+        if getattr(self, "_backup_scan", (object(),))[0] != stamp:
+            backups = glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "*.zip")) if stamp is not None else []
+            self._backup_scan = (stamp, max((os.path.getmtime(path) for path in backups), default=None))
+        newest = self._backup_scan[1]
+        items = self.benchmark_history_items or []
+        last = dict(items[0]) if items else None
+        insights = []
+        if last is not None:
+            try:
+                last["ended_epoch"] = datetime.fromisoformat(str(last.get("ended_at"))).timestamp()
+            except ValueError:
+                last["ended_epoch"] = None
+            try:
+                insights = self._compute_session_insights(items[0], self._previous_sessions_for(items[0]))
+            except Exception:
+                insights = []
+        todo = self._play_todo(newest, last, insights, getattr(self, "_shader_info", {}) or {},
+                               getattr(self, "_precompiling", False), setup_missing)
+        if todo != self._play_todo_key:  # only touch the widgets when the list changed
+            self._play_todo_key = todo
+            shown = set()
+            for index, (key, title, detail) in enumerate(todo):
+                tile, name, status = tiles[key]
+                name.configure(text=title)
+                status.configure(text=detail)
+                tile.grid(row=1 + index // 2, column=index % 2, padx=(0, 6) if index % 2 == 0 else (6, 0))
+                shown.add(key)
+            for key, (tile, _name, _status) in tiles.items():
+                if key not in shown:
+                    tile.grid_remove()
+            self._play_all_clear.grid(row=1, column=0, columnspan=2, sticky="w") if not todo else self._play_all_clear.grid_remove()
+
+        pal = getattr(self, "goo_pal", None)
+        if pal is None:
+            return
+        rough = isinstance(last_fps, (int, float)) and last_fps < 30
+        if running_game:
+            mood, line = "happy", "Go go go!"
+        elif getattr(self, "_precompiling", False):
+            mood, line = "busy", "Mmm, cooking…"
+        elif setup_missing:
+            mood, line = "sleepy", "Zzz…"
+        elif rough:
+            mood, line = "sad", "*pat pat* rough one last time."
+        elif ready:
+            mood, line = "idle", ""  # quiet when nothing is going on
+        else:
+            mood, line = "idle", ""
+        if mood == "idle" and getattr(self, "_dozing", False):
+            mood, line = "sleepy", "Zzz…"
+        elif mood != "idle":
+            self._dozing = False
+        pal.mood = mood
+        pal.size = 0.94 + 0.06 * min(1.0, total_seconds / (20 * 3600))  # full size after about 20 hours
+        if time.monotonic() >= self._pal_quip_until and line != self._pal_line:
+            self._pal_line = line  # say each status once, then let the box go away
+            self.pal_says.configure(text=line)
+            self.pal_says.hide_after(8000)
 
     def _play_heading(self, parent, title, link_text, command):
         head = ctk.CTkFrame(parent, fg_color="transparent")
@@ -1445,7 +3411,7 @@ class GoopLauncher(ctk.CTk):
         return when.strftime("%b %-d") + ("" if when.year == datetime.now().year else when.strftime(", %Y"))
 
     def _render_play_sessions(self, items):
-        key = tuple(item.get("path") for item in items[:5])
+        key = tuple(item.get("path") for item in items[:1])
         if key == self._play_sessions_key:
             return
         self._play_sessions_key = key
@@ -1455,13 +3421,24 @@ class GoopLauncher(ctk.CTk):
             ctk.CTkLabel(self.play_sessions_list, text="Nothing here yet. Each time you play, the session shows up here.",
                          text_color=TEXT_FAINT, font=(UI_FONT, 13), anchor="w").grid(row=0, column=0, columnspan=4, sticky="w", pady=9)
             return
-        for index, item in enumerate(items[:5]):
-            fps = item.get("benchmark_fps_average")
+        # The bar above already shows when, how long and the average, so this row says how it felt.
+        for index, item in enumerate(items[:1]):
+            num = lambda value: value if isinstance(value, (int, float)) else None
+            fps, low = num(item.get("benchmark_fps_average")), num(item.get("one_percent_low_fps"))
+            slow, temp = num(item.get("fps_below_30_pct")), num(item.get("max_gpu_temp_c"))
+            before = next((num(other.get("benchmark_fps_average")) for other in items[1:]
+                           if num(other.get("benchmark_fps_average")) is not None), None)
+            if fps is not None and before is not None and abs(fps - before) >= 1:
+                trend = (f"{fps - before:+.0f} FPS vs the time before", SUCCESS if fps > before else WARNING)
+            elif fps is not None and before is not None:
+                trend = ("Same as the time before", TEXT_MUTED)
+            else:
+                trend = ("", TEXT_MUTED)
             cells = (
-                (self._friendly_date(item.get("started_at", "")), TEXT, "w"),
-                (str(item.get("port") or ""), TEXT_MUTED, "w"),
-                (self._short_duration(item.get("duration_seconds")), TEXT_MUTED, "e"),
-                (f"{fps:.0f} FPS" if isinstance(fps, (int, float)) else "—", TEXT, "e"),
+                (f"Dips to {low:.0f} FPS" if low is not None else "Dips: —", TEXT, "w"),
+                (f"Under 30 FPS {slow:.0f}% of the time" if slow is not None else "", TEXT_MUTED, "w"),
+                (f"GPU peaked at {temp:.0f}°C" if temp is not None else "", TEXT_MUTED, "e"),
+                trend[:1] + (trend[1], "e"),
             )
             for column, (text, color, anchor) in enumerate(cells):
                 ctk.CTkLabel(self.play_sessions_list, text=text, text_color=color, font=(UI_FONT, 13), anchor=anchor).grid(
@@ -1633,6 +3610,10 @@ class GoopLauncher(ctk.CTk):
             self._precompiling = False
             self._shader_progress = None
             self._ui_call(self.refresh_shader_status)
+        if compiled and not token.get("cancel_requested"):
+            self._pal_react("Yum, shaders!")
+        elif failed:
+            self._pal_react("Uh oh… T_T", good=False)
         return compiled, failed
 
     def precompile_shaders(self):
@@ -1700,7 +3681,7 @@ class GoopLauncher(ctk.CTk):
         self.shader_stats = facts.labels
         self.shader_status_label = ctk.CTkLabel(card, text="", text_color=TEXT_MUTED, font=(UI_FONT, 12), anchor="w", justify="left", wraplength=620)
         self.shader_status_label.grid(row=2, column=0, columnspan=3, sticky="w", padx=18, pady=(0, 10))
-        self.shader_progress = ctk.CTkProgressBar(card, height=8, corner_radius=4, fg_color=SURFACE_2, progress_color=ACCENT)
+        self.shader_progress = ctk.CTkProgressBar(card, height=12, corner_radius=4, fg_color=SURFACE_2, progress_color=ACCENT)
         self.shader_progress.grid(row=3, column=0, columnspan=3, sticky="ew", padx=15, pady=(0, 10))
         self.shader_progress.set(0)
         self.shader_progress.grid_remove()
@@ -1757,6 +3738,7 @@ class GoopLauncher(ctk.CTk):
 
             def done():
                 self._shader_info = info
+                self._shader_measured_at = time.monotonic()
                 self._refresh_shader_card()
                 self._refresh_dashboard_hero()
             self._ui_call(done)
@@ -2119,7 +4101,7 @@ class GoopLauncher(ctk.CTk):
         view.update_idletasks()  # positions below need the finished layout
         if self._setup_tip is None:
             self._setup_tip = tkinter.Label(view, bd=0, highlightthickness=0, bg=BLACK, fg=TEXT,
-                                            font=(UI_FONT, 12, "bold"), padx=10, pady=6)
+                                            font=_pixel_font((UI_FONT, 12, "bold")), padx=10, pady=6)
         tip = self._setup_tip
         x = self.setup_rail.winfo_rootx() - view.winfo_rootx() + self.setup_rail.winfo_width() + 10
         y = anchor.winfo_rooty() - view.winfo_rooty() + anchor.winfo_height() // 2
@@ -2527,7 +4509,18 @@ class GoopLauncher(ctk.CTk):
 
     # ---------- Play page banner: pixel-art slime dripping down (animated) ----------
     BAYER_4 = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
-    HERO_FRAME_MS = 85  # about 12 frames a second; paused while the Play page isn't showing
+    HERO_FRAME_MS = 100  # 10 frames a second, like the slime ceiling; paused while the Play page isn't showing
+    PAL_DOZE_SECONDS = 180
+
+    def _note_input(self, _event=None):
+        self._last_input = time.monotonic()
+        if self._dozing:
+            self._dozing = False
+            self._pal_react("Oh! You're back.")
+            if self._hero_anim_after is not None:  # back to full speed right away
+                self.after_cancel(self._hero_anim_after)
+                self._hero_anim_after = None
+                self._resume_animations()
 
     def _schedule_hero_art(self):
         """Rebuild the banner shortly after the last resize."""
@@ -2535,103 +4528,29 @@ class GoopLauncher(ctk.CTk):
             self.after_cancel(self._hero_art_after)
         self._hero_art_after = self.after(120, self._draw_hero_art)
 
-    def _goo_palette(self):
-        return {
-            "out": _blend(ACCENT, BLACK, 0.6), "shadow": _blend(ACCENT, BLACK, 0.28), "base": ACCENT,
-            "light": _blend(ACCENT, "#ffffff", 0.35), "shine": _blend(ACCENT, "#ffffff", 0.8),
-            "bubble": _blend(HERO_BG, ACCENT, 0.35),
-        }
-
     def _draw_hero_art(self):
-        """Build the still parts of the banner (dithered backdrop and the slime band
-        along the top) at low resolution, then start the drip animation over it."""
+        """Set up the slime scene for the banner's size and start animating it."""
         self._hero_art_after = None
         canvas = getattr(self, "hero_art", None)
         if canvas is None:
             return
         width, height = max(300, canvas.winfo_width()), max(160, canvas.winfo_height())
-        cell = max(4, round(width / 220))
+        cell = _slime_bar_cell(width)
         cols, rows = -(-width // cell), -(-height // cell)
-        rng = random.Random(9)
-        pal = self._goo_palette()
-        bayer = self.BAYER_4
-
-        # Slime band: a lumpy pixel edge a few cells down from the top.
-        band = max(4, rows // 6)
-        edge, level, x = [], band, 0
-        while x < cols:
-            run = rng.randint(3, 9)
-            level = max(band - 2, min(band + 2, level + rng.choice((-1, 0, 0, 1))))
-            edge.extend([level] * run)
-            x += run
-        edge = edge[:cols]
-
-        levels = 6
-        backdrop = [_blend(HERO_BG, BLACK, i / levels) for i in range(levels + 1)]
-        grid = []
-        for y in range(rows):
-            t = y / max(1, rows - 1)
-            row = []
-            for x in range(cols):
-                if y < edge[x]:
-                    color = pal["light"] if y < 2 else (pal["shadow"] if y == edge[x] - 1 else pal["base"])
-                elif y == edge[x]:
-                    color = pal["out"]
-                else:
-                    # Ordered-dither gradient, darker toward the bottom-left where the title sits.
-                    shade = min(1.0, t * 0.75 + (1 - x / cols) * t * 0.5) * levels
-                    step = int(shade) + (1 if (shade - int(shade)) * 16 > bayer[y % 4][x % 4] else 0)
-                    color = backdrop[min(levels, step)]
-                row.append(color)
-            grid.append(row)
-        # Glossy dashes along the band, like the logo's highlights.
-        x = rng.randint(2, 8)
-        while x < cols:
-            for dx in range(rng.randint(4, 10)):
-                if x + dx < cols and edge[x + dx] > 3:
-                    grid[1][x + dx] = pal["shine"]
-            x += rng.randint(18, 40)
-
-        base = tkinter.PhotoImage(width=cols, height=rows)
-        base.put(" ".join("{" + " ".join(row) + "}" for row in grid))
-
-        # Drips. Right half: long ones that keep letting go. Left half (over the title):
-        # springy strands that rest short, now and then ooze down, sway, then snap back
-        # or drop a blob.
-        drips, x = [], rng.randint(2, 6)
-        while x < cols - 3:
-            right = x > cols * 0.5
-            if right:
-                drip = {"x": x, "w": rng.choice((2, 2, 3)), "max": rng.uniform(5, rows * 0.55),
-                        "speed": rng.uniform(0.08, 0.22), "drops": True, "wait": rng.randint(0, 40)}
-                drip["len"] = rng.uniform(1, drip["max"])  # start mid-drip so the scene is alive at once
-            else:
-                rest = rng.uniform(1.5, 3.5)
-                drip = {"x": x, "w": rng.choice((2, 3, 3)), "drops": False, "kind": "stretch", "wait": 0,
-                        "len": rest, "rest": rest, "target": rest, "vel": 0.0, "k": 0.05, "damp": 0.85,
-                        "state": "rest", "timer": rng.randint(10, 260), "sway": 0.0, "max": rows * 0.24}
-            drips.append(drip)
-            x += rng.randint(7, 16)
-        bubbles = [{"x": rng.uniform(cols * 0.55, cols - 2), "y": rng.uniform(rows * 0.4, rows), "vy": rng.uniform(0.08, 0.2),
-                    "phase": rng.uniform(0, 6.3), "big": rng.random() < 0.35} for _ in range(7)]
-        self._goo = {"cols": cols, "rows": rows, "cell": cell, "base": base, "edge": edge, "pal": pal, "rng": rng,
-                     "drips": drips, "drops": [], "splashes": [], "puddles": [], "bubbles": bubbles, "frame": 0,
-                     "swell": -12.0, "swell_wait": 20, "pops": [], "band": band}
-
         canvas.delete("all")
-        self._hero_img_item = canvas.create_image(0, 0, anchor="nw")
-        # Rounded corners: mask with the page colour.
-        radius_px = 18
-        for corner_x, corner_y, start in ((0, 0, 90), (width, 0, 0), (0, height, 180), (width, height, 270)):
-            points = [corner_x, corner_y]
-            arc_cx = radius_px if corner_x == 0 else width - radius_px
-            arc_cy = radius_px if corner_y == 0 else height - radius_px
-            for step_index in range(0, 91, 10):
-                angle = math.radians(start + step_index)
-                points.extend((arc_cx + radius_px * math.cos(angle), arc_cy - radius_px * math.sin(angle)))
-            canvas.create_polygon(points, fill=BLACK, outline=BLACK)
+        if Image is None:
+            self._goo = None
+            canvas.create_rectangle(0, 0, width, height, fill=HERO_BG, outline="")
+        else:
+            self._goo = SlimeBanner(cols, rows, ACCENT, BLACK, HERO_BG)
+            self._goo_cell = cell
+            self._hero_img_item = canvas.create_image(0, 0, anchor="nw")
         self._draw_banner_text()
-        self._render_hero_frame()
+        if self._goo is not None:
+            try:
+                self._render_hero_frame()
+            except Exception:
+                pass
         self._resume_animations()
 
     def _hero_tick(self):
@@ -2641,241 +4560,28 @@ class GoopLauncher(ctk.CTk):
             return
         if not self._in_view("🏠 Dashboard"):
             return  # stopped; _resume_animations starts it again
-        self._step_goo(goo)
-        self._render_hero_frame()
-        self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
-
-    def _step_goo(self, goo):
-        rng, rows, edge = goo["rng"], goo["rows"], goo["edge"]
-        goo["frame"] += 1
-        for drip in goo["drips"]:
-            if drip["wait"] > 0:
-                drip["wait"] -= 1
-                continue
-            if drip.get("retract"):
-                # Snaps back up after letting go, like stretched goo.
-                drip["len"] -= max(0.4, (drip["len"] - drip["target"]) * 0.35)
-                if drip["len"] <= drip["target"]:
-                    drip["len"], drip["retract"] = drip["target"], False
-                    drip["wait"] = rng.randint(6, 45)
-                continue
-            if drip.get("kind") == "stretch":
-                self._step_stretch_drip(goo, drip)
-            elif drip["drops"]:
-                heavy = drip["len"] > drip["max"] * 0.7
-                drip["len"] += drip["speed"] * (1.8 if heavy else 1.0)  # sags faster once it's heavy
-                if drip["len"] >= drip["max"]:
-                    bulb = drip["w"] + 2
-                    goo["drops"].append({"x": drip["x"] - 1, "y": edge[drip["x"]] + drip["len"] - 3, "vy": 0.35,
-                                         "w": bulb, "age": 0})
-                    drip.update(retract=True, target=rng.uniform(1.5, 3), max=rng.uniform(6, rows * 0.55),
-                                speed=rng.uniform(0.06, 0.18))
-            else:
-                drip["len"] += drip["speed"]
-                if drip["len"] >= drip["max"] or drip["len"] <= 1:
-                    drip["speed"] = -drip["speed"]  # short drips just stretch and settle
-        floor = rows - 2
-        for drop in goo["drops"]:
-            drop["age"] += 1
-            drop["vy"] = min(2.8, drop["vy"] + 0.16)
-            drop["y"] += drop["vy"]
-            if drop["y"] + drop["w"] >= floor:
-                drop["done"] = True
-                self._goo_splash(goo, drop)
-        goo["drops"] = [d for d in goo["drops"] if not d.get("done")]
-        for splash in goo["splashes"]:
-            splash["x"] += splash["vx"]
-            splash["vy"] += 0.2
-            splash["y"] = min(floor, splash["y"] + splash["vy"])
-            splash["life"] -= 1
-        goo["splashes"] = [s for s in goo["splashes"] if s["life"] > 0]
-        for puddle in goo["puddles"]:
-            puddle["age"] += 1
-            if puddle["w"] < puddle["max"]:
-                puddle["w"] += 0.6  # spreads out on landing
-            elif puddle["age"] > 35:
-                puddle["w"] -= 0.18  # then slowly soaks away
-        goo["puddles"] = [p for p in goo["puddles"] if p["w"] >= 1.5]
-        # A slow swell rolls along the band over the title, then rests.
-        if goo["swell_wait"] > 0:
-            goo["swell_wait"] -= 1
-        else:
-            goo["swell"] += 0.32
-            if goo["swell"] > goo["cols"] * 0.62 + 8:
-                goo["swell"], goo["swell_wait"] = -12.0, rng.randint(60, 200)
-        # Bubbles that rise to the band's surface and pop.
-        for pop in goo["pops"]:
-            pop["age"] += 1
-        goo["pops"] = [p for p in goo["pops"] if p["age"] < 26]
-        if len(goo["pops"]) < 2 and rng.random() < 0.025:
-            px = rng.uniform(3, goo["cols"] * 0.6)
-            goo["pops"].append({"x": px, "y": rng.uniform(2, max(3, edge[int(px)] - 3)), "age": 0})
-        for bubble in goo["bubbles"]:
-            bubble["y"] -= bubble["vy"]
-            if bubble["y"] < max(edge) + 3:
-                bubble["y"] = rows + rng.uniform(0, 8)
-                bubble["x"] = rng.uniform(goo["cols"] * 0.55, goo["cols"] - 2)
-
-    def _step_stretch_drip(self, goo, drip):
-        """A springy strand: rest → ooze down → hang and sway → snap back (or let go)."""
-        rng = goo["rng"]
-        drip["vel"] = (drip["vel"] + (drip["target"] - drip["len"]) * drip["k"]) * drip["damp"]
-        drip["len"] = max(1.0, drip["len"] + drip["vel"])
-        drip["timer"] -= 1
-        state = drip["state"]
-        if state == "rest" and drip["timer"] <= 0:
-            drip.update(state="ooze", target=rng.uniform(goo["rows"] * 0.13, drip["max"]), k=0.004, damp=0.93)
-        elif state == "ooze" and abs(drip["target"] - drip["len"]) < 1.2 and abs(drip["vel"]) < 0.08:
-            drip.update(state="hang", timer=rng.randint(25, 70), sway=1.6)
-        elif state == "hang":
-            drip["sway"] *= 0.985
-            if drip["timer"] <= 0:
-                if rng.random() < 0.45:  # lets a blob go, then whips back up
-                    goo["drops"].append({"x": drip["x"] - 1, "y": goo["edge"][drip["x"]] + drip["len"] - 3,
-                                         "vy": 0.3, "w": drip["w"] + 2, "age": 0})
-                    drip["len"] *= 0.55
-                drip.update(state="rest", target=drip["rest"], k=0.09, damp=0.78, sway=0.0,
-                            timer=rng.randint(160, 480))
-
-    def _goo_swell(self, goo, x):
-        """Extra band thickness (in cells) at column x from the rolling swell."""
-        if goo["swell_wait"] > 0:
-            return 0
-        distance = abs(x - goo["swell"])
-        return 0 if distance > 7 else round(3.4 * math.cos(distance / 7 * math.pi / 2) ** 2)
-
-    def _goo_splash(self, goo, drop):
-        rng = goo["rng"]
-        center = drop["x"] + drop["w"] / 2
-        for puddle in goo["puddles"]:
-            if abs(puddle["x"] + puddle["w"] / 2 - center) < puddle["w"] / 2 + 3:
-                puddle["max"] = min(12, puddle["max"] + 1.5)  # joins a nearby puddle
-                puddle["age"] = 0
-                break
-        else:
-            if len(goo["puddles"]) >= 4:
-                goo["puddles"].pop(0)
-            goo["puddles"].append({"x": center - 2, "w": 2.0, "max": rng.uniform(5, 9), "age": 0})
-        for _ in range(rng.randint(3, 5)):
-            goo["splashes"].append({"x": center, "y": goo["rows"] - 3.0, "vx": rng.uniform(-0.8, 0.8),
-                                    "vy": rng.uniform(-1.4, -0.6), "life": rng.randint(6, 11)})
+        try:
+            goo.step()
+            self._render_hero_frame()
+            if isinstance(self.hero_play_btn, GooButton):
+                self.hero_play_btn.step()
+                self.hero_play_btn.render()
+            if getattr(self, "goo_pal", None) is not None:
+                if (not self._dozing and self.goo_pal.mood == "idle"
+                        and time.monotonic() - self._last_input > self.PAL_DOZE_SECONDS):
+                    self._dozing = True
+                    self._refresh_dashboard_hero()
+                self.goo_pal.step()
+                self.goo_pal.render()
+        except Exception:
+            pass  # one bad frame must never stop the animation for good
+        # While the buddy dozes nobody is watching, so a third of the frame rate is plenty.
+        self._hero_anim_after = self.after(self.HERO_FRAME_MS * (3 if self._dozing else 1), self._hero_tick)
 
     def _render_hero_frame(self):
-        goo = self._goo
-        cols, rows, pal, edge = goo["cols"], goo["rows"], goo["pal"], goo["edge"]
-        img = tkinter.PhotoImage(width=cols, height=rows)
-        img.tk.call(img, "copy", goo["base"])
-
-        def rect(color, x0, y0, x1, y1):
-            """Fill cells x0..x1-1, y0..y1-1 (clipped; put() would grow the image otherwise)."""
-            x0, y0, x1, y1 = max(0, int(x0)), max(0, int(y0)), min(cols, int(x1)), min(rows, int(y1))
-            if x0 < x1 and y0 < y1:
-                img.put(color, to=(x0, y0, x1, y1))
-
-        def blob(x, y, w, h, shine=True):
-            """A rounded pixel blob: outline with cut corners, fill, lit left edge, shaded right, shine."""
-            rect(pal["out"], x, y - 1, x + w, y + h + 1)
-            rect(pal["out"], x - 1, y, x + w + 1, y + h)
-            rect(pal["base"], x, y, x + w, y + h)
-            rect(pal["light"], x, y, x + 1, y + h - 1)
-            rect(pal["shadow"], x + w - 1, y + 1, x + w, y + h)
-            rect(pal["shadow"], x + 1, y + h - 1, x + w, y + h)
-            if shine and w >= 3:
-                rect(pal["shine"], x + 1, y + 1, x + 2, y + 2)
-
-        frame = goo["frame"]
-        for bubble in goo["bubbles"]:
-            bx = bubble["x"] + math.sin(frame * 0.08 + bubble["phase"]) * 1.2
-            by = bubble["y"]
-            if bubble["big"]:
-                rect(pal["bubble"], bx - 1, by, bx + 2, by + 1)
-                rect(pal["bubble"], bx - 1, by + 2, bx + 2, by + 3)
-                rect(pal["bubble"], bx - 2, by + 1, bx - 1, by + 2)
-                rect(pal["bubble"], bx + 2, by + 1, bx + 3, by + 2)
-            else:
-                rect(pal["bubble"], bx, by, bx + 1, by + 1)
-        for puddle in goo["puddles"]:
-            # A low dome: full width on the floor, narrower on top.
-            pw = max(2, int(puddle["w"]))
-            px = int(puddle["x"] + (puddle["max"] - pw) / 2)
-            rect(pal["out"], px - 1, rows - 1, px + pw + 1, rows)
-            rect(pal["out"], px, rows - 2, px + pw, rows - 1)
-            rect(pal["out"], px + 1, rows - 3, px + pw - 1, rows - 2)
-            rect(pal["shadow"], px, rows - 1, px + pw, rows)
-            rect(pal["base"], px + 1, rows - 2, px + pw - 1, rows - 1)
-            if pw >= 5:
-                rect(pal["light"], px + 2, rows - 2, px + 3, rows - 1)
-        if goo["swell_wait"] <= 0:
-            center = int(goo["swell"])
-            for x in range(max(0, center - 7), min(cols, center + 8)):
-                lift = self._goo_swell(goo, x)
-                if lift:
-                    rect(pal["base"], x, edge[x], x + 1, edge[x] + lift)
-                    rect(pal["shadow"], x, edge[x] + lift - 1, x + 1, edge[x] + lift)
-                    rect(pal["out"], x, edge[x] + lift, x + 1, edge[x] + lift + 1)
-        for pop in goo["pops"]:
-            age, px, py = pop["age"], pop["x"], pop["y"]
-            if age < 18:  # a ring that swells…
-                r = 0 if age < 6 else 1
-                rect(pal["light"], px - r, py - 1 - r, px + 1 + r, py - r)
-                rect(pal["shadow"], px - r, py + 1 + r, px + 1 + r, py + 2 + r)
-                rect(pal["light"], px - 1 - r, py - r, px - r, py + 1 + r)
-                rect(pal["shadow"], px + 1 + r, py - r, px + 2 + r, py + 1 + r)
-                rect(pal["shine"], px - r, py - r, px - r + 1, py - r + 1)
-            else:  # …then pops into specks
-                spread = 2 + (age - 18) // 2
-                for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-                    rect(pal["shine"], px + dx * spread, py + dy * spread, px + dx * spread + 1, py + dy * spread + 1)
-        for drip in goo["drips"]:
-            x0, w, length = drip["x"], drip["w"], int(drip["len"])
-            top = edge[min(x0, cols - 1)] + self._goo_swell(goo, x0 + w // 2)
-            bottom = top + length
-            heavy = ((drip["drops"] and not drip.get("retract") and drip["len"] > drip["max"] * 0.7)
-                     or drip.get("state") == "hang")
-            sway = round(math.sin(frame * 0.12 + x0) * drip.get("sway", 0.0)) if drip.get("sway") else 0
-            # Gooey shoulder where the drip leaves the band.
-            rect(pal["out"], x0 - 2, top + 1, x0 + w + 2, top + 2)
-            rect(pal["base"], x0 - 1, top, x0 + w + 1, top + 1)
-            if length < 3:
-                rect(pal["out"], x0 - 1, top + 1, x0 + w + 1, bottom + 1)
-                rect(pal["base"], x0, top, x0 + w, bottom)
-                rect(pal["light"], x0, top, x0 + 1, bottom)
-                continue
-            bulb_h = 3 if heavy else 2
-            bulb_w = w + 2 if heavy else w + 1
-            neck_end = bottom - bulb_h
-            # Thick at the top, pinching to a thin neck just before a heavy bulb lets go.
-            pinch = neck_end - 2 if heavy and length > 6 else neck_end
-            if drip.get("kind") == "stretch" and pinch - top > 5:
-                # Stretched goo thins out toward the bulb.
-                waist = top + (pinch - top) // 2
-                rect(pal["out"], x0 - 1, top + 1, x0 + w + 1, waist)
-                rect(pal["base"], x0, top, x0 + w, waist)
-                rect(pal["light"], x0, top, x0 + 1, waist)
-                nx, nw = x0 + (1 if w > 2 else 0) + (sway if pinch - waist > 3 else 0), max(1, w - 1)
-                rect(pal["out"], nx - 1, waist, nx + nw + 1, pinch)
-                rect(pal["base"], nx, waist - 1, nx + nw, pinch)
-                rect(pal["light"], nx, waist - 1, nx + 1, pinch)
-            else:
-                rect(pal["out"], x0 - 1, top + 1, x0 + w + 1, pinch)
-                rect(pal["base"], x0, top, x0 + w, pinch)
-                rect(pal["light"], x0, top, x0 + 1, pinch)
-            if pinch < neck_end:
-                mid = x0 + w // 2 + sway
-                rect(pal["out"], mid - 1, pinch, mid + 2, neck_end)
-                rect(pal["base"], mid, pinch, mid + 1, neck_end)
-            blob(x0 - (bulb_w - w) // 2 + sway, neck_end, bulb_w, bulb_h)
-        for drop in goo["drops"]:
-            x0, w, y0 = drop["x"], drop["w"], drop["y"]
-            tail = 1 + int(drop["vy"] * 1.2)  # a teardrop that stretches as it speeds up
-            mid = x0 + w // 2
-            rect(pal["out"], mid - 1, y0 - tail - 1, mid + 2, y0)
-            rect(pal["base"], mid, y0 - tail, mid + 1, y0)
-            blob(x0, y0, w, max(2, w - 1))
-        for splash in goo["splashes"]:
-            rect(pal["light"] if splash["life"] > 4 else pal["shadow"], splash["x"], splash["y"], splash["x"] + 1, splash["y"] + 1)
-
-        self._hero_frame_image = img.zoom(goo["cell"])
+        frame = self._goo.render()
+        ppm = b"P6 %d %d 255\n" % frame.size + frame.tobytes()
+        self._hero_frame_image = tkinter.PhotoImage(data=ppm, format="PPM").zoom(self._goo_cell)
         self.hero_art.itemconfigure(self._hero_img_item, image=self._hero_frame_image)
 
     def _draw_banner_text(self):
@@ -2883,13 +4589,13 @@ class GoopLauncher(ctk.CTk):
         canvas.delete("banner_text")
         title, status, color = self._banner_text
         height = max(160, canvas.winfo_height())
-        x = 34
+        x = 28  # lines up with the page content below the banner
         canvas.create_text(x + 2, height - 64, text=title, anchor="sw", fill=BLACK, tags="banner_text",
-                           font=(UI_FONT, 30, "bold"))
+                           font=_pixel_font((UI_FONT, 30, "bold")))
         canvas.create_text(x, height - 66, text=title, anchor="sw", fill=TEXT, tags="banner_text",
-                           font=(UI_FONT, 30, "bold"))
+                           font=_pixel_font((UI_FONT, 30, "bold")))
         canvas.create_text(x, height - 30, text=status, anchor="sw", fill=color, tags="banner_text",
-                           font=(UI_FONT, 14))
+                           font=_pixel_font((UI_FONT, 14)))
 
     def _set_banner_status(self, status, color):
         text = ("Grand Theft Auto VI", status, color)
@@ -3012,6 +4718,8 @@ class GoopLauncher(ctk.CTk):
             if label is not None and label.cget("text") != value:
                 label.configure(text=value)
         self._render_play_sessions(items)
+        self._update_play_extras(running_game, game_ok and runner_ok, not (game_ok and runner_ok) and not scanning,
+                                 fps, total)
 
     @staticmethod
     def _auto_setup_label(choice):
@@ -3189,12 +4897,6 @@ class GoopLauncher(ctk.CTk):
         self.perf_hint = ctk.CTkLabel(metrics_frame, text="", font=(UI_FONT, 11), text_color=TEXT_MUTED, anchor="w", height=18)
         self.perf_hint.grid(row=2, column=0, columnspan=5, sticky="w", padx=18, pady=(2, 10))
 
-        graph_card = self.create_card(view, "Frame rate", 4)
-        graph_card.grid_columnconfigure(0, weight=1)
-        self.performance_graph = Canvas(graph_card, height=220, bg=CARD_BG, highlightthickness=0, borderwidth=0)
-        self.performance_graph.grid(row=1, column=0, sticky="ew", padx=12, pady=(4, 14))
-        self.performance_graph.bind("<Configure>", lambda _event: self._draw_performance_graph())
-
         # --- Insights ---
         insights_card = self.create_card(view, "Insights", 5)
         insights_card.grid_columnconfigure(0, weight=1)
@@ -3289,7 +4991,7 @@ class GoopLauncher(ctk.CTk):
                 others.append(("warn", "The GPU isn't being fully used",
                                f"The GPU averaged only {gpu:.0f}% busy while FPS stayed below 55. The limit is more likely the CPU, shader compilation or the port itself, so lowering graphics settings may help less than expected."))
 
-            low = num(mango.get("one_percent_low_fps")) if mango_ok else None
+            low = num(summary.get("one_percent_low_fps"))
             dip = num(summary.get("fps_dip_pct"))
             if low is not None and avg > 0:
                 ratio = low / avg
@@ -3301,7 +5003,7 @@ class GoopLauncher(ctk.CTk):
             elif dip is not None and count >= 10:
                 if dip >= 10:
                     others.append(("warn", "Frequent FPS dips",
-                                   f"FPS fell below 80% of the median in {dip:.0f}% of reports. Enable MangoHud in Settings → Launch to measure 1% lows and see how severe the stutter is."))
+                                   f"FPS fell below 80% of the median in {dip:.0f}% of reports."))
                 elif dip <= 3:
                     others.append(("good", "Steady frame rate", f"FPS stayed within 20% of the median in {100 - dip:.0f}% of reports."))
             p95 = num(summary.get("mean_reported_p95_ms"))
@@ -3450,7 +5152,6 @@ class GoopLauncher(ctk.CTk):
         self._selected_history_path = path
         self._render_history_list()
         self._draw_history_chart()
-        self._draw_performance_graph()
         self._update_insights_panel(force=True)
 
     def _render_history_list(self):
@@ -3478,7 +5179,7 @@ class GoopLauncher(ctk.CTk):
             row = ctk.CTkFrame(self.history_list, fg_color=SURFACE_2 if selected else "transparent", corner_radius=10)
             row.grid(row=index, column=0, sticky="ew", pady=1)
             mango = item.get("mangohud_summary") if isinstance(item.get("mangohud_summary"), dict) else {}
-            low = mango.get("one_percent_low_fps") if mango.get("confidence_eligible") else None
+            low = item.get("one_percent_low_fps")
             fps = item.get("benchmark_fps_average")
             temp = item.get("max_gpu_temp_c")
             values = (
@@ -3511,7 +5212,7 @@ class GoopLauncher(ctk.CTk):
             items = [item for item in self.benchmark_history_items[:self.HISTORY_BARS] if isinstance(item.get("benchmark_fps_average"), (int, float))]
             items.reverse()  # Oldest on the left.
             if not items:
-                canvas.create_text(width / 2, height / 2, text="Your sessions' average FPS will be charted here.", fill=TEXT_FAINT, font=(UI_FONT, 12))
+                canvas.create_text(width / 2, height / 2, text="Your sessions' average FPS will be charted here.", fill=TEXT_FAINT, font=_pixel_font((UI_FONT, 12)))
                 return
             top, bottom, left, right = 22, height - 20, 10, width - 10
             peak = max(60.0, max(item["benchmark_fps_average"] for item in items))
@@ -3524,8 +5225,8 @@ class GoopLauncher(ctk.CTk):
                 selected = item.get("path") == self._selected_history_path
                 tag = f"bar{index}"
                 canvas.create_rectangle(x0, y0, x0 + bar, bottom, fill=ACCENT if selected else CHART_BAR_IDLE, outline="", tags=(tag,))
-                canvas.create_text(x0 + bar / 2, y0 - 9, text=f"{fps:.0f}", fill=TEXT if selected else TEXT_MUTED, font=(UI_FONT, 10, "bold"), tags=(tag,))
-                canvas.create_text(x0 + bar / 2, bottom + 10, text=str(item.get("started_at", ""))[5:10].replace("-", "/"), fill=TEXT_FAINT, font=(UI_FONT, 9), tags=(tag,))
+                canvas.create_text(x0 + bar / 2, y0 - 9, text=f"{fps:.0f}", fill=TEXT if selected else TEXT_MUTED, font=_pixel_font((UI_FONT, 10, "bold")), tags=(tag,))
+                canvas.create_text(x0 + bar / 2, bottom + 10, text=str(item.get("started_at", ""))[5:10].replace("-", "/"), fill=TEXT_FAINT, font=_pixel_font((UI_FONT, 9)), tags=(tag,))
                 canvas.tag_bind(tag, "<Button-1>", lambda _event, p=item.get("path"): self.select_history_session(p))
             canvas.create_line(left, bottom, right, bottom, fill=CARD_BORDER)
         except Exception:
@@ -3537,7 +5238,6 @@ class GoopLauncher(ctk.CTk):
             self._selected_history_path = paths[0] if paths else None
         self._render_history_list()
         self._draw_history_chart()
-        self._draw_performance_graph()
         self._update_insights_panel(force=True)
 
     # ==================== VIEW: DIAGNOSTICS ====================
@@ -3559,7 +5259,7 @@ class GoopLauncher(ctk.CTk):
         self.diag_score_detail = ctk.CTkLabel(summary, text="Click Run checks to see if everything's ready.",
                                               text_color=TEXT_MUTED, anchor="w", font=(UI_FONT, 12))
         self.diag_score_detail.grid(row=1, column=0, sticky="w", padx=18, pady=(0, 8))
-        self.diag_progress = ctk.CTkProgressBar(summary, height=6, corner_radius=3, fg_color=SURFACE_2, progress_color=ACCENT)
+        self.diag_progress = ctk.CTkProgressBar(summary, height=12, corner_radius=3, fg_color=SURFACE_2, progress_color=ACCENT)
         self.diag_progress.grid(row=2, column=0, sticky="ew", padx=18, pady=(0, 8))
         self.diag_progress.set(0)
         self.diag_progress.grid_remove()  # shown once checks have run (an empty bar shows a stray dot)
@@ -3740,7 +5440,57 @@ class GoopLauncher(ctk.CTk):
             "gamemode": bool(self.gamemode_var.get()),
             "mangohud": bool(self.mangohud_var.get()),
             "port": self.preset_var.get(),
+            "env_text": self.env_box.get("1.0", "end"),
+            "last_ntsync": next((item.get("session", {}).get("ntsync_active") for item in self.benchmark_history_items
+                                 if "ntsync_active" in item.get("session", {})), None),
         }
+
+    # ---- NTSYNC: the kernel's fast thread-sync for Windows games ----
+    NTSYNC_DEVICE = "/dev/ntsync"
+    NTSYNC_PROBE_SECONDS = 30  # how long into a game Goop checks whether it's in use
+
+    @classmethod
+    def _ntsync_in_use(cls):
+        """True if any of this user's processes (i.e. the running game under Proton)
+        has the NTSYNC device open. A direct check of the game, not a guess."""
+        uid = os.getuid()
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                if os.stat(f"/proc/{pid}").st_uid != uid:
+                    continue
+                for fd in os.listdir(f"/proc/{pid}/fd"):
+                    if os.readlink(f"/proc/{pid}/fd/{fd}") == cls.NTSYNC_DEVICE:
+                        return True
+            except OSError:
+                continue  # the process ended or isn't readable
+        return False
+
+    def _ntsync_check(self, inputs):
+        """(status, detail, fix) for the Troubleshoot list."""
+        switched_off = re.search(r"^\s*PROTON_NO_NTSYNC\s*=\s*(?!0\s*$)\S", inputs.get("env_text", ""), re.M)
+        if switched_off:
+            return ("warn", "Switched off by PROTON_NO_NTSYNC in your environment variables",
+                    "Remove the PROTON_NO_NTSYNC line in Settings → Advanced → Environment variables.")
+        if not os.path.exists(self.NTSYNC_DEVICE):
+            release = platform.release()
+            numbers = [int(part) for part in re.findall(r"\d+", release)[:2]] + [0, 0]
+            if tuple(numbers[:2]) < (6, 14):
+                return ("info", f"Needs Linux 6.14 or newer (you have {release.split('-')[0]}). Games still run, just without it.",
+                        "Update your system to a newer kernel to get it.")
+            return ("warn", "Your kernel supports it, but the ntsync module isn't loaded",
+                    "Run `sudo modprobe ntsync`. To load it on every boot: `echo ntsync | sudo tee /etc/modules-load.d/ntsync.conf`")
+        if not os.access(self.NTSYNC_DEVICE, os.R_OK | os.W_OK):
+            return ("warn", f"{self.NTSYNC_DEVICE} exists, but your user isn't allowed to use it",
+                    "Update your system; current distros allow this by default. Otherwise add a udev rule giving your user access.")
+        last = inputs.get("last_ntsync")
+        if last is True:
+            return ("ok", "Available, and the game used it last time you played", "")
+        if last is False:
+            return ("warn", "Available, but the game didn't use it last time you played",
+                    "Use a newer Proton: GE-Proton 10 or newer turns it on by itself. LarpCity picks GE-Proton automatically on AMD when it's installed.")
+        return ("ok", "Available. Goop confirms the game uses it the next time you play", "")
 
     def run_compatibility_check(self):
         """Run the checks in a thread: vulkaninfo can take seconds and froze the window."""
@@ -3848,6 +5598,8 @@ class GoopLauncher(ctk.CTk):
         if inputs.get("mangohud"):
             add("ok" if shutil.which("mangohud") else "fail", "MangoHud", "mangohud found" if shutil.which("mangohud") else "Turned on, but mangohud is missing",
                 "Install it (sudo dnf install mangohud) or turn it off in Settings → Launch.")
+        ntsync_status, ntsync_detail, ntsync_fix = self._ntsync_check(inputs)
+        add(ntsync_status, "Faster thread syncing (NTSYNC)", ntsync_detail, ntsync_fix)
         identity = self._collect_system_identity()
         replay, layer = self._find_fossilize_replay(), self._find_fossilize_layer()
         add("ok" if replay and layer else "info", "Shader pre-compiler",
@@ -4576,7 +6328,24 @@ class GoopLauncher(ctk.CTk):
         elif session.get("mangohud_requested"):
             mango_value, mango_detail = "Not captured", "No usable MangoHud frametime CSV was found; check the Vulkan overlay layer and MangoHud logs"
         else:
-            mango_value, mango_detail = "—", "Turn on MangoHud in Settings → Launch"
+            mango_value, mango_detail = "—", "Shows up after a little play"
+        if not (isinstance(mango_one_low, (int, float)) and mango_summary.get("confidence_eligible")):
+            # No MangoHud result: estimate from the port's frame times / FPS readings.
+            if active or session:
+                warmup = max(0, int(session.get("benchmark_warmup_seconds", 0) or 0))
+                p99 = [float(item["p99_ms"]) for item in session.get("frame_stats_samples", []) or []
+                       if isinstance(item, dict) and isinstance(item.get("p99_ms"), (int, float))
+                       and float(item.get("elapsed_seconds", 0)) >= warmup]
+                fps_list = [float(item["fps"]) for item in session.get("fps_samples", []) or []
+                            if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))
+                            and float(item.get("elapsed_seconds", 0)) >= warmup]
+                low, source = self._one_percent_low(p99, fps_list)
+            else:
+                latest = (self.benchmark_history_items or [{}])[0]
+                low, source = latest.get("one_percent_low_fps"), latest.get("one_percent_low_source")
+            if isinstance(low, (int, float)):
+                mango_value = f"{low:.0f} FPS"
+                mango_detail = f"Slowest 1% of frames, estimated from {source}" + (" (last session)" if not (active or session) else "")
 
         values = {
             "fps": (fps_value, fps_detail),
@@ -4595,281 +6364,6 @@ class GoopLauncher(ctk.CTk):
             if labels:
                 labels[0].configure(text=value)
                 labels[1].configure(text=detail)
-        self._draw_performance_graph()
-
-    TANK_FRAME_MS = 85  # same pace as the banner; paused while the Performance page isn't showing
-
-    def _graph_samples(self):
-        """FPS values to chart and the caption under them: the live session if
-        there is one, otherwise the session picked in "Your sessions"."""
-        with self.perf_lock:
-            live = [item for item in self.perf_fps_samples if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))]
-            running = bool(self.perf_session and self.perf_session.get("active"))
-        if live and (running or not self._selected_history_path):
-            samples = [item["fps"] for item in live][-120:]
-            return samples, f"Last {len(samples)} reports from {'the running' if running else 'the most recent'} session", running
-        selected = next((item for item in self.benchmark_history_items if item.get("path") == self._selected_history_path), None)
-        raw = ((selected or {}).get("session") or {}).get("fps_samples") or []
-        values = [item["fps"] for item in raw if isinstance(item, dict) and isinstance(item.get("fps"), (int, float))]
-        step = max(1, math.ceil(len(values) / 240))
-        samples = [statistics.mean(values[i:i + step]) for i in range(0, len(values), step)]
-        caption = None
-        if selected and samples:
-            duration = self._format_duration(selected.get("duration_seconds"))
-            caption = f"Whole session from {str(selected.get('started_at', ''))[:16].replace('T', ' ')} · {duration}"
-        return samples, caption, running
-
-    def _draw_performance_graph(self):
-        """The frame rate chart is a pixel-art tank of slime: its surface traces the
-        FPS over the session, and it sloshes into place whenever the data changes."""
-        canvas = getattr(self, "performance_graph", None)
-        if canvas is None or self._current_view != "📊 Performance":
-            return  # drawn when the page is opened (see switch_view)
-        try:
-            width = max(300, canvas.winfo_width())
-            height = max(160, canvas.winfo_height())
-            samples, caption, running = self._graph_samples()
-            canvas.delete("axis")
-            if not samples:
-                canvas.delete("tank")
-                self._tank = None
-                canvas.create_text(
-                    width / 2, height / 2, tags="axis",
-                    text="Waiting for the port to report FPS…" if running else "Play a session to see its frame rate here.",
-                    fill=TEXT_MUTED, font=(UI_FONT, 12)
-                )
-                return
-            ceiling = max(60.0, math.ceil(max(samples) / 10.0) * 10.0)
-            left, top, bottom = 54, 22, height - 30
-            cell = 2  # small cells so each pixel row is well under 1 FPS
-            cols, rows = max(20, (width - 12 - left) // cell), max(16, (bottom - top) // cell)
-            tank = getattr(self, "_tank", None)
-            if tank is None or (tank["cols"], tank["rows"]) != (cols, rows):
-                old = tank
-                tank = self._build_tank(cols, rows, cell)
-                if old is not None:
-                    # Resized: keep the current slime level instead of pouring it in again.
-                    scale = (tank["y_bot"] - tank["y_top"] + 1) / max(1, old["y_bot"] - old["y_top"] + 1)
-                    n_old, n_new = len(old["h"]), len(tank["h"])
-                    tank["h"] = [old["h"][min(n_old - 1, i * n_old // n_new)] * scale for i in range(n_new)]
-                canvas.delete("tank")
-                tank["item"] = canvas.create_image(left, top, anchor="nw", tags="tank")
-                self._tank = tank
-            # Where the slime should settle in each column, in cells of height.
-            y_top, y_bot = tank["y_top"], tank["y_bot"]
-            span = y_bot - y_top + 1
-            inner = tank["x1"] - tank["x0"]
-            targets = []
-            for i in range(inner):
-                pos = i * (len(samples) - 1) / max(1, inner - 1)
-                lo = int(pos)
-                hi = min(len(samples) - 1, lo + 1)
-                value = samples[lo] + (samples[hi] - samples[lo]) * (pos - lo)
-                targets.append(max(0.0, min(ceiling, value)) / ceiling * span)
-            if targets != tank["target"]:
-                tank["target"] = targets
-                tank["settled"], tank["still"] = False, None
-            # Axis labels line up with the tank's pixel rows.
-            for step in range(5):
-                value = ceiling * (1 - step / 4)
-                row = y_bot + 1 - value / ceiling * span
-                canvas.create_text(left - 9, top + row * cell, text=f"{value:.0f}", fill=TEXT_MUTED, anchor="e",
-                                   font=(UI_FONT, 9), tags="axis")
-            canvas.create_text(left + 2, top - 10, text="FPS", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9, "bold"), tags="axis")
-            canvas.create_text(left, height - 10, text=caption or "", fill=TEXT_MUTED, anchor="w", font=(UI_FONT, 9), tags="axis")
-            if not getattr(self, "_window_active", True):
-                # Goop is out of view, so nothing animates: jump to the exact values.
-                tank["h"], tank["v"] = list(targets), [0.0] * len(targets)
-                tank["settled"], tank["still"] = True, None
-            self._render_tank()
-            self._resume_animations()
-        except Exception:
-            # The graph should never interrupt launching or telemetry collection.
-            return
-
-    def _build_tank(self, cols, rows, cell):
-        """Still parts of the tank: the glass box, its dark inside with faint guide
-        lines, and a full-height slime body that frames copy columns out of."""
-        pal = self._goo_palette()
-        pal["glint"] = _blend(pal["light"], pal["shine"], 0.4)
-        bayer = self.BAYER_4
-        glass = _blend(BORDER_COLOR, TEXT, 0.18)
-        glint = _blend(BORDER_COLOR, TEXT, 0.5)
-        inside = _blend(CARD_BG, BLACK, 0.45)
-        guide = _blend(inside, BORDER_COLOR, 0.7)
-        x0, x1 = 1, cols - 1          # inner columns x0..x1-1
-        y_top, y_bot = 2, rows - 2    # inner rows; rows-1 is the floor
-        span = y_bot - y_top + 1
-        # Built from filled rectangles and repeated row patterns rather than pixel by
-        # pixel, so the tank appears instantly even on a wide window.
-        back = tkinter.PhotoImage(width=cols, height=rows)
-        back.put(inside, to=(0, 0, cols, rows))
-        for q in (1, 2, 3, 4):  # faint dotted guide lines at each quarter of the scale
-            y = round(y_bot + 1 - span * q / 4)
-            back.put("{" + " ".join(guide if x % 3 == 0 else inside for x in range(cols)) + "}", to=(0, y))
-        back.put(glass, to=(0, 0, 1, rows - 1))              # left wall
-        back.put(glass, to=(cols - 1, 0, cols, rows - 1))    # right wall
-        back.put(glass, to=(1, rows - 1, cols - 1, rows))    # floor, corners left open
-        back.put(glass, to=(0, 0, 2, 1))                     # rim
-        back.put(glass, to=(cols - 2, 0, cols, 1))
-        back.put(glint, to=(0, y_top, 1, min(rows - 2, y_top + rows // 3)))  # light on the glass
-        # The slime itself: brighter near the top of the tank, deeper below, so a
-        # high frame rate literally glows. Ordered dithering keeps it pixel-art.
-        levels = 5
-        shades = [_blend(pal["base"], BLACK, 0.42 + 0.4 * i / levels) for i in range(levels + 1)]
-        body_rows = []
-        repeat = cols // 4 + 1
-        for y in range(rows):
-            t = max(0.0, (y - y_top) / max(1, span - 1)) * levels
-            base_step, frac = int(t), (t - int(t)) * 16
-            pattern = [shades[min(levels, base_step + (1 if frac > bayer[y % 4][x] else 0))] for x in range(4)]
-            body_rows.append("{" + " ".join((pattern * repeat)[:cols]) + "}")
-        body = tkinter.PhotoImage(width=cols, height=rows)
-        body.put(" ".join(body_rows))
-        inner = x1 - x0
-        return {"cols": cols, "rows": rows, "cell": cell, "back": back, "body": body, "pal": pal,
-                "x0": x0, "x1": x1, "y_top": y_top, "y_bot": y_bot,
-                # Start empty so the slime pours in the first time the page opens.
-                "h": [0.0] * inner, "v": [0.0] * inner, "target": [0.0] * inner,
-                "bubbles": [], "pops": [], "frame": 0, "rng": random.Random(5)}
-
-    def _tank_tick(self):
-        self._tank_after = None
-        tank = getattr(self, "_tank", None)
-        if tank is None or self.closing:
-            return
-        if not self._in_view("📊 Performance"):
-            return  # stopped; _resume_animations starts it again
-        self._step_tank(tank)
-        self._render_tank()
-        self._tank_after = self.after(self.TANK_FRAME_MS, self._tank_tick)
-
-    @staticmethod
-    def _step_tank(tank):
-        """Each column is a spring pulled toward its target height and tugged by its
-        neighbours, which makes changes ripple sideways like a liquid."""
-        h, v, target = tank["h"], tank["v"], tank["target"]
-        n = len(h)
-        tank["frame"] += 1
-        if h != target:  # a quick list compare; the springs only run while something moves
-            tank["settled"], tank["still"] = False, None
-            pull, spread, damp = 0.1, 0.22, 0.7
-            # Neighbours share only the wobble (distance from the true value), so the
-            # resting shape is exactly the data, never a smoothed version of it.
-            d = [h[i] - target[i] for i in range(n)]
-            for i in range(n):
-                left = d[i - 1] if i > 0 else d[i]
-                right = d[i + 1] if i < n - 1 else d[i]
-                v[i] = (v[i] - pull * d[i] + spread * (left + right - 2 * d[i])) * damp
-            for i in range(n):
-                h[i] += v[i]
-                off = h[i] - target[i]
-                if abs(off) < 1.0 and abs(v[i]) < 0.2:
-                    # Nearly there: ease straight onto the value instead of wobbling around it.
-                    off = off * 0.5 if abs(off) > 0.02 else 0.0
-                    h[i], v[i] = target[i] + off, 0.0
-            # Once every column rests exactly on its value, skip all of this until new data arrives.
-            tank["settled"] = h == target
-        # Bubbles rise from the floor; deeper slime (higher FPS) fizzes more.
-        rng = tank["rng"]
-        if len(tank["bubbles"]) < 12 and rng.random() < 0.35:
-            i = rng.randrange(n)
-            if h[i] > 8:
-                tank["bubbles"].append({"i": i, "y": float(tank["y_bot"]), "vy": rng.uniform(0.25, 0.6),
-                                        "phase": rng.uniform(0, 6.3), "big": rng.random() < 0.3})
-        alive = []
-        for bubble in tank["bubbles"]:
-            bubble["y"] -= bubble["vy"]
-            surface = tank["y_bot"] + 1 - h[min(n - 1, bubble["i"])]
-            if bubble["y"] <= surface + 4:
-                tank["pops"].append({"i": bubble["i"], "age": 0})
-            else:
-                alive.append(bubble)
-        tank["bubbles"] = alive
-        for pop in tank["pops"]:
-            pop["age"] += 1
-        tank["pops"] = [pop for pop in tank["pops"] if pop["age"] < 5]
-
-    @staticmethod
-    def _paint_slime(img, rect, tank, surface):
-        """The slime body under the surface line, painted in runs of columns that
-        share a surface row, with rounded corners where the level steps."""
-        pal, x0, y_bot = tank["pal"], tank["x0"], tank["y_bot"]
-        i, n = 0, len(surface)
-        while i < n:
-            s = surface[i]
-            j = i + 1
-            while j < n and surface[j] == s:
-                j += 1
-            xa, xb = x0 + i, x0 + j
-            if s <= y_bot:
-                img.tk.call(img, "copy", tank["body"], "-from", xa, s, xb, y_bot + 1, "-to", xa, s)
-                rect(pal["light"], xa, s, xb, s + 1)
-                rect(pal["base"], xa, s + 1, xb, min(y_bot + 1, s + 2))
-                rect(pal["shadow"], xa, s + 2, xb, min(y_bot + 1, s + 3))
-            i = j
-        for i in range(1, n):
-            a, b = surface[i - 1], surface[i]
-            if abs(a - b) >= 2:
-                hi_i, lo_row = (i, a) if b < a else (i - 1, b)
-                rect(pal["light"], x0 + hi_i, min(a, b), x0 + hi_i + 1, lo_row)
-
-    def _render_tank(self):
-        tank = getattr(self, "_tank", None)
-        canvas = getattr(self, "performance_graph", None)
-        if tank is None or canvas is None:
-            return
-        cols, rows, pal = tank["cols"], tank["rows"], tank["pal"]
-        x0, y_top, y_bot = tank["x0"], tank["y_top"], tank["y_bot"]
-        h, frame = tank["h"], tank["frame"]
-        img = tkinter.PhotoImage(width=cols, height=rows)
-
-        def rect(color, xa, ya, xb, yb):
-            xa, ya, xb, yb = max(0, int(xa)), max(0, int(ya)), min(cols, int(xb)), min(rows, int(yb))
-            if xa < xb and ya < yb:
-                img.put(color, to=(xa, ya, xb, yb))
-
-        # The top edge of the slime is exactly the FPS value; no ripple moves it.
-        surface = [max(0, min(y_bot + 1, round(y_bot + 1 - level))) for level in h]
-        n = len(surface)
-        if tank.get("settled") and tank.get("still") is not None:
-            # Resting slime doesn't change; reuse it and only draw what moves.
-            img.tk.call(img, "copy", tank["still"])
-        else:
-            img.tk.call(img, "copy", tank["back"])
-            self._paint_slime(img, rect, tank, surface)
-            if tank.get("settled"):
-                tank["still"] = tkinter.PhotoImage(width=cols, height=rows)
-                tank["still"].tk.call(tank["still"], "copy", img)
-        # Glints of light slide along the rim so it looks wet, without changing its height.
-        for k in range(3):
-            pos = int((frame * 1.5 + k * n / 3) % (n + 24)) - 12
-            for d in range(-5, 6):
-                i = pos + d
-                if 0 <= i < n and surface[i] <= y_bot:
-                    rect(pal["shine"] if abs(d) < 3 else pal["glint"],
-                         x0 + i, surface[i], x0 + i + 1, surface[i] + 1)
-        for bubble in tank["bubbles"]:
-            bx = x0 + bubble["i"] + round(math.sin(frame * 0.2 + bubble["phase"]) * 0.8)
-            by = int(bubble["y"])
-            if by - 3 <= surface[min(n - 1, bubble["i"])]:
-                continue  # a bubble never pokes above the surface
-            # Drawn in 2x2 blocks so bubbles stay chunky at the tank's fine pixel size.
-            def dot(dx, dy, bx=bx, by=by):
-                rect(pal["light"], bx + 2 * dx, by + 2 * dy, bx + 2 * dx + 2, by + 2 * dy + 2)
-            if bubble["big"]:
-                for dx, dy in ((-1, -1), (0, -1), (1, -1), (-2, 0), (2, 0), (-1, 1), (0, 1), (1, 1)):
-                    dot(dx, dy)
-            else:
-                dot(0, 0)
-        for pop in tank["pops"]:
-            # Pops flash along the rim itself, so nothing appears above the true level.
-            i0, spread = pop["i"], 1 + pop["age"]
-            for i in (i0 - 2 * spread, i0 - 2 * spread + 1, i0 + 2 * spread, i0 + 2 * spread + 1):
-                if 0 <= i < n and surface[i] <= y_bot:
-                    rect(pal["shine"], x0 + i, surface[i], x0 + i + 1, surface[i] + 1)
-        tank["frame_image"] = img.zoom(tank["cell"])
-        canvas.itemconfigure(tank["item"], image=tank["frame_image"])
 
     @staticmethod
     def _mangohud_number(value):
@@ -5138,6 +6632,15 @@ class GoopLauncher(ctk.CTk):
             except OSError:
                 pass
             self.log(f"📊 Performance session saved: {final_path}")
+            exit_code, avg = session.get("runner_exit_code"), session.get("fps_average")
+            if exit_code not in (None, 0) and not session["stopped_by_user"]:
+                pal = getattr(self, "goo_pal", None)
+                if pal is not None and time.monotonic() - getattr(pal, "last_poke", -1e9) < 15 * 60:
+                    self._pal_react("Told you.", good=None)  # you poked him; this is what you get
+                else:
+                    self._pal_react("Oof… that hurt. T_T", good=False)
+            elif isinstance(avg, (int, float)):
+                self._pal_react("Welcome back!")
             self._ui_call(lambda: self.refresh_benchmark_history(select_newest=True))
         except (OSError, TypeError, ValueError) as exc:
             self.log(f"⚠️ Could not save performance session history: {exc}")
@@ -5211,6 +6714,22 @@ class GoopLauncher(ctk.CTk):
     def _safe_number(value):
         return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
 
+    @staticmethod
+    def _one_percent_low(p99_ms, fps_values, mango=None):
+        """Estimate the 1% low FPS, best source first: MangoHud's per-frame log, then the
+        port's own frame-time reports (1000 / its 99th-percentile frame time), then the
+        slowest 1% of the FPS readings. Returns (fps, source) or (None, None)."""
+        mango = mango if isinstance(mango, dict) else {}
+        if mango.get("confidence_eligible") and isinstance(mango.get("one_percent_low_fps"), (int, float)):
+            return float(mango["one_percent_low_fps"]), "MangoHud"
+        p99_ms = [value for value in p99_ms if value > 0]
+        if p99_ms:
+            return 1000.0 / (sum(p99_ms) / len(p99_ms)), "the port's frame times"
+        if len(fps_values) >= 30:  # needs a little history to mean anything
+            slowest = sorted(fps_values)[:max(1, len(fps_values) // 100)]
+            return sum(slowest) / len(slowest), "FPS readings"
+        return None, None
+
     def _summarize_benchmark_session(self, session):
         warmup = max(0, int(session.get("benchmark_warmup_seconds", 0) or 0))
         all_fps_samples = [
@@ -5270,6 +6789,8 @@ class GoopLauncher(ctk.CTk):
         def share(predicate):
             return (sum(1 for value in fps_samples if predicate(value)) / len(fps_samples) * 100.0) if fps_samples else None
 
+        one_low, one_low_source = self._one_percent_low(p99, fps_samples, mango if mango_is_confident else None)
+
         return {
             "started_at": session.get("started_at", "Unknown date"),
             "ended_at": session.get("ended_at", ""),
@@ -5297,6 +6818,8 @@ class GoopLauncher(ctk.CTk):
             "benchmark_fps_count": benchmark_fps_count,
             "benchmark_fps_source": benchmark_fps_source,
             "mangohud_frame_time_samples": mango_frames,
+            "one_percent_low_fps": one_low,
+            "one_percent_low_source": one_low_source,
             "fps_below_30_pct": share(lambda value: value < 30),
             "fps_below_60_pct": share(lambda value: value < 58),
             "fps_dip_pct": share(lambda value: value < fps_median_value * 0.8) if fps_median_value else None,
@@ -5943,6 +7466,8 @@ class GoopLauncher(ctk.CTk):
             try:
                 path = self.backup_saves("manual", folder)
                 self.log(f"💾 Saves backed up: {path}" if path else "ℹ️ The save folder is empty; nothing to back up.")
+                if path:
+                    self._pal_react("Saves tucked in!")
             except Exception as exc:
                 self.log(f"❌ Save backup failed: {exc}")
                 self._ui_call(lambda e=str(exc): messagebox.showerror("Backup failed", e))
@@ -6280,10 +7805,12 @@ class GoopLauncher(ctk.CTk):
             score_box.grid(row=0, column=2, rowspan=2, sticky="ne", padx=18, pady=(14, 0))
             ctk.CTkLabel(score_box, text=f"{item['score']:.0f}", text_color=TEXT, font=ctk.CTkFont(family=UI_FONT, size=26, weight="bold")).pack(side="left")
             ctk.CTkLabel(score_box, text=" / 100", text_color=TEXT_FAINT, font=(UI_FONT, 12)).pack(side="left", anchor="s", pady=(0, 5))
-            progress = ctk.CTkProgressBar(card, height=10, corner_radius=5, fg_color=SURFACE_2,
+            progress = ctk.CTkProgressBar(card, height=12, corner_radius=5, fg_color=SURFACE_2,
                                           progress_color=ACCENT if item["score"] >= 80 else _blend(ACCENT, WARNING, 0.5))
             progress.grid(row=1, column=1, sticky="ew", pady=(10, 6))
+            progress._goo_phase = 0  # slime flows through the score bar (driven by _ceiling_tick)
             progress.set(item["score"] / 100.0)
+            self._flow_bars.append(progress)
             facts = [f"Works for {item['works'] * 100:.0f}% of testers"]
             if item["crashes"] is not None:
                 facts.append(f"{item['crashes']:.1f} crashes / hour")
@@ -6432,7 +7959,7 @@ class GoopLauncher(ctk.CTk):
         )
         self.proton_menu.grid(row=0, column=0, sticky="ew", padx=(0, 10))
         ctk.CTkButton(
-            proton_row, text="↻ Rescan", width=90, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.refresh_proton_versions
+            proton_row, text="Rescan", width=90, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.refresh_proton_versions
         ).grid(row=0, column=1)
 
         ctk.CTkLabel(card2, text="Wine prefix", text_color=TEXT_MUTED).grid(row=3, column=0, padx=(15, 10), pady=(0, 15), sticky="w")
@@ -6531,6 +8058,14 @@ class GoopLauncher(ctk.CTk):
             chip.pack(side="left", padx=(0, 6))
         self.theme_note = ctk.CTkLabel(swatches, text="", font=(UI_FONT, 11), text_color=TEXT_FAINT)
         self.theme_note.pack(side="left", padx=(8, 0))
+        self.pixel_text_var = ctk.BooleanVar(value=PIXEL_TEXT_SETTING)
+        ctk.CTkCheckBox(card, text="Pixel text (turn off for plainer, easier-to-read text)",
+                        variable=self.pixel_text_var, command=lambda: self._on_theme_pick(self.theme_var.get()),
+                        text_color=TEXT_MUTED).grid(row=4, column=0, columnspan=3, padx=15, pady=(0, 8), sticky="w")
+        self.goo_flat_var = ctk.BooleanVar(value=GOO_FLAT)
+        ctk.CTkCheckBox(card, text="Flat 2D goo (solid slime with no light or shadow)",
+                        variable=self.goo_flat_var, command=lambda: self._on_theme_pick(self.theme_var.get()),
+                        text_color=TEXT_MUTED).grid(row=5, column=0, columnspan=3, padx=15, pady=(0, 14), sticky="w")
         self._on_theme_pick(ACTIVE_THEME)
 
     DESKTOP_ENTRY = os.path.expanduser("~/.local/share/applications/goop-launcher.desktop")
@@ -6575,12 +8110,23 @@ class GoopLauncher(ctk.CTk):
         for chip, key in zip(self._theme_chips, self.THEME_SWATCH_KEYS):
             chip.configure(fg_color=theme[key])
         current = name == ACTIVE_THEME
+        text_changed = self._look_changed()
         self.theme_note.configure(text="Current theme" if current else f"Click Apply & restart to switch to {name}.")
+        current = current and not text_changed
+        if text_changed and name == ACTIVE_THEME:
+            self.theme_note.configure(text="Click Apply & restart to see the change.")
         self.theme_apply_btn.configure(state="disabled" if current else "normal")
+
+    def _look_changed(self):
+        """True if the pixel-text or flat-goo setting differs from what's running."""
+        pixel_var, flat_var = getattr(self, "pixel_text_var", None), getattr(self, "goo_flat_var", None)
+        return ((pixel_var is not None and bool(pixel_var.get()) != PIXEL_TEXT_SETTING)
+                or (flat_var is not None and bool(flat_var.get()) != GOO_FLAT))
 
     def _apply_theme_and_restart(self):
         name = self.theme_var.get()
-        if name not in THEMES or name == ACTIVE_THEME:
+        text_changed = self._look_changed()
+        if name not in THEMES or (name == ACTIVE_THEME and not text_changed):
             return
         self._restart_after_exit = True
         self.on_closing()  # Saves config (with the new theme) and asks first if a game is running.
@@ -6835,8 +8381,12 @@ class GoopLauncher(ctk.CTk):
             "shader_auto_precompile": bool(self.shader_auto_var.get()),
             "shader_cache_gb": self.shader_size_entry.get().strip(),
             "theme": self.theme_var.get() if self.theme_var.get() in THEMES else ACTIVE_THEME,
+            "pixel_text": bool(self.pixel_text_var.get()) if hasattr(self, "pixel_text_var") else PIXEL_TEXT_SETTING,
+            "goo_style": ("flat" if self.goo_flat_var.get() else "cel") if hasattr(self, "goo_flat_var") else ("flat" if GOO_FLAT else "cel"),
             "window_geometry": self._current_window_geometry(),
             "setup_complete": bool(self.setup_complete),
+            # Poked him 8+ times this run: he greets you coldly next time.
+            "pal_grudge": getattr(self, "_pal_pokes", 0) >= 8,
         }
         temp_file = CONFIG_FILE + ".tmp"
         try:
@@ -6902,6 +8452,7 @@ class GoopLauncher(ctk.CTk):
                 raise TypeError("config.json does not contain a settings object")
 
             self._restore_window_geometry(cfg.get("window_geometry"))
+            self._pal_grudge = bool(cfg.get("pal_grudge", False))
             gf = cfg.get("game_folder", "")
             if gf:
                 self.game_folder_entry.insert(0, gf)
@@ -8140,6 +9691,10 @@ class GoopLauncher(ctk.CTk):
                             self.log(f"💾 Saves backed up before launch: {os.path.basename(backup)}")
                     except Exception as exc:
                         self.log(f"⚠️ Automatic save backup skipped: {exc}")
+                if os.path.exists(self.NTSYNC_DEVICE):
+                    probe = threading.Timer(self.NTSYNC_PROBE_SECONDS, self._record_ntsync_use, args=(token,))
+                    probe.daemon = True
+                    probe.start()
                 if minimize:
                     # Wait a few seconds first, so a launch that fails right away stays visible.
                     self._ui_call(lambda: self.after(6000, lambda: self._minimize_for_game(token)))
@@ -8163,6 +9718,18 @@ class GoopLauncher(ctk.CTk):
                 self._ui_call(self._restore_after_game)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _record_ntsync_use(self, token):
+        """Runs in a timer thread a little after the game starts."""
+        with self.operation_lock:
+            if self.active_operation is not token or token.get("cancel_requested"):
+                return
+        used = self._ntsync_in_use()
+        with self.perf_lock:
+            if self.perf_session and self.perf_session.get("active"):
+                self.perf_session["ntsync_active"] = used
+        self.log("⚡ NTSYNC is on: Windows thread syncing runs in the kernel, which helps CPU-heavy scenes."
+                 if used else "ℹ️ The game isn't using NTSYNC. Settings → Troubleshoot explains how to turn it on.")
 
     def _minimize_for_game(self, token):
         with self.operation_lock:
