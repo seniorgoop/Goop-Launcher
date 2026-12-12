@@ -38,11 +38,8 @@ goop = importlib.util.module_from_spec(spec); sys.modules["goop"] = goop; spec.l
 App = [c for c in vars(goop).values() if isinstance(c, type) and hasattr(c, "_fold_cards")][0]
 errors = []
 App.report_callback_exception = lambda self, et, ev, tb: errors.append("".join(traceback.format_exception(et, ev, tb)))
-goop.messagebox.askyesno = lambda *a, **k: True
-class Answer:
-    def __init__(self, **k): pass
-    def get_input(self): return "tried DLSS"
-goop.ctk.CTkInputDialog = Answer
+App._goop_dialog = lambda self, *a, **k: 0          # "Yes" in Goop's own message boxes
+App._ask_text = lambda self, *a, **k: "tried DLSS"   # what you'd type in the label box
 app = App()
 sizes = json.loads(sys.argv[2])
 steps = [(size, name) for size in sizes for name in app.views]
@@ -53,13 +50,28 @@ def check(what, ok):
 
 def step(i=0):
     if i >= len(steps):
-        return app.after(500, sessions)
+        return app.after(500, controller)
     size, name = steps[i]
     try:
         app.attributes("-zoomed", False); app.state("normal"); app.geometry(size); app.switch_view(name); app.update()
     except Exception:
         errors.append(f"{size} {name}\n" + traceback.format_exc())
     app.after(300, step, i + 1)
+
+def controller():
+    # Walk every page with the controller highlight: each must have controls to reach.
+    try:
+        app.geometry("1280x800"); app._pad_state(); app._pad_set_mode(True)
+        for name in app.GAMEPAD_PAGES:
+            app._pad_switch(name); app.update(); app.after(150); app.update()
+            for step in (1,) * 25 + (-1,) * 25:
+                app._pad_move(0, step)
+            app.update()
+            check(f"controller reaches controls on {name}", app._pad_current() is not None)
+        app._pad_set_mode(False)
+    except Exception:
+        errors.append(traceback.format_exc())
+    app.after(300, sessions)
 
 def sessions():
     try:

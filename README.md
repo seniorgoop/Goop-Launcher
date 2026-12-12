@@ -258,15 +258,16 @@ If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` 
 
 ### Controller
 
-Goop works with a gamepad (Xbox, PlayStation and most others). It only listens while Goop is the window in front, so it never gets in the way of the game.
+You can use all of Goop with a gamepad (Xbox, PlayStation, 8BitDo and most others). Press any button and a highlight appears. Move it around like on a console. Text boxes open an on-screen keyboard, menus open a list, and Browse opens a folder browser. Goop only listens while it is the window in front, so it never gets in the way of the game. Move the mouse and the highlight goes away.
 
 | Button | Action |
 |---|---|
-| LB / RB or D-pad left/right | Switch pages |
-| A or Start | Go to Play, press again to play |
-| B | Back to Play |
-| Back / View | Show or hide the activity log |
-| Left stick or D-pad up/down | Scroll |
+| D-pad or left stick | Move the highlight |
+| A | Select |
+| B | Back (close a popup, or go back to Play) |
+| LB / RB | Switch pages |
+| Right stick | Scroll |
+| On the keyboard: X / Y / LB / Start | Delete / Space / Shift / Done |
 
 <details>
 <summary><b>The Folders page</b></summary>
