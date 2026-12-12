@@ -176,3 +176,7 @@ None of these are uploaded to GitHub.
 ## Disclaimer
 
 Goop Launcher is an independent, unofficial fan project made for fun. It has no connection to Rockstar Games or Take-Two Interactive, and nothing here is endorsed by them. All game names and trademarks belong to their owners. Goop doesn't contain, download or distribute any game files; ports are separate community projects that Goop fetches from their own repositories at your request.
+
+## License
+
+Goop Launcher is released under the [MIT License](LICENSE). The bundled pixel fonts in `assets/fonts` keep their own [SIL Open Font License](assets/fonts/OFL.txt).
