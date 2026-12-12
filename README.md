@@ -4,97 +4,87 @@
 
 <h1 align="center">Goop Launcher</h1>
 
-<p align="center">A Linux launcher for GTA VI PC ports. It sets up the port, starts the game through Proton, and helps you keep it running smoothly.</p>
+<p align="center">
+  <b>A Linux launcher for GTA VI PC ports.</b><br>
+  Goop sets up the port, starts the game through Proton, and helps you keep it running smoothly.
+</p>
 
-> **Unofficial fan project.** Goop Launcher is not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive in any way. *Grand Theft Auto* and *GTA* are trademarks of Take-Two Interactive. Goop doesn't include or share any game files: you need your own copy of the game.
+<p align="center">
+  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-3a9a3a?labelColor=3a3a3a">
+  <img alt="Tested on Fedora" src="https://img.shields.io/badge/tested%20on-Fedora-51a2da?labelColor=3a3a3a">
+  <img alt="Python 3" src="https://img.shields.io/badge/Python-3-3776ab?labelColor=3a3a3a">
+  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-3a9a3a?labelColor=3a3a3a">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3a9a3a?labelColor=3a3a3a"></a>
+</p>
 
-![The Play page](docs/screenshots/play.png)
+<p align="center">
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#how-to-use">How to use</a> ·
+  <a href="#updating">Updating</a> ·
+  <a href="#reference">Reference</a> ·
+  <a href="#license">License</a>
+</p>
 
-<p align="center"><img src="docs/screenshots/tour.gif" alt="Switching tabs: the goo tab marker stretches to the new tab and the slime keeps dripping" width="660"></p>
+> [!IMPORTANT]
+> **Unofficial fan project.** Goop Launcher is not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive. *Grand Theft Auto* and *GTA* are trademarks of Take-Two Interactive. Goop does **not** include, download or share any game files: you need your own copy of the game.
+
+<table align="center">
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <b>LarpCity</b><br>
+      <img alt="LarpCity: built in" src="https://img.shields.io/badge/status-built%20in-2ea44f?labelColor=3a3a3a"><br>
+      Pick any release, Goop downloads and builds it
+    </td>
+    <td align="center" width="50%" valign="top">
+      <b>VIctory-xmem</b><br>
+      <img alt="VIctory-xmem: built in" src="https://img.shields.io/badge/status-built%20in-2ea44f?labelColor=3a3a3a"><br>
+      Needs an AMD RX 6000 or newer, builds its own graphics driver on first install
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>Any other port can be added by pasting its Git URL.</sub></p>
 
 ---
 
-## What is a port?
+## Screenshots
 
-A port is a community project that makes the GTA VI game files run on a PC. Goop doesn't include the game or a port. It downloads and builds the port you pick, points it at **your own copy of the game**, and handles everything needed to start it on Linux.
+<p align="center">
+  <img src="docs/screenshots/play.png" alt="Goop Launcher: the Play page" width="100%">
+</p>
 
-## Features
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/performance.png" alt="Performance page"><br><sub><b>Performance</b>: live stats, plain-language verdicts and past sessions</sub></td>
+    <td width="50%"><img src="docs/screenshots/ports.png" alt="Ports page"><br><sub><b>Ports</b>: live status board from PortWatch</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/settings-launch.png" alt="Launch settings"><br><sub><b>Launch settings</b>: console, Proton and Wine prefix</sub></td>
+    <td width="50%"><img src="docs/screenshots/troubleshoot.png" alt="Troubleshoot page"><br><sub><b>Troubleshoot</b>: every check needed to play, with fixes</sub></td>
+  </tr>
+</table>
 
-### Play
-- One **Play** button that starts the game with all your settings, and a **Stop** button to close it.
-- An animated pixel-art slime banner.
-- **Last session** stats (frame dips, time under 30 FPS, how it compares to before) and a **Next up** list of things worth doing, like backing up your saves.
-- A grumpy little slime pet who sits on the Play page. He reacts to your sessions, mutters to himself now and then, and really doesn't like being poked. Poke him ten times and find out.
-- An **activity log** at the bottom that shows what Goop is doing in plain language (Ctrl+L to show or hide it).
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/tour.gif" alt="Switching tabs: the goo tab marker stretches to the new tab"><br><sub>The goo tab marker stretching between tabs</sub></td>
+    <td width="50%"><img src="docs/screenshots/slime-guy.gif" alt="Poking the slime pet until he explodes"><br><sub>The slime pet. Don't poke him ten times.</sub></td>
+  </tr>
+</table>
 
-<p align="center"><img src="docs/screenshots/slime-guy.gif" alt="Poking the slime pet until he explodes and his face splats onto the window" width="660"></p>
+## Installation
 
-### Setup made easy
-- **First-time setup** walks you through the two things you need: your game and a port. Green dots show what's done.
-- **Find automatically** searches your drives for the game (`game_scarlett_master.exe`).
-- **Built-in ports**: LarpCity and VIctory-xmem, the top Linux ports on PortWatch, or paste any Git URL. Goop downloads, updates and builds them for you, with release picking for LarpCity. VIctory-xmem needs an AMD RX 6000 or newer card and builds its own graphics driver on first install.
-- **Proton or Wine**: picks up installed Proton versions (including GE-Proton), creates a Wine prefix with one click and launches through UMU. Native, Wine, script, PowerShell and Python launch methods are also available.
-- **Check dependencies** and **Install basic packages (Fedora)** buttons for anything missing.
+### What you need
 
-![Launch settings: console, Proton and Wine prefix](docs/screenshots/settings-launch.png)
+| Requirement | Details |
+|---|---|
+| **A Linux PC** | Tested on Fedora. Other distributions work if you install the same packages. |
+| **A Vulkan-capable GPU** | AMD or NVIDIA. VIctory-xmem needs an AMD RX 6000 or newer. |
+| **Disk and network** | A few GB free next to Goop for ports and downloads, and an internet connection for the first setup |
+| **Your own game files** | The folder containing `game_scarlett_master.exe` |
 
-### Graphics
-- **Console profile** (Series X or Series S) and **resolution** (720p up to 4K).
-- **Graphics presets**: Quality, Balanced, Performance (FSR upscaling), Native or Port default, applied with your resolution at every launch. Works with LarpCity and VIctory-xmem; Custom URL ports keep their own graphics settings.
-
-### Less stutter
-- A dedicated **shader cache** that keeps compiled shaders between sessions, with a size limit you choose.
-- Optional **shader recording and precompiling** with Valve's Fossilize, so new shaders are prepared before you play instead of during.
-- **GameMode** support so Linux prioritizes the game while it runs.
-- **NTSYNC check**: a little after the game starts, Goop checks that it's actually using NTSYNC and tells you how to turn it on if not.
-- **Minimize Goop while playing** (on by default): Goop steps aside once the game is running, uses no CPU while hidden, and comes back when the game closes.
-
-![Shader cache settings](docs/screenshots/settings-shaders.png)
-
-### Performance
-- Live **GPU, CPU, memory, VRAM and temperature** stats while the game runs (AMD and NVIDIA).
-- **MangoHud frame capture**: average FPS, 1% lows and frame times for every session, skipping loading screens.
-- Plain-language verdicts such as "Noticeable stutter" or "GPU temperature is fine", with what to try next.
-- A chart of your average FPS across sessions, and an **Export report** button.
-
-![The Performance page with live stats, insights and past sessions](docs/screenshots/performance.png)
-
-### Mods
-- Add mod files or folders, switch mods off without deleting them, search and remove them.
-
-### Saves
-- **Back up your saves** with one click, or automatically every time you press Play.
-- **Restore** any earlier backup.
-
-### Ports
-- A live **Port status** board from [PortWatch](https://portwatch-vi.xyz/) showing which ports are playable right now, how many testers say they work and Linux FPS where enough people have reported it.
-
-![Port status from PortWatch](docs/screenshots/ports.png)
-
-### Troubleshooting
-- **Run checks** tests everything needed to play: game files, port, Proton/UMU, Vulkan driver, audio, GameMode, MangoHud and Fossilize, plus NTSYNC (the kernel's faster thread syncing for Windows games). Every problem comes with how to fix it.
-- **Explain an error message**: paste an error, or read it straight from the activity log, and Goop explains what it means and whether it actually matters.
-- **Diagnostic report export** with your home folder path removed, safe to share when asking for help.
-
-![Troubleshoot with all checks passed](docs/screenshots/troubleshoot.png)
-
-### Everything else
-- **Five color themes**: Slime, Bubblegum, Deep Sea, Ember and Royal. The logo changes color to match.
-- **Folders** page with one-click Open buttons for your game, port, saves, backups, mods, Wine prefix, shader cache, sessions and logs.
-- **Keyboard shortcuts**: Ctrl+1 to Ctrl+4 switch tabs, Ctrl+, opens Settings, Ctrl+L toggles the activity log.
-- **Add to app menu** (Settings → Appearance) so you can start Goop like any other app.
-- **Smooth and light on your PC**: 20 fps pixel animations and smooth scrolling, but animations run only while Goop is on screen and focused, so it uses no CPU while you play. It remembers its window size.
-- If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` and still opens.
-
-## How to download and install
-
-Goop is built for **Linux** and tested on **Fedora**. Other distributions should work if you install the same packages.
-
-You also need your **own copy of GTA VI** (the folder containing `game_scarlett_master.exe`).
-
-### 1. Install what Goop needs
-
-Fedora:
+### 1. Install the packages
 
 ```bash
 sudo dnf install -y git python3 python3-pip python3-tkinter python3-pillow
@@ -114,20 +104,19 @@ sudo dnf install -y umu-launcher gamemode mangohud vulkan-tools
 | `mangohud` | Measures FPS and 1% lows on the Performance page |
 | `vulkan-tools` | Lets Goop check that your graphics driver works |
 
-Building a port may also need `cargo` and `wine`. The **Install basic packages (Fedora)** button in Settings → Advanced installs these for you.
+Building a port may also need `cargo` and `wine`. The **Install basic packages (Fedora)** button in **Settings → Advanced** installs these for you.
 
 ### 2. Download Goop
 
-Put Goop in any folder you like. It keeps its settings, ports and downloads next to `GoopLauncher.py`, so pick somewhere with a few GB free.
-
-**With Git** (easiest to update later):
+Goop keeps its settings, ports and downloads next to `GoopLauncher.py`, so put it somewhere with a few GB free.
 
 ```bash
 git clone https://github.com/seniorgoop/Goop-Launcher.git ~/Goop
 ```
 
-**Without Git**: on the GitHub page, click **Code → Download ZIP** and extract it wherever you like.
+No Git? Click **Code → Download ZIP** on this page and extract it wherever you like.
 
+> [!NOTE]
 > This repository is private, so you need to be signed in to GitHub with access to it.
 
 ### 3. Start Goop
@@ -136,19 +125,50 @@ git clone https://github.com/seniorgoop/Goop-Launcher.git ~/Goop
 python3 ~/Goop/GoopLauncher.py
 ```
 
-After the first start you can add Goop to your app menu (Settings → Appearance → Add to app menu) and skip the terminal from then on.
+After the first start, **Settings → Appearance → Add to app menu** lets you start Goop like any other app.
 
-The first time, Goop opens on **Setup**:
+## Features
 
-1. **Game**: click **Find automatically**, or **Browse** to `game_scarlett_master.exe`.
-2. **Port**: choose a port and click **Install & build**.
-3. When both dots are green, click **Start playing →** and press **Play**.
+<table>
+  <tr>
+    <td width="50%" valign="top"><b>Play</b><br>One <b>Play</b> button that starts the game with all your settings, and <b>Stop</b> to close it. Shows your <b>Last session</b> stats and a <b>Next up</b> list, like backing up your saves. An <b>activity log</b> explains what Goop is doing in plain language (Ctrl+L).</td>
+    <td width="50%" valign="top"><b>Easy setup</b><br>First-time setup walks you through the game and a port, with green dots for what's done. <b>Find automatically</b> searches your drives for the game. Goop downloads, updates and builds the port for you.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Proton or Wine</b><br>Picks up installed Proton versions (including GE-Proton), creates a Wine prefix in one click and launches through UMU. Native, Wine, script, PowerShell and Python launch methods are also available.</td>
+    <td valign="top"><b>Graphics</b><br><b>Console profile</b> (Series X or S), <b>resolution</b> (720p to 4K) and <b>presets</b>: Quality, Balanced, Performance (FSR), Native or Port default. Applied at every launch for LarpCity and VIctory-xmem.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Less stutter</b><br>A dedicated <b>shader cache</b> with a size limit you choose, optional <b>shader precompiling</b> with Valve's Fossilize, <b>GameMode</b> support and an <b>NTSYNC check</b> after the game starts.</td>
+    <td valign="top"><b>Performance</b><br>Live <b>GPU, CPU, memory, VRAM and temperature</b> stats (AMD and NVIDIA). <b>MangoHud</b> capture of average FPS, 1% lows and frame times, plain-language verdicts, a chart across sessions and an <b>Export report</b> button.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Mods and saves</b><br>Add, switch off, search and remove mods. <b>Back up your saves</b> with one click or automatically on every Play, and <b>restore</b> any earlier backup.</td>
+    <td valign="top"><b>Ports</b><br>A live <b>Port status</b> board from <a href="https://portwatch-vi.xyz/">PortWatch</a>: which ports are playable right now, how many testers say they work, and Linux FPS where enough people reported it.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Troubleshooting</b><br><b>Run checks</b> tests game files, port, Proton/UMU, Vulkan, audio, GameMode, MangoHud, Fossilize and NTSYNC, with a fix for every problem. <b>Explain an error message</b> tells you what an error means and whether it matters.</td>
+    <td valign="top"><b>Light on your PC</b><br><b>Minimize Goop while playing</b> is on by default. Animations run only while Goop is on screen and focused, so it uses no CPU while you play. A diagnostic report export strips your home folder path.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Themes</b><br>Five color themes: Slime, Bubblegum, Deep Sea, Ember and Royal. The logo changes color to match.</td>
+    <td valign="top"><b>The slime pet</b><br>A grumpy little slime sits on the Play page. He reacts to your sessions, mutters to himself and really doesn't like being poked.</td>
+  </tr>
+</table>
 
-![Game settings with the game found](docs/screenshots/settings-game.png)
+## How to use
 
-### Updating
+**1. Set up your game.** Goop opens on **Setup** the first time. Under **Game**, click **Find automatically**, or **Browse** to `game_scarlett_master.exe`.
 
-If you downloaded with Git:
+**2. Pick a port.** Under **Port**, choose LarpCity or VIctory-xmem (or paste a Git URL) and click **Install & build**.
+
+**3. Play.** When both dots are green, click **Start playing →** and press **Play**. Goop steps aside while the game runs and comes back when it closes.
+
+**4. Tune it (optional).** After a session, the **Performance** page shows how it went and what to try next. Graphics presets, shader settings and Proton versions are all in **Settings**.
+
+<p align="center"><img src="docs/screenshots/settings-game.png" alt="Game settings with the game found" width="80%"></p>
+
+## Updating
 
 ```bash
 cd ~/Goop && git pull
@@ -156,9 +176,11 @@ cd ~/Goop && git pull
 
 Then close and reopen Goop. Your settings, saves, mods and downloaded ports aren't touched by updates.
 
-## Where Goop keeps things
+## Reference
 
-Everything lives in Goop's own folder (the one with `GoopLauncher.py`):
+### Where Goop keeps things
+
+Everything lives in Goop's own folder (the one with `GoopLauncher.py`). None of it is uploaded to GitHub.
 
 | Folder | Contents |
 |---|---|
@@ -171,7 +193,33 @@ Everything lives in Goop's own folder (the one with `GoopLauncher.py`):
 | `performance/` | Recorded play sessions |
 | `logs/` | Goop's log file |
 
-None of these are uploaded to GitHub.
+If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` and still opens.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl+1 to Ctrl+4 | Switch tabs (Play, Performance, Mods, Ports) |
+| Ctrl+, | Open Settings |
+| Ctrl+L | Show or hide the activity log |
+
+<details>
+<summary><b>The Folders page</b></summary>
+
+&nbsp;
+
+**Settings → Folders** has one-click **Open** buttons for your game, port, saves, backups, mods, Wine prefix, shader cache, sessions and logs.
+
+</details>
+
+<details>
+<summary><b>What is a port?</b></summary>
+
+&nbsp;
+
+A port is a community project that makes the GTA VI game files run on a PC. Goop doesn't include the game or a port. It downloads and builds the port you pick from its own repository, points it at **your own copy of the game**, and handles everything needed to start it on Linux.
+
+</details>
 
 ## Disclaimer
 
