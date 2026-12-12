@@ -7905,7 +7905,7 @@ class GoopLauncher(ctk.CTk):
             hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.fetch_portwatch_data
         ).pack(side="left")
 
-        self._pw_filter_var = ctk.StringVar(value="All good ports")
+        self._pw_filter_var = ctk.StringVar(value="Tested on Linux")
         self._portwatch_data = None
         self.port_scroll = ctk.CTkScrollableFrame(view, fg_color="transparent", corner_radius=0)
         self.port_scroll.grid(row=1, column=0, sticky="nsew")
