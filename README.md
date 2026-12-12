@@ -66,12 +66,7 @@
   </tr>
 </table>
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/tour.gif" alt="Switching tabs: the goo tab marker stretches to the new tab"><br><sub>The goo tab marker stretching between tabs</sub></td>
-    <td width="50%"><img src="docs/screenshots/slime-guy.gif" alt="Poking the slime pet until he explodes"><br><sub>The slime pet. Don't poke him ten times.</sub></td>
-  </tr>
-</table>
+<p align="center"><img src="docs/screenshots/tour.gif" alt="Switching tabs: the goo tab marker stretches to the new tab" width="660"><br><sub>The goo tab marker stretching between tabs</sub></p>
 
 ## Installation
 
@@ -152,7 +147,7 @@ After the first start, **Settings → Appearance → Add to app menu** lets you 
   </tr>
   <tr>
     <td valign="top"><b>Themes</b><br>Five color themes: Slime, Bubblegum, Deep Sea, Ember and Royal. The logo changes color to match.</td>
-    <td valign="top"><b>The slime pet</b><br>A grumpy little slime sits on the Play page. He reacts to your sessions, mutters to himself and really doesn't like being poked.</td>
+    <td valign="top"><b>The slime pet</b><br>A grumpy little slime sits on the Play page. He reacts to your sessions, and mutters to himself now and then.</td>
   </tr>
 </table>
 
