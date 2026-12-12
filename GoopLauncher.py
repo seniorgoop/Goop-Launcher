@@ -5728,7 +5728,7 @@ class GoopLauncher(ctk.CTk):
             meta = [f"“{label}”" if label else "", summary.get("port", "GTA VI"), self._short_duration(view["duration"]), view["setup"]]
             self.perf_meta.configure(text=" · ".join(part for part in meta if part))
             if view["avg"] is not None:
-                self.perf_score.configure(text=f"{view['avg']:.0f} avg FPS  ·  {view['hitches']} hitches", text_color=color)
+                self.perf_score.configure(text=f"{view['avg']:.0f} avg FPS  ·  {view['hitches']} stutter{'s' if view['hitches'] != 1 else ''}", text_color=color)
             else:
                 self.perf_score.configure(text="no FPS readings", text_color=TEXT_FAINT)
         saved = summary is not None and live is None
@@ -5962,7 +5962,7 @@ class GoopLauncher(ctk.CTk):
         hitches = sum(1 for v in values if v < view["hitch_line"])
         lines = [f"MINUTE {minute + 1}",
                  f"{min(values):.0f} to {max(values):.0f} FPS" if len(values) > 1 else f"{values[0]:.0f} FPS",
-                 f"{hitches} hitch{'es' if hitches != 1 else ''}" + (f" · GPU {gpu:.0f}%" if gpu is not None else "")]
+                 f"{hitches} stutter{'s' if hitches != 1 else ''}" + (f" · GPU {gpu:.0f}%" if gpu is not None else "")]
         if vram is not None:
             total = view["vram_total"]
             lines.append(f"video memory {vram / 1024 ** 3:.1f}" + (f" / {total:.0f} GB" if total else " GB"))
@@ -6227,7 +6227,7 @@ class GoopLauncher(ctk.CTk):
             vram_total = vram_total_bytes / (1024 ** 3)
             if vram_total > 0 and vram_used / vram_total >= 0.92:
                 others.append(("warn", "Video memory nearly full",
-                               f"The game used up to {vram_used:.1f} of {vram_total:.1f} GB. When VRAM runs out, textures stream from system RAM and cause hitches; try lower texture quality or resolution."))
+                               f"The game used up to {vram_used:.1f} of {vram_total:.1f} GB. When VRAM runs out, textures stream from system RAM and cause stutter; try lower texture quality or resolution."))
         ram_used = num(summary.get("max_system_ram_gib"))
         ram_total_bytes = num(identity.get("system_ram_bytes"))
         if ram_used is not None and ram_total_bytes:
