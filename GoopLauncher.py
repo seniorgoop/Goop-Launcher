@@ -2452,6 +2452,7 @@ class GoopLauncher(ctk.CTk):
         for box in (self.log_box, self.compatibility_log_input, self.env_box):
             box._scrollbar_update_time = 1000
         self._schedule_performance_refresh()
+        self.after(1000, self._start_gamepad_watch)
         if LAUNCH_OPTIONS["play"]:
             self.after(1500, self._cli_play)
         else:
@@ -3328,6 +3329,14 @@ class GoopLauncher(ctk.CTk):
             self._pal_quip_index = random.randrange(len(self.PAL_POKE_LINES))
             self._pal_chat_at = time.monotonic() + random.uniform(40, 90)
 
+    def _pal_crash_react(self):
+        """The game crashed. If you poked him in the last 15 minutes, he saw it coming."""
+        pal = getattr(self, "goo_pal", None)
+        if pal is not None and time.monotonic() - getattr(pal, "last_poke", -1e9) < 15 * 60:
+            self._pal_react("Told you.", good=None)  # you poked him; this is what you get
+        else:
+            self._pal_react("Oof… that hurt. T_T", good=False)
+
     def _pal_react(self, line, good=True):
         """The buddy hops (or winces) and says something about what just happened.
         Safe to call from any thread."""
@@ -4127,6 +4136,25 @@ class GoopLauncher(ctk.CTk):
         replayed = self._load_shader_state().get("replayed", {})
         return [path for path in self._shader_recordings() if replayed.get(path) != self._file_signature(path)]
 
+    def _notify_if_away(self, title, body):
+        """A desktop notification, only when you're not looking at Goop. Call on the UI thread."""
+        try:
+            if self.focus_displayof() is not None and self.state() != "iconic":
+                return  # Goop is in front: the log and the buddy already say it
+        except (tkinter.TclError, KeyError):
+            pass
+        sender = shutil.which("notify-send")
+        if not sender:
+            return
+        icon = os.path.join(APP_ROOT, "assets", "goop_logo_256.png")
+        command = [sender, "--app-name=Goop Launcher", title, body]
+        if os.path.isfile(icon):
+            command.insert(1, f"--icon={icon}")
+        try:
+            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            pass
+
     def _run_precompile(self, token, files):
         """Replay recordings into the shader cache. Runs in a worker thread.
         Returns (compiled_count, failed_count)."""
@@ -4168,6 +4196,7 @@ class GoopLauncher(ctk.CTk):
             self._ui_call(self.refresh_shader_status)
         if compiled and not token.get("cancel_requested"):
             self._pal_react("Yum, shaders!")
+            self._ui_call(lambda: self._notify_if_away("Shaders are ready", "GTA VI should stutter less now. Have fun!"))
         elif failed:
             self._pal_react("Uh oh… T_T", good=False)
         return compiled, failed
@@ -5503,14 +5532,23 @@ class GoopLauncher(ctk.CTk):
         self.perf_title = ctk.CTkLabel(head, text="", anchor="w", font=ctk.CTkFont(family=UI_FONT, size=24, weight="bold"))
         self.perf_title.grid(row=0, column=0, sticky="w")
         self.perf_meta = ctk.CTkLabel(head, text="", anchor="w", text_color=TEXT_FAINT, font=(UI_FONT, 15))
-        self.perf_meta.grid(row=0, column=1, sticky="w", padx=(14, 0))
+        self.perf_meta.grid(row=1, column=0, columnspan=5, sticky="w", pady=(2, 0))  # own line: labels make it long
         self.perf_score = ctk.CTkLabel(head, text="", anchor="e", text_color=TEXT_FAINT,
                                        font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold"))
         self.perf_score.grid(row=0, column=2, sticky="e")
         self.perf_delete_btn = ctk.CTkButton(head, text="Delete", width=70, height=28, fg_color="transparent", hover_color=HOVER_BG,
                                              border_width=1, border_color=CARD_BORDER, text_color=TEXT_FAINT, font=(UI_FONT, 12),
                                              command=self.delete_history_session)
-        self.perf_delete_btn.grid(row=0, column=3, sticky="e", padx=(14, 0))
+        self.perf_delete_btn.grid(row=0, column=4, sticky="e", padx=(8, 0))
+        self.perf_label_btn = ctk.CTkButton(head, text="Label", width=64, height=28, fg_color="transparent", hover_color=HOVER_BG,
+                                            border_width=1, border_color=CARD_BORDER, text_color=TEXT_FAINT, font=(UI_FONT, 12),
+                                            command=self.label_history_session)
+        self.perf_label_btn.grid(row=0, column=3, sticky="e", padx=(14, 0))
+        # What changed since the session before: why one ran better or worse than the other.
+        self.perf_changes = ctk.CTkLabel(head, text="", anchor="w", justify="left", text_color=TEXT_MUTED, font=(UI_FONT, 13))
+        self.perf_changes.grid(row=2, column=0, columnspan=5, sticky="w", pady=(2, 0))
+        head.bind("<Configure>", lambda e: self.perf_changes.configure(
+            wraplength=max(200, int(e.width / self.perf_changes._get_widget_scaling()) - 10)), add="+")
 
         self.perf_graph = Canvas(right, bg=INPUT_BG, highlightthickness=0, borderwidth=0, height=260)
         self.perf_graph.grid(row=1, column=0, sticky="nsew", padx=24)
@@ -5602,7 +5640,7 @@ class GoopLauncher(ctk.CTk):
             return
         items = self.benchmark_history_items[:self.PERF_MAX_CARDS]
         live = self._live_session_summary()
-        key = (bool(live), tuple(item.get("path") for item in items))
+        key = (bool(live), tuple((item.get("path"), self._session_label(item)) for item in items))
         if key != self._perf_cards_key:
             self._perf_cards_key = key
             for widget in self.perf_list.winfo_children():
@@ -5629,6 +5667,9 @@ class GoopLauncher(ctk.CTk):
         stripe.grid(row=0, column=0, rowspan=2, sticky="ns", padx=(4, 0), pady=6)
         when = "Playing now" if is_live else self._friendly_date(summary.get("started_at", ""))
         sub = f"{summary.get('port', 'GTA VI')} · {self._short_duration(summary.get('duration_seconds'))}"
+        label = self._session_label(summary)
+        if label and not is_live:
+            sub = f"“{label}” · {self._short_duration(summary.get('duration_seconds'))}"
         avg = self._safe_number(summary.get("benchmark_fps_average"))
         day = ctk.CTkLabel(card, text=when, anchor="w", text_color=ACCENT if is_live else TEXT, height=20,
                            font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold"))
@@ -5681,19 +5722,115 @@ class GoopLauncher(ctk.CTk):
             color = self._perf_color(view["rating"])
             self.perf_title.configure(text="Playing now" if view["live"] else self._friendly_date(summary.get("started_at", "")),
                                       text_color=color if view["rating"] != "none" else TEXT)
-            meta = [summary.get("port", "GTA VI"), self._short_duration(view["duration"]), view["setup"]]
+            label = "" if view["live"] else self._session_label(summary)
+            meta = [f"“{label}”" if label else "", summary.get("port", "GTA VI"), self._short_duration(view["duration"]), view["setup"]]
             self.perf_meta.configure(text=" · ".join(part for part in meta if part))
             if view["avg"] is not None:
                 self.perf_score.configure(text=f"{view['avg']:.0f} avg FPS  ·  {view['hitches']} hitches", text_color=color)
             else:
                 self.perf_score.configure(text="no FPS readings", text_color=TEXT_FAINT)
-        if summary is not None and live is None:
-            self.perf_delete_btn.grid()
-        else:
-            self.perf_delete_btn.grid_remove()  # nothing saved to delete (empty, or the live run)
+        saved = summary is not None and live is None
+        for button in (self.perf_delete_btn, self.perf_label_btn):
+            button.grid() if saved else button.grid_remove()  # nothing saved to change (empty, or the live run)
+        self.perf_changes.configure(text=self._perf_changes_text(summary) if saved else "")
         self._perf_draw_graph()
         self._perf_draw_meters()
         self._perf_update_goop()
+
+    @staticmethod
+    def _session_label(summary):
+        session = (summary or {}).get("session") or {}
+        label = session.get("label") if isinstance(session, dict) else None
+        return label.strip() if isinstance(label, str) else ""
+
+    def label_history_session(self):
+        """Give the picked session your own short note, like "tried FSR". Saved in its file."""
+        path = self._selected_history_path
+        summary = getattr(self, "benchmark_session_paths", {}).get(path)
+        if not path or summary is None or getattr(self, "_perf_selected_live", False):
+            return
+        dialog = ctk.CTkInputDialog(title="Label session", text="A short note for this session, like “tried FSR”.\nLeave it empty to remove the label.")
+        text = dialog.get_input()
+        if text is None:
+            return  # cancelled
+        text = " ".join(text.split())[:40]
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                session = json.load(handle)
+            if text:
+                session["label"] = text
+            else:
+                session.pop("label", None)
+            temp = path + ".tmp"
+            with open(temp, "w", encoding="utf-8") as handle:
+                json.dump(session, handle, indent=2)
+            os.chmod(temp, 0o600)
+            os.replace(temp, path)
+        except (OSError, ValueError) as exc:
+            self.log(f"❌ Could not save the label: {exc}")
+            return
+        self.refresh_benchmark_history()
+
+    # Settings compared between two sessions, with friendly names.
+    PERF_CHANGE_FIELDS = (
+        ("launch_configuration", "console", "Console"),
+        ("launch_configuration", "resolution", "Resolution"),
+        ("launch_configuration", "proton", "Proton"),
+        ("launch_configuration", "launch_mode", "Launch mode"),
+        ("launch_configuration", "gamemode_requested", "GameMode"),
+        ("launch_configuration", "mangohud_requested", "MangoHud"),
+        (None, "port", "Port"),
+        (None, "port_version", "Port version"),
+        ("hardware_identity", "gpu_model", "GPU"),
+        ("hardware_identity", "gpu_driver", "GPU driver"),
+        ("hardware_identity", "kernel", "Kernel"),
+    )
+
+    @staticmethod
+    def _change_value(value):
+        if isinstance(value, bool):
+            return "on" if value else "off"
+        if value in (None, ""):
+            return "none"
+        return re.sub(r"\s*\([A-Z0-9_]+\)$", "", str(value))  # "fsr (LARP_UPSCALER)" -> "fsr"
+
+    def _session_changes(self, session, before):
+        """Plain lines like "Proton 9 → 10" for what differs from the session before."""
+        changes = []
+        section = lambda data, name: (data.get(name) if name else data) or {}
+        for group, key, title in self.PERF_CHANGE_FIELDS:
+            old, new = section(before, group).get(key), section(session, group).get(key)
+            if old != new and not (old is None and new is None):
+                changes.append(f"{title} {self._change_value(old)} → {self._change_value(new)}")
+        old_env = section(before, "launch_configuration").get("safe_environment") or {}
+        new_env = section(session, "launch_configuration").get("safe_environment") or {}
+        for name in sorted(set(old_env) | set(new_env)):
+            if name not in old_env:
+                changes.append(f"{name}={new_env[name]} added")
+            elif name not in new_env:
+                changes.append(f"{name} removed")
+            elif old_env[name] != new_env[name]:
+                changes.append(f"{name} {old_env[name]} → {new_env[name]}")
+        old_game, new_game = section(before, "observed_game_settings"), section(session, "observed_game_settings")
+        for name in sorted(set(old_game) | set(new_game)):
+            if old_game.get(name) != new_game.get(name):
+                title = name.replace("_", " ").capitalize()
+                changes.append(f"{title} {self._change_value(old_game.get(name))} → {self._change_value(new_game.get(name))}")
+        return changes
+
+    def _perf_changes_text(self, summary):
+        items = getattr(self, "benchmark_history_items", [])
+        index = next((i for i, item in enumerate(items) if item.get("path") == summary.get("path")), None)
+        if index is None or index + 1 >= len(items):
+            return ""  # the first session has nothing to compare with
+        session, before = summary.get("session") or {}, items[index + 1].get("session") or {}
+        if not isinstance(session, dict) or not isinstance(before, dict):
+            return ""
+        changes = self._session_changes(session, before)
+        if not changes:
+            return "Same settings as the session before."
+        shown = changes[:5] + ([f"and {len(changes) - 5} more"] if len(changes) > 5 else [])
+        return "Changed since the session before: " + " · ".join(shown)
 
     def delete_history_session(self):
         """Move the picked session to the Trash (or delete it) and drop it from the lists."""
@@ -7385,7 +7522,7 @@ class GoopLauncher(ctk.CTk):
         if discard:
             self.log("ℹ️ This run ended before the game really got going (a crash or quick exit), so it isn't kept on the Performance page.")
             if session.get("runner_exit_code") not in (None, 0) and not session.get("stopped_by_user"):
-                self._pal_react("Oof… that hurt. T_T", good=False)
+                self._pal_crash_react()
             self._ui_call(self._render_performance_metrics)
             return
         history_dir = SESSIONS_DIR
@@ -7413,11 +7550,7 @@ class GoopLauncher(ctk.CTk):
             self.log(f"📊 Performance session saved: {final_path}")
             exit_code, avg = session.get("runner_exit_code"), session.get("fps_average")
             if exit_code not in (None, 0) and not session["stopped_by_user"]:
-                pal = getattr(self, "goo_pal", None)
-                if pal is not None and time.monotonic() - getattr(pal, "last_poke", -1e9) < 15 * 60:
-                    self._pal_react("Told you.", good=None)  # you poked him; this is what you get
-                else:
-                    self._pal_react("Oof… that hurt. T_T", good=False)
+                self._pal_crash_react()
             elif isinstance(avg, (int, float)):
                 self._pal_react("Welcome back!")
             self._ui_call(lambda: self.refresh_benchmark_history(select_newest=True))
@@ -9888,6 +10021,7 @@ class GoopLauncher(ctk.CTk):
         if "experimental" in channel.lower() or bool(release.get("prerelease")):
             self.log("⚠️ This is a pre-release Linux test build; upstream labels it experimental.")
         self._ui_call(lambda: self.runner_status.configure(text=f"✅ {tag} is installed and ready. Press Play to start.", text_color=SUCCESS))
+        self._ui_call(lambda: self._notify_if_away("Port installed", f"{tag} is ready. Press Play in Goop to start GTA VI."))
 
     def _auto_detect_game_exe_for_setup(self):
         raw_game_dir = getattr(self, "_setup_game_folder", "")
@@ -10670,6 +10804,147 @@ class GoopLauncher(ctk.CTk):
         self.clipboard_append(self.STEAM_LAUNCH_OPTIONS)
         self.log("📋 Copied the Steam launch options. Steam starts the game right away and Goop closes with it. "
                  "Add --console s or --console x to pick the console for that start.")
+
+    # ---------- Controller ----------
+    # A gamepad can drive Goop from the couch: LB/RB (or the D-pad) switch pages, A or Start
+    # presses Play, B goes back to Play, Back/View opens the log, the stick scrolls.
+    # It reads Linux's joystick devices (/dev/input/js*) and only listens while Goop is the
+    # window in front, so the game never shares the pad with it.
+    GAMEPAD_PAGES = ("🏠 Dashboard", "📊 Performance", "🧩 Mods", "🌐 Port Status", "🧰 Setup")
+    # Linux key codes of gamepad buttons (input-event-codes.h).
+    PAD_A, PAD_B, PAD_LB, PAD_RB, PAD_BACK, PAD_START = 0x130, 0x131, 0x136, 0x137, 0x13A, 0x13B
+    JSIOCGAXMAP, JSIOCGBTNMAP = 0x80406A32, 0x84006A34
+
+    def _start_gamepad_watch(self):
+        if not sys.platform.startswith("linux") or getattr(self, "_gamepads", None) is not None:
+            return
+        self._gamepads = {}  # device path -> name, while it is open
+        threading.Thread(target=self._gamepad_scan_loop, daemon=True).start()
+
+    def _gamepad_scan_loop(self):
+        """Look for newly plugged-in controllers every few seconds. Worker thread."""
+        while not self.closing:
+            for path in [p for p, name in list(self._gamepads.items()) if name is None and not os.path.exists(p)]:
+                self._gamepads.pop(path, None)  # skipped device unplugged: its number may come back as a pad
+            for path in sorted(glob.glob("/dev/input/js*")):
+                if path not in self._gamepads:
+                    self._open_gamepad(path)
+            time.sleep(3)
+
+    def _open_gamepad(self, path):
+        import fcntl
+        import struct
+        try:
+            handle = open(path, "rb", buffering=0)
+        except OSError:
+            self._gamepads[path] = None  # no permission: don't retry every scan
+            return
+        try:
+            axes = bytearray(64)
+            fcntl.ioctl(handle, self.JSIOCGAXMAP, axes)
+            buttons = bytearray(1024)
+            fcntl.ioctl(handle, self.JSIOCGBTNMAP, buttons)
+            button_codes = struct.unpack("512H", bytes(buttons))
+        except OSError:
+            handle.close()
+            self._gamepads[path] = None
+            return
+        if self.PAD_A not in button_codes:
+            # Not a gamepad (a drawing tablet's buttons, a wheel, a joystick): leave it alone.
+            handle.close()
+            self._gamepads[path] = None
+            return
+        try:
+            with open(f"/sys/class/input/{os.path.basename(path)}/device/name", encoding="utf-8") as name_file:
+                name = name_file.read().strip()
+        except OSError:
+            name = "Controller"
+        self._gamepads[path] = name
+        self._ui_call(lambda: self._gamepad_connected(name))
+        threading.Thread(target=self._gamepad_read_loop, args=(path, handle, bytes(axes), button_codes), daemon=True).start()
+
+    def _gamepad_connected(self, name):
+        if not getattr(self, "_gamepad_hint_shown", False):
+            self._gamepad_hint_shown = True
+            self.log(f"🎮 {name} connected. LB/RB switch pages, A presses Play, B goes back, the stick scrolls.")
+        else:
+            self.log(f"🎮 {name} connected.")
+
+    def _gamepad_read_loop(self, path, handle, axis_codes, button_codes):
+        import struct
+        held = {}  # axis code -> -1, 0 or 1, so a held direction counts once
+        try:
+            while not self.closing:
+                data = handle.read(8)
+                if not data or len(data) < 8:
+                    break
+                _time, value, kind, number = struct.unpack("IhBB", data)
+                if kind & 0x80:
+                    continue  # the starting state the driver sends on open, not a press
+                if kind == 0x01 and value == 1 and number < len(button_codes):
+                    code = button_codes[number]
+                    self._ui_call(lambda c=code: self._gamepad_button(c))
+                elif kind == 0x02 and number < len(axis_codes):
+                    code = axis_codes[number]
+                    direction = -1 if value < -20000 else (1 if value > 20000 else 0)
+                    if direction != held.get(code, 0):
+                        held[code] = direction
+                        if direction:
+                            self._ui_call(lambda c=code, d=direction: self._gamepad_axis(c, d))
+        except OSError:
+            pass  # unplugged
+        finally:
+            handle.close()
+            name = self._gamepads.pop(path, None)
+            if name and not self.closing:
+                self._ui_call(lambda: self.log(f"🎮 {name} disconnected."))
+
+    def _gamepad_active(self, key):
+        """Only when Goop is the window in front (not while you play). Steam can show one pad
+        twice (the real one and its Steam Input copy), so a repeat within 0.12 s is dropped."""
+        now, last = time.monotonic(), getattr(self, "_gamepad_last", {})
+        self._gamepad_last = last
+        if now - last.get(key, -1.0) < 0.12:
+            return False
+        last[key] = now
+        try:
+            return self.focus_displayof() is not None and self.state() != "iconic"
+        except (tkinter.TclError, KeyError):
+            return False
+
+    def _gamepad_button(self, code):
+        if not self._gamepad_active(code):
+            return
+        if code in (self.PAD_LB, self.PAD_RB):
+            self._gamepad_page(-1 if code == self.PAD_LB else 1)
+        elif code in (self.PAD_A, self.PAD_START):
+            if self._current_view != "🏠 Dashboard":
+                self.switch_view("🏠 Dashboard")
+                return  # first press shows Play; the next one starts the game
+            with self.operation_lock:
+                busy = self.active_operation is not None
+            if not busy:  # never let a button press stop a running game
+                self._hero_primary_action()
+        elif code == self.PAD_B:
+            self.switch_view("🏠 Dashboard")
+        elif code == self.PAD_BACK:
+            self.toggle_log_console()
+
+    def _gamepad_axis(self, code, direction):
+        if not self._gamepad_active((code, direction)):
+            return
+        if code == 0x10:  # D-pad left/right
+            self._gamepad_page(direction)
+        elif code in (0x01, 0x11):  # left stick or D-pad up/down
+            view = self.views.get(self._current_view)
+            canvas = getattr(view, "_parent_canvas", None)
+            if canvas is not None:
+                canvas.yview_scroll(direction * 3, "units")
+
+    def _gamepad_page(self, step):
+        pages = self.GAMEPAD_PAGES
+        current = pages.index(self._current_view) if self._current_view in pages else 0
+        self.switch_view(pages[(current + step) % len(pages)])
 
     # ---------- Goop update notice ----------
     def _start_update_check(self):

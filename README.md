@@ -167,7 +167,7 @@ After the first start, **Settings → Launch → Add to app menu** lets you star
   </tr>
   <tr>
     <td valign="top"><b>Less stutter</b><br>A dedicated <b>shader cache</b> with a size limit you choose, optional <b>shader precompiling</b> with Valve's Fossilize, <b>GameMode</b> support and an <b>NTSYNC check</b> after the game starts.</td>
-    <td valign="top"><b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, hitches, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. FPS comes from <b>MangoHud</b>.</td>
+    <td valign="top"><b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, hitches, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. Each session says <b>what changed since the one before</b> (Proton, upscaler, port version, driver…), and you can <b>label</b> or <b>delete</b> sessions. FPS comes from <b>MangoHud</b>.</td>
   </tr>
   <tr>
     <td valign="top"><b>Mods and saves</b><br>Add, switch off, search and remove mods. <b>Back up your saves</b> with one click or automatically on every Play, and <b>restore</b> any earlier backup.</td>
@@ -255,6 +255,18 @@ If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` 
 | Ctrl+1 to Ctrl+4 | Switch tabs (Play, Performance, Mods, Ports) |
 | Ctrl+, | Open Settings |
 | Ctrl+L | Show or hide the activity log |
+
+### Controller
+
+Goop works with a gamepad (Xbox, PlayStation and most others). It only listens while Goop is the window in front, so it never gets in the way of the game.
+
+| Button | Action |
+|---|---|
+| LB / RB or D-pad left/right | Switch pages |
+| A or Start | Go to Play, press again to play |
+| B | Back to Play |
+| Back / View | Show or hide the activity log |
+| Left stick or D-pad up/down | Scroll |
 
 <details>
 <summary><b>The Folders page</b></summary>

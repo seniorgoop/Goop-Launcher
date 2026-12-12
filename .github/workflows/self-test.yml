@@ -1,0 +1,26 @@
+name: Self-test
+
+# Opens every page of Goop on a virtual screen and tries the session tools.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Tk, a virtual screen and CustomTkinter
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          python -m pip install customtkinter pyflakes
+      - name: Look for mistakes in the code
+        run: python -m pyflakes GoopLauncher.py tests/smoke.py | grep -v "imported but unused" && exit 1 || true
+      - name: Run the self-test
+        run: xvfb-run -a python tests/smoke.py
