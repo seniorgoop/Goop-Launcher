@@ -24,7 +24,8 @@
   <a href="#how-to-use">How to use</a> ·
   <a href="#updating">Updating</a> ·
   <a href="#reference">Reference</a> ·
-  <a href="#license">License</a>
+  <a href="#license">License</a> ·
+  <a href="https://github.com/seniorgoop/Goop-Launcher/issues/new/choose">Report a bug</a>
 </p>
 
 > [!IMPORTANT]

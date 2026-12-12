@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in Goop doesn't work the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please don't attach game files or anything copyrighted.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: port
+    attributes:
+      label: Port
+      options: [LarpCity, VIctory-xmem, Custom Git URL, Not related to a port]
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and graphics card
+      placeholder: e.g. Fedora 45, AMD RX 7800 XT
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report
+      description: Settings → Troubleshoot → Export report, then paste it or drag the file here. Your home folder path is already removed.
+  - type: textarea
+    id: log
+    attributes:
+      label: Activity log (optional)
+      description: Anything relevant from the activity log at the bottom of Goop (Ctrl+L).
+      render: text
