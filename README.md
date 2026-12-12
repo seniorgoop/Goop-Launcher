@@ -32,8 +32,7 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 ### Setup made easy
 - **First-time setup** walks you through the two things you need: your game and a port. Green dots show what's done.
 - **Find automatically** searches your drives for the game (`game_scarlett_master.exe`).
-- **Built-in ports**: LarpCity, Vodka, Darner and FoxHound, or paste any Git URL. Goop downloads, updates and builds them for you, with release picking for LarpCity.
-- **Vodka support**: one click downloads Vodka's latest Windows release plus the runtimes it needs (Direct3D 12 Agility SDK, FidelityFX, SDL3), checks every file's SHA-256 against the versions Vodka pins, and runs it through Proton with your Console and Resolution settings. Its saves live in `~/.local/share/vodka`, so save backups work too.
+- **Built-in ports**: LarpCity and Darner (Linux ports), or paste any Git URL. Goop downloads, updates and builds them for you, with release picking for LarpCity.
 - **Proton or Wine**: picks up installed Proton versions (including GE-Proton), creates a Wine prefix with one click and launches through UMU. Native, Wine, script, PowerShell and Python launch methods are also available.
 - **Check dependencies** and **Install basic packages (Fedora)** buttons for anything missing.
 
