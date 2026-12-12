@@ -32,7 +32,7 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 ### Setup made easy
 - **First-time setup** walks you through the two things you need: your game and a port. Green dots show what's done.
 - **Find automatically** searches your drives for the game (`game_scarlett_master.exe`).
-- **Built-in ports**: LarpCity and Darner (Linux ports), or paste any Git URL. Goop downloads, updates and builds them for you, with release picking for LarpCity.
+- **Built-in ports**: LarpCity and VIctory-xmem, the top Linux ports on PortWatch, or paste any Git URL. Goop downloads, updates and builds them for you, with release picking for LarpCity. VIctory-xmem needs an AMD RX 6000 or newer card and builds its own graphics driver on first install.
 - **Proton or Wine**: picks up installed Proton versions (including GE-Proton), creates a Wine prefix with one click and launches through UMU. Native, Wine, script, PowerShell and Python launch methods are also available.
 - **Check dependencies** and **Install basic packages (Fedora)** buttons for anything missing.
 
@@ -40,7 +40,7 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 
 ### Graphics
 - **Console profile** (Series X or Series S) and **resolution** (720p up to 4K).
-- **Graphics presets**: Quality, Balanced, Performance (FSR upscaling), Native or Port default, applied with your resolution at every launch. Works with LarpCity; other ports keep their own graphics settings.
+- **Graphics presets**: Quality, Balanced, Performance (FSR upscaling), Native or Port default, applied with your resolution at every launch. Works with LarpCity and VIctory-xmem; Custom URL ports keep their own graphics settings.
 
 ### Less stutter
 - A dedicated **shader cache** that keeps compiled shaders between sessions, with a size limit you choose.

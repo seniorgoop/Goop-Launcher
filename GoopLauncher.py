@@ -228,7 +228,7 @@ LARP_RELEASES_API = "https://api.github.com/repos/larpcity/larp/releases?per_pag
 
 PRESETS = {
     "LarpCity (Linux)": "https://github.com/larpcity/larp.git",
-    "Darner": "https://github.com/tyr0nsur/Darner.git",
+    "VIctory-xmem": "https://github.com/lobomfz/VIctory-xmem.git",
     "Custom URL": "CUSTOM"
 }
 
@@ -5003,15 +5003,15 @@ class GoopLauncher(ctk.CTk):
         """Text of the main setup button for each port (kept in one place)."""
         if choice in {"LarpCity (Linux)", "LarpCity (source)"}:
             return "Install / Update"
-        if choice == "Darner":
+        if choice == "VIctory-xmem":
             return "Install & build"
         return "Set up"
 
     # How each port uses the Console / Resolution settings (must match launch_runner).
     PORT_SETTINGS_HINTS = {
         "LarpCity": ("LarpCity uses the Console and Resolution settings and the graphics preset below on every launch.", True),
-        "Darner": ("Darner doesn't get these settings from Goop automatically. Console only applies if your launch "
-                   "arguments include --console series-x / series-s, and Resolution isn't used.", False),
+        "VIctory-xmem": ("VIctory-xmem uses the Console and Resolution settings and the graphics preset below on every launch. "
+                         "It needs an AMD RX 6000 or newer graphics card.", True),
         "Custom URL": ("Console and Resolution are passed to Victory/FoxHound-style runners (victory.exe, foxhound.exe), and "
                        "Console also updates --console in your launch arguments. Other ports may ignore them.", True),
     }
@@ -5024,7 +5024,7 @@ class GoopLauncher(ctk.CTk):
         text, uses_resolution = self.PORT_SETTINGS_HINTS.get(key, self.PORT_SETTINGS_HINTS["Custom URL"])
         self.console_res_hint.configure(text=text)
         self.res_menu.configure(state="normal" if uses_resolution else "disabled")
-        self._graphics_presets_supported = key == "LarpCity"
+        self._graphics_presets_supported = key in {"LarpCity", "VIctory-xmem"}
         if not hasattr(self, "graphics_preset_menu"):
             return
         self.graphics_preset_menu.configure(state="normal" if self._graphics_presets_supported else "disabled")
@@ -5041,18 +5041,34 @@ class GoopLauncher(ctk.CTk):
         self.graphics_preset_hint.configure(text=text)
 
     @staticmethod
-    def _graphics_env_for_larp(preset_name, resolution_label):
-        """The LARP_ variables for one of Goop's graphics presets and a Resolution setting."""
+    def _graphics_env_for_port(prefix, preset_name, resolution_label):
+        """LarpCity's LARP_ variables (prefix "LARP") for a Goop preset and resolution."""
         preset = GRAPHICS_PRESETS.get(preset_name, GRAPHICS_PRESETS[DEFAULT_GRAPHICS_PRESET])
         env = {}
         if resolution_label in RESOLUTION_SIZES:
-            env["LARP_RESOLUTION"] = RESOLUTION_SIZES[resolution_label]
+            env[f"{prefix}_RESOLUTION"] = RESOLUTION_SIZES[resolution_label]
         if preset.get("upscaler"):
-            env["LARP_UPSCALER"] = preset["upscaler"]
-            env["LARP_UPSCALER_SCALE"] = preset["scale"]
+            env[f"{prefix}_UPSCALER"] = preset["upscaler"]
+            env[f"{prefix}_UPSCALER_SCALE"] = preset["scale"]
         if preset.get("fps"):
-            env["LARP_FRAME_RATE"] = str(preset["fps"])
+            env[f"{prefix}_FRAME_RATE"] = str(preset["fps"])
         return env
+
+    @staticmethod
+    def _graphics_settings_for_xmem(preset_name, resolution_label, console_label):
+        """VIctory-xmem's run.conf settings for a Goop preset, resolution and console. Goop passes them after
+        `./run.sh play`, which is the only place that wins over run.conf."""
+        preset = GRAPHICS_PRESETS.get(preset_name, GRAPHICS_PRESETS[DEFAULT_GRAPHICS_PRESET])
+        settings = {"CONSOLE": "series-s" if console_label == "Series S" else "series-x"}
+        if resolution_label in RESOLUTION_SIZES:
+            settings["VICTORY_OUTPUT"] = RESOLUTION_SIZES[resolution_label]
+        if preset.get("upscaler") == "fsr":
+            settings["VICTORY_FSR"] = preset["scale"]
+        elif preset.get("upscaler") == "off":
+            settings["VICTORY_FSR"] = ""
+        if preset.get("fps"):
+            settings["VICTORY_FRAME_INTERVAL_MS"] = f"{1000 / preset['fps']:.3f}"
+        return settings
 
     def on_preset_change(self, choice):
         is_custom = choice == "Custom URL"
@@ -5062,7 +5078,20 @@ class GoopLauncher(ctk.CTk):
             self.custom_url_entry.grid()
         else:
             self.custom_url_entry.grid_remove()
-        if is_larp:
+        if choice == "VIctory-xmem":
+            self.release_channel_label.grid_remove()
+            self.release_channel_menu.grid_remove()
+            self.install_runner_btn.grid_remove()
+            self.build_runner_btn.grid_remove()
+            self.manual_steps_label.grid_remove()
+            self.manual_steps_frame.grid_remove()
+            self.auto_setup_btn.configure(text="Install & build")
+            self.runner_status.configure(
+                text="For AMD RX 6000 or newer. Goop downloads VIctory-xmem and builds it with its own graphics driver. "
+                     "The first build takes a while.",
+                text_color=TEXT_MUTED,
+            )
+        elif is_larp:
             self.release_channel_label.grid()
             self.release_channel_menu.grid()
             self.install_runner_btn.grid_remove()
@@ -5081,13 +5110,7 @@ class GoopLauncher(ctk.CTk):
             self.build_runner_btn.grid()
             self.manual_steps_label.grid()
             self.manual_steps_frame.grid()
-            if choice == "Darner":
-                self.auto_setup_btn.configure(text="Install & build")
-                self.runner_status.configure(
-                    text="Experimental. Goop downloads and builds Darner for you (this takes a few minutes). It may not run on every system.",
-                    text_color=WARNING,
-                )
-            else:
+            if True:
                 self.auto_setup_btn.configure(text="Set up")
                 self.runner_status.configure(
                     text="For advanced users. Goop downloads the project; you set its build and launch steps yourself.",
@@ -5240,7 +5263,7 @@ class GoopLauncher(ctk.CTk):
             median = num(summary.get("fps_median"))
         environment = summary.get("safe_environment") if isinstance(summary.get("safe_environment"), dict) else {}
         try:
-            cap = int(str(environment.get("LARP_FRAME_RATE", "")).strip())
+            cap = int(str(environment.get("LARP_FRAME_RATE") or "").strip())
             cap = cap if 1 <= cap <= 1000 else None
         except ValueError:
             cap = None
@@ -7153,7 +7176,7 @@ class GoopLauncher(ctk.CTk):
     # ==================== GAME-RELATED FOLDERS ====================
     # Saves and Mods only ever work inside folders that belong to GTA VI, a port,
     # a Wine/Proton prefix or Goop itself, never Desktop, Documents, Downloads, etc.
-    GAME_PATH_MARKERS = ("gta", "grand theft auto", "rockstar", "larp", "darner", "foxhound", "victory", "goop")
+    GAME_PATH_MARKERS = ("gta", "grand theft auto", "rockstar", "larp", "foxhound", "victory", "goop")
 
     def _game_related_roots(self):
         roots = [APP_ROOT, PORTS_DIR, RUNNERS_DIR, os.path.expanduser("~/.local/share/larp"),
@@ -7615,7 +7638,7 @@ class GoopLauncher(ctk.CTk):
     def _port_save_folders():
         """Save folders ports keep outside the Wine prefix, e.g. LarpCity's
         ~/.local/share/larp/data/<title id>/saves (or $LARP_HOME/data/...)."""
-        homes = [os.environ.get("LARP_HOME", ""), "~/.local/share/larp"]
+        homes = [os.environ.get("LARP_HOME", ""), "~/.local/share/larp", os.path.join(PORTS_DIR, "VIctory-xmem", "local")]
         found = []
         for home in homes:
             if not home:
@@ -8029,10 +8052,10 @@ class GoopLauncher(ctk.CTk):
             updated_text = datetime.fromisoformat(updated.replace("Z", "+00:00")).astimezone().strftime("%b %d, %H:%M")
         except ValueError:
             updated_text = updated or "unknown"
-        ctk.CTkLabel(bar, text=f"{len(good)} good ports  ·  out of {active} in testing  ·  updated {updated_text}",
+        ctk.CTkLabel(bar, text=f"{len(good)} working ports  ·  out of {active} in testing  ·  updated {updated_text}",
                      text_color=TEXT_MUTED, font=(UI_FONT, 13), anchor="w").grid(row=0, column=0, sticky="w")
         ctk.CTkSegmentedButton(
-            bar, values=["All good ports", "Tested on Linux"], variable=self._pw_filter_var, height=32,
+            bar, values=["Working ports", "Tested on Linux"], variable=self._pw_filter_var, height=32,
             fg_color=CARD_BG, selected_color=HOVER_BG, selected_hover_color=HOVER_BG,
             unselected_color=CARD_BG, unselected_hover_color=SURFACE_2, text_color=TEXT,
             font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold"),
@@ -8044,7 +8067,7 @@ class GoopLauncher(ctk.CTk):
             empty.grid(row=1, column=0, sticky="ew")
             ctk.CTkLabel(empty, text="No ports match right now" if good else "No ports meet the bar right now", text_color=TEXT,
                          font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).pack(pady=(30, 4))
-            ctk.CTkLabel(empty, text="None of the good ports have enough Linux reports yet." if good else "Check back later; PortWatch updates as testers report in.",
+            ctk.CTkLabel(empty, text="None of the working ports have enough Linux reports yet." if good else "Check back later; PortWatch updates as testers report in.",
                          text_color=TEXT_MUTED, font=(UI_FONT, 13)).pack(pady=(0, 30))
         for rank, item in enumerate(shown, start=1):
             card = ctk.CTkFrame(self.port_scroll, fg_color=CARD_BG, corner_radius=22, border_width=1, border_color=CARD_BORDER)
@@ -8777,8 +8800,21 @@ class GoopLauncher(ctk.CTk):
 
     @staticmethod
     def _describe_graphics_settings(env):
-        """e.g. "FSR balanced · 2560x1440 · 60 FPS cap" from the LARP variables in use."""
+        """e.g. "FSR balanced · 2560x1440 · 60 FPS cap" from the LarpCity or VIctory-xmem settings in use."""
         parts = []
+        if "VICTORY_FSR" in env or env.get("VICTORY_OUTPUT"):
+            if "VICTORY_FSR" in env:
+                fsr = str(env.get("VICTORY_FSR") or "").strip()
+                parts.append(f"FSR {fsr}" if fsr else "No upscaler")
+            if env.get("VICTORY_OUTPUT"):
+                parts.append(str(env["VICTORY_OUTPUT"]).strip())
+            try:
+                interval = float(env.get("VICTORY_FRAME_INTERVAL_MS") or 0)
+            except ValueError:
+                interval = 0
+            if interval > 0:
+                parts.append(f"{round(1000 / interval)} FPS cap")
+            return " · ".join(parts)
         upscaler = str(env.get("LARP_UPSCALER") or "").strip()
         scale = str(env.get("LARP_UPSCALER_SCALE") or "").strip()
         if upscaler.lower() == "off":
@@ -8880,10 +8916,12 @@ class GoopLauncher(ctk.CTk):
             )
             if not confirmed:
                 return
-        elif choice == "Darner":
+        elif choice == "VIctory-xmem":
             confirmed = messagebox.askyesno(
-                "Set up experimental Darner Linux support?",
-                "Darner's Linux/Proton support is experimental and has only limited public test evidence. It is not confirmed stable on your AMD GPU.\n\nGoop will clone and cross-build it, but a successful build does not guarantee the game will run. Continue?",
+                "Install VIctory-xmem?",
+                "VIctory-xmem runs on AMD RX 6000 or newer cards only.\n\nGoop downloads it and runs its setup, which builds its own "
+                "graphics driver, Direct3D 12 layer and VIctory itself, only for this game. The first build can take 30 minutes "
+                "or more and needs several GB of disk space. Afterwards Goop prepares the game's shaders once.\n\nContinue?",
             )
             if not confirmed:
                 return
@@ -8908,8 +8946,8 @@ class GoopLauncher(ctk.CTk):
             try:
                 if choice in {"LarpCity (Linux)", "LarpCity (source)"}:
                     self._auto_setup_larp(token)
-                elif choice == "Darner":
-                    self._auto_setup_darner(token)
+                elif choice == "VIctory-xmem":
+                    self._auto_setup_xmem(token)
                 elif choice == "Custom URL":
                     self._auto_setup_custom(token)
                 else:
@@ -9370,69 +9408,112 @@ class GoopLauncher(ctk.CTk):
             self.save_config()
         self._ui_call(apply)
 
-    def _auto_setup_darner(self, token):
+    # Fedora packages for the programs VIctory-xmem's setup.sh asks for by name.
+    XMEM_FEDORA_PACKAGES = {
+        "glslangValidator": "glslang", "lld-link": "lld", "ld.lld": "lld", "x86_64-w64-mingw32-g++": "mingw64-gcc-c++",
+        "x86_64-w64-mingw32-gcc": "mingw64-gcc", "widl": "mingw-w64-tools", "meson": "meson", "ninja": "ninja-build",
+        "glslc": "glslc", "cargo": "rust cargo", "rustup": "rustup", "clang": "clang", "pkg-config": "pkgconf-pkg-config",
+        "clang-cl": "clang", "llvm-lib": "llvm", "x86_64-w64-mingw32-strip": "mingw64-binutils",
+        "python3": "python3", "curl": "curl", "xz": "xz", "git": "git", "wine": "wine", "unzip": "unzip", "make": "make",
+    }
+
+    @staticmethod
+    def _is_xmem_runner(runner_file):
+        """VIctory-xmem's ./run.sh sits at the top of its checkout, beside setup.sh and run.conf.default."""
+        folder = os.path.dirname(runner_file or "")
+        return (os.path.basename(runner_file or "").lower() == "run.sh"
+                and os.path.isfile(os.path.join(folder, "setup.sh"))
+                and os.path.isfile(os.path.join(folder, "run.conf.default")))
+
+    def _xmem_step(self, token, folder, command, label):
+        """Run one of VIctory-xmem's scripts; True when it finished cleanly."""
+        self.log(label)
+        code = self._run_tracked_command(token, ["bash", *command], cwd=folder, env=os.environ.copy())
+        if token["cancel_requested"]:
+            raise RuntimeError("VIctory-xmem setup cancelled.")
+        return code == 0
+
+    def _auto_setup_xmem(self, token):
         if not shutil.which("git"):
             raise RuntimeError("Git is required. Install it (sudo dnf install git), then try again.")
-        folder = os.path.join(PORTS_DIR, "Darner")
-        self._clone_or_update_repo(token, PRESETS["Darner"], folder)
-        entry = os.path.join(folder, "scripts", "linux", "darner.sh")
-        build_command = "cargo xwin build --release --locked -p darner --target x86_64-pc-windows-msvc"
-        if not os.path.isfile(entry):
-            entry = self.find_runner_entry(folder)
-        args = '--exe "{runner_binary}" "{game_exe}" --dlss off'
-        darner_prefix = self._get_setup_prefix("Darner", prefer_larp_default=False)
-        self._apply_port_configuration(folder, entry, args, "Script", "Darner source configured", prefix=darner_prefix)
-        self._ui_call(lambda: self._set_build_command(build_command))
+        if not shutil.which("systemd-run"):
+            raise RuntimeError("VIctory-xmem needs systemd (systemd-run) to build and run the game.")
+        folder = os.path.join(PORTS_DIR, "VIctory-xmem")
+        self._clone_or_update_repo(token, PRESETS["VIctory-xmem"], folder)
+        entry = os.path.join(folder, "run.sh")
+        if not self._is_xmem_runner(entry):
+            raise RuntimeError("This VIctory-xmem download has no run.sh, setup.sh and run.conf.default. Nothing else was changed.")
+
+        # run.conf: the game folder, then run.conf.default's settings commented out (what run.sh itself writes on
+        # a first start). Goop passes its own settings after `play`, so they don't need to be in here.
         self._auto_detect_game_exe_for_setup()
-        self.log("📘 Darner's documented Linux build recipe has been filled into Settings → Advanced.")
-        if not os.path.isfile(os.path.join(folder, "scripts", "linux", "darner.sh")):
-            self.log("⚠️ This checkout has no scripts/linux/darner.sh. Goop will not invent a launch command for it.")
-            return
-        if not shutil.which("umu-run"):
-            self.log("⚠️ umu-run is missing; install UMU before launching Darner.")
-        missing = []
-        for command in ("cargo", "rustup", "clang", "ld.lld"):
-            if not shutil.which(command):
-                missing.append(command)
-        if missing:
-            self.log("⚠️ Build prerequisites missing: " + ", ".join(missing))
-            self.log("Fedora native build tools can be installed with: sudo dnf install clang lld")
-            self.log("Install Rust via rustup, then click Install & build again.")
-            self._ui_call(lambda: self.runner_status.configure(text="⚠️ Darner configured; install build prerequisites, then click Install & build again", text_color=WARNING))
-            return
+        game_exe = self._find_gta_executable(os.path.abspath(os.path.expanduser(getattr(self, "_setup_game_folder", "") or ""))) \
+            or getattr(self, "_setup_existing_game_exe", "")
+        conf = os.path.join(folder, "run.conf")
+        if game_exe and os.path.isfile(game_exe):
+            game_line = f"GAME={shlex.quote(os.path.dirname(os.path.abspath(game_exe)))}"
+            if os.path.isfile(conf):
+                with open(conf, encoding="utf-8") as handle:
+                    lines = handle.read().splitlines()
+                lines = [game_line if line.startswith("GAME=") else line for line in lines]
+                if game_line not in lines:
+                    lines.insert(0, game_line)
+            else:
+                with open(os.path.join(folder, "run.conf.default"), encoding="utf-8") as handle:
+                    defaults = [re.sub(r"^([A-Za-z0-9_]+=)", r"#\1", line) for line in handle.read().splitlines()]
+                lines = [game_line, ""] + defaults
+            with open(conf, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(lines) + "\n")
+            self.log(f"📝 VIctory-xmem's run.conf points at your game: {os.path.dirname(game_exe)}")
+        elif not os.path.isfile(conf):
+            raise RuntimeError("Goop couldn't find game_scarlett_master.exe. Choose your game folder under Settings → Game, then try again.")
 
-        cargo_xwin = subprocess.run([shutil.which("cargo"), "xwin", "--version"], capture_output=True, text=True, env=os.environ.copy())
-        if cargo_xwin.returncode != 0:
-            self.log("📦 Installing cargo-xwin for the documented Windows-target build...")
-            code = self._run_tracked_command(token, [shutil.which("cargo"), "install", "--locked", "cargo-xwin"], cwd=folder, env=os.environ.copy())
-            if token["cancel_requested"]:
-                raise RuntimeError("Setup cancelled while installing cargo-xwin.")
-            if code != 0:
-                raise RuntimeError("cargo-xwin installation failed. Review the build log and retry.")
+        saves = os.path.join(folder, "local", "data", "7952987A", "saves")
+        os.makedirs(saves, exist_ok=True)
+        self._apply_port_configuration(folder, entry, "play", "Script", "VIctory-xmem downloaded; building it next",
+                                       prefix=os.path.join(folder, "local", "prefix"))
+        self._ui_call(lambda: self._set_build_command(""))
 
-        rustup = shutil.which("rustup")
-        target_result = subprocess.run([rustup, "target", "list", "--installed"], capture_output=True, text=True, env=os.environ.copy())
-        if "x86_64-pc-windows-msvc" not in target_result.stdout:
-            self.log("📦 Adding Rust's Windows MSVC target...")
-            code = self._run_tracked_command(token, [rustup, "target", "add", "x86_64-pc-windows-msvc"], cwd=folder, env=os.environ.copy())
-            if token["cancel_requested"]:
-                raise RuntimeError("Setup cancelled while adding the Rust target.")
-            if code != 0:
-                raise RuntimeError("Could not install the Windows MSVC Rust target.")
+        def set_saves():
+            self.save_path_entry.delete(0, "end")
+            self.save_path_entry.insert(0, saves)
+            self.save_config()
+            self._update_saves_link(saves)
+        self._ui_call(set_saves)
 
-        self.log("🔨 Building Darner for Windows/Proton using its documented Linux recipe...")
-        code = self._run_tracked_command(token, [
-            shutil.which("cargo"), "xwin", "build", "--release", "--locked", "-p", "darner", "--target", "x86_64-pc-windows-msvc"
-        ], cwd=folder, env=os.environ.copy())
-        if token["cancel_requested"]:
-            raise RuntimeError("Darner build cancelled.")
-        binary = os.path.join(folder, "target", "x86_64-pc-windows-msvc", "release", "darner.exe")
-        if code != 0 or not os.path.isfile(binary):
-            self._ui_call(lambda: self.runner_status.configure(text="⚠️ Darner source configured; build failed (see log)", text_color=WARNING))
-            raise RuntimeError("Darner build did not produce darner.exe. See the console for the build error.")
-        self.log(f"✅ Darner built: {binary}")
-        self._ui_call(lambda: self.runner_status.configure(text="✅ Darner is built and ready. Press Play to start.", text_color=SUCCESS))
-        self._ui_call(self.save_config)
+        if not self._xmem_step(token, folder, ["./setup.sh"],
+                               "🔨 Building VIctory-xmem: its graphics driver, Direct3D 12 layer and the game runtime. "
+                               "The first build can take 30 minutes or more…"):
+            tail = "\n".join(self.last_command_tail or [])
+            needed = re.findall(r"install first[^:]*: (.+)", tail)
+            if needed:
+                self.log("📦 VIctory-xmem needs some programs installed first: " + "; ".join(needed))
+                tools = [name for line in needed for name in line.split() if re.fullmatch(r"[\w.+-]+", name)]
+                libraries = any(">=" in line or "xcb" in line or "wayland" in line for line in needed)
+                if shutil.which("dnf"):
+                    packages = sorted({self.XMEM_FEDORA_PACKAGES.get(name, name) for name in tools})
+                    commands = []
+                    if packages:
+                        commands.append("sudo dnf install " + " ".join(packages))
+                    if libraries:
+                        commands.append("sudo dnf builddep mesa")
+                    self.log("   Install them with: " + " && ".join(commands))
+                else:
+                    self.log("   Install them with your package manager (these are program names; package names may differ).")
+                self.log("   Then click Install & build again. Goop picks up where it stopped.")
+            self._ui_call(lambda: self.runner_status.configure(
+                text="⚠️ VIctory-xmem isn't built yet. See the activity log, then click Install & build again.", text_color=WARNING))
+            raise RuntimeError("VIctory-xmem's setup stopped before it finished. Its last lines in the activity log say why.")
+        if not self._xmem_step(token, folder, ["./setup.sh", "fsr4"], "⬇ Adding FSR 4 upscaling (used by the FSR graphics presets)…"):
+            self.log("⚠️ FSR 4 couldn't be added. Choose the Native or Port default graphics preset until it is.")
+        for mode, label in (("shaders", "🧱 Translating the game's shaders (once, can take a while)…"),
+                            ("warm", "🧱 Preparing graphics pipelines (once, can take a while)…")):
+            if not self._xmem_step(token, folder, ["./run.sh", mode], label):
+                self.log(f"⚠️ `./run.sh {mode}` didn't finish. The game prepares what's missing when you press Play, "
+                         "so its first start will take longer.")
+        self.log(f"✅ VIctory-xmem is built and ready at {folder}")
+        self.log("ℹ️ Its saves live in VIctory-xmem/local/data inside Goop's ports folder.")
+        self._ui_call(lambda: self.runner_status.configure(text="✅ VIctory-xmem is built and ready. Press Play to start.", text_color=SUCCESS))
 
     def _set_build_command(self, command):
         self.build_cmd_entry.delete(0, "end")
@@ -9475,30 +9556,26 @@ class GoopLauncher(ctk.CTk):
         candidates = [
             os.path.join(folder, "linux", "run.sh"),
             os.path.join(folder, "run.sh"),
-            os.path.join(folder, "scripts", "linux", "darner.sh"),
             os.path.join(folder, "run.sh"),
             os.path.join(folder, "scripts", "play-foxhound.sh"),
             os.path.join(folder, "scripts", "play-foxhound.ps1"),
             os.path.join(folder, "bin", "larp.exe"),
-            os.path.join(folder, "darner.exe"),
             os.path.join(folder, "foxhound.exe"),
             os.path.join(folder, "Foxhound.exe"),
             os.path.join(folder, "larp.exe"),
-            os.path.join(folder, "target", "x86_64-pc-windows-msvc", "release", "darner.exe"),
             os.path.join(folder, "target", "x86_64-pc-windows-msvc", "release", "foxhound.exe"),
             os.path.join(folder, "target", "x86_64-pc-windows-msvc", "release", "victory.exe"),
-            os.path.join(folder, "target", "release", "darner.exe"),
             os.path.join(folder, "target", "release", "foxhound.exe"),
             os.path.join(folder, "target", "release", "victory"),
         ]
         return next((path for path in candidates if os.path.isfile(path)), "")
 
     def find_runner_binary(self, folder, preferred_name=""):
-        """Find common runner build outputs without assuming every project is Darner."""
+        """Find common runner build outputs."""
         names = []
         if preferred_name:
             names.append(preferred_name)
-        names.extend(["darner.exe", "foxhound.exe", "Foxhound.exe", "victory.exe", "victory", "larp.exe"])
+        names.extend(["foxhound.exe", "Foxhound.exe", "victory.exe", "victory", "larp.exe"])
         seen = set()
         paths = []
         for name in names:
@@ -9641,9 +9718,7 @@ class GoopLauncher(ctk.CTk):
         runner_binary = self.find_runner_binary(runner_dir) if runner_dir and os.path.isdir(runner_dir) else ""
         lower_runner = runner_file.lower()
         default_args = ""
-        if lower_runner.endswith("darner.sh") and not args_text and runner_binary and game_exe:
-            default_args = '--exe "{runner_binary}" "{game_exe}"'
-        elif lower_runner.endswith("play-foxhound.ps1") and not args_text and game_exe:
+        if lower_runner.endswith("play-foxhound.ps1") and not args_text and game_exe:
             default_args = '-Exe "{game_exe}"'
         if default_args:
             args_text = default_args
@@ -9723,15 +9798,24 @@ class GoopLauncher(ctk.CTk):
             os.path.basename(os.path.dirname(runner_file)).lower() == "linux"
             or "larpcity" in (runner_dir or "").lower()
         )
-        if is_larp_linux_wrapper or runner_name in {"larp.exe", "larp"}:
-            graphics = self._graphics_env_for_larp(self.graphics_preset_var.get(), self.res_var.get())
+        is_xmem = self._is_xmem_runner(runner_file)
+        if is_larp_linux_wrapper or runner_name in {"larp.exe", "larp"} or is_xmem:
+            if is_xmem:
+                graphics = self._graphics_settings_for_xmem(self.graphics_preset_var.get(), self.res_var.get(), self.console_var.get())
+                if proton and proton != "UMU default" and os.path.isdir(proton):
+                    graphics["PROTON"] = proton
+            else:
+                graphics = self._graphics_env_for_port("LARP", self.graphics_preset_var.get(), self.res_var.get())
             for key, value in graphics.items():
                 if key not in user_env:
                     env[key] = value
+                    if is_xmem:
+                        # run.conf beats the environment; a setting after `play` beats run.conf.
+                        args = [arg for arg in args if not arg.startswith(f"{key}=")] + [f"{key}={value}"]
             overridden = sorted(set(graphics) & set(user_env))
             self.log(f"🎨 Graphics: {self.graphics_preset_var.get()} preset · {self._describe_graphics_settings(env)}"
                      + (f" (your Environment variables set {', '.join(overridden)})" if overridden else ""))
-        if lower_runner.endswith("darner.sh") or is_larp_linux_wrapper:
+        if is_larp_linux_wrapper:
             env["WINEPREFIX"] = prefix
             env["GAMEID"] = gameid
             if proton and proton != "UMU default":
@@ -9740,7 +9824,7 @@ class GoopLauncher(ctk.CTk):
                     return
                 env["PROTONPATH"] = proton
             else:
-                # LarpCity/Darner perform their own selection when PROTONPATH is absent.
+                # LarpCity performs its own selection when PROTONPATH is absent.
                 env.pop("PROTONPATH", None)
 
         if launch_mode == "Script":
@@ -9857,6 +9941,7 @@ class GoopLauncher(ctk.CTk):
         benchmark_scenario = ""
         safe_env_names = {
             "LARP_FRAME_RATE", "LARP_UPSCALER", "LARP_UPSCALER_SCALE", "LARP_RESOLUTION", "LARP_LINUX_GPU",
+            "VICTORY_FSR", "VICTORY_OUTPUT", "VICTORY_FRAME_INTERVAL_MS", "CONSOLE",
             "DXVK_ASYNC", "WINEESYNC", "WINEFSYNC", "DXVK_HUD",
         }
         # Record the resolution the port will actually use: LARP_RESOLUTION overrides
