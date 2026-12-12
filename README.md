@@ -6,7 +6,11 @@
 
 <p align="center">A Linux launcher for GTA VI PC ports. It sets up the port, starts the game through Proton, and helps you keep it running smoothly.</p>
 
+> **Unofficial fan project.** Goop Launcher is not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive in any way. *Grand Theft Auto* and *GTA* are trademarks of Take-Two Interactive. Goop doesn't include or share any game files: you need your own copy of the game.
+
 ![The Play page](docs/screenshots/play.png)
+
+<p align="center"><img src="docs/screenshots/tour.gif" alt="Switching tabs: the goo tab marker stretches to the new tab and the slime keeps dripping" width="660"></p>
 
 ---
 
@@ -20,8 +24,10 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 - One **Play** button that starts the game with all your settings, and a **Stop** button to close it.
 - An animated pixel-art slime banner.
 - **Last session** stats (frame dips, time under 30 FPS, how it compares to before) and a **Next up** list of things worth doing, like backing up your saves.
-- A grumpy little slime pet who sits on the Play page. He reacts to your sessions, and he really doesn't like being poked.
+- A grumpy little slime pet who sits on the Play page. He reacts to your sessions, mutters to himself now and then, and really doesn't like being poked. Poke him ten times and find out.
 - An **activity log** at the bottom that shows what Goop is doing in plain language (Ctrl+L to show or hide it).
+
+<p align="center"><img src="docs/screenshots/slime-guy.gif" alt="Poking the slime pet until he explodes and his face splats onto the window" width="660"></p>
 
 ### Setup made easy
 - **First-time setup** walks you through the two things you need: your game and a port. Green dots show what's done.
@@ -77,7 +83,7 @@ A port is a community project that makes the GTA VI game files run on a PC. Goop
 - **Folders** page with one-click Open buttons for your game, port, saves, backups, mods, Wine prefix, shader cache, sessions and logs.
 - **Keyboard shortcuts**: Ctrl+1 to Ctrl+4 switch tabs, Ctrl+, opens Settings, Ctrl+L toggles the activity log.
 - **Add to app menu** (Settings → Appearance) so you can start Goop like any other app.
-- **Light on your PC**: animations run only while Goop is on screen and focused, and it remembers its window size.
+- **Smooth and light on your PC**: 20 fps pixel animations and smooth scrolling, but animations run only while Goop is on screen and focused, so it uses no CPU while you play. It remembers its window size.
 - If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` and still opens.
 
 ## How to download and install
@@ -166,3 +172,7 @@ Everything lives in Goop's own folder (the one with `GoopLauncher.py`):
 | `logs/` | Goop's log file |
 
 None of these are uploaded to GitHub.
+
+## Disclaimer
+
+Goop Launcher is an independent, unofficial fan project made for fun. It has no connection to Rockstar Games or Take-Two Interactive, and nothing here is endorsed by them. All game names and trademarks belong to their owners. Goop doesn't contain, download or distribute any game files; ports are separate community projects that Goop fetches from their own repositories at your request.
