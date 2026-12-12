@@ -3189,7 +3189,11 @@ class GoopLauncher(ctk.CTk):
         recent = ctk.CTkFrame(recent_card, fg_color="transparent")
         recent.grid(row=0, column=0, sticky="nsew", padx=14, pady=(10, 12))
         recent.grid_columnconfigure(0, weight=1)
-        self._play_heading(recent, "Last session", "All", lambda: self.switch_view("📊 Performance"))
+        head = self._play_heading(recent, "Last session", "All", lambda: self.switch_view("📊 Performance"))
+        head.grid_columnconfigure(0, weight=0)
+        head.grid_columnconfigure(1, weight=1)
+        self.play_total_label = ctk.CTkLabel(head, text="", text_color=TEXT_FAINT, anchor="w", font=(UI_FONT, 12))
+        self.play_total_label.grid(row=0, column=1, sticky="w", padx=(10, 0))
         self.play_sessions_list = ctk.CTkFrame(recent, fg_color="transparent", height=1)
         self.play_sessions_list.grid(row=1, column=0, sticky="ew")
         self.play_sessions_list.grid_columnconfigure(1, weight=1)
@@ -3693,7 +3697,8 @@ class GoopLauncher(ctk.CTk):
         ctk.CTkLabel(head, text=title, text_color=TEXT, anchor="w",
                      font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).grid(row=0, column=0, sticky="w")
         ctk.CTkButton(head, text=link_text + "  →", width=10, height=26, fg_color="transparent", hover_color=HOVER_BG,
-                      text_color=TEXT_FAINT, font=(UI_FONT, 12), command=command).grid(row=0, column=1, sticky="e")
+                      text_color=TEXT_FAINT, font=(UI_FONT, 12), command=command).grid(row=0, column=2, sticky="e")
+        return head
 
     @staticmethod
     def _short_duration(seconds):
@@ -3721,6 +3726,10 @@ class GoopLauncher(ctk.CTk):
         return when.strftime("%b %-d") + ("" if when.year == datetime.now().year else when.strftime(", %Y"))
 
     def _render_play_sessions(self, items):
+        total = sum(self._safe_number(item.get("duration_seconds")) or 0 for item in items)
+        # Short on purpose: the card can be narrow. Whole hours once past one hour.
+        short = f"{int(total // 3600)}h" if total >= 3600 else self._short_duration(total)
+        self.play_total_label.configure(text=f"{short} total" if total else "")
         key = tuple(item.get("path") for item in items[:1])
         if key == self._play_sessions_key:
             return
@@ -5498,6 +5507,10 @@ class GoopLauncher(ctk.CTk):
         self.perf_score = ctk.CTkLabel(head, text="", anchor="e", text_color=TEXT_FAINT,
                                        font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold"))
         self.perf_score.grid(row=0, column=2, sticky="e")
+        self.perf_delete_btn = ctk.CTkButton(head, text="Delete", width=70, height=28, fg_color="transparent", hover_color=HOVER_BG,
+                                             border_width=1, border_color=CARD_BORDER, text_color=TEXT_FAINT, font=(UI_FONT, 12),
+                                             command=self.delete_history_session)
+        self.perf_delete_btn.grid(row=0, column=3, sticky="e", padx=(14, 0))
 
         self.perf_graph = Canvas(right, bg=INPUT_BG, highlightthickness=0, borderwidth=0, height=260)
         self.perf_graph.grid(row=1, column=0, sticky="nsew", padx=24)
@@ -5674,9 +5687,38 @@ class GoopLauncher(ctk.CTk):
                 self.perf_score.configure(text=f"{view['avg']:.0f} avg FPS  ·  {view['hitches']} hitches", text_color=color)
             else:
                 self.perf_score.configure(text="no FPS readings", text_color=TEXT_FAINT)
+        if summary is not None and live is None:
+            self.perf_delete_btn.grid()
+        else:
+            self.perf_delete_btn.grid_remove()  # nothing saved to delete (empty, or the live run)
         self._perf_draw_graph()
         self._perf_draw_meters()
         self._perf_update_goop()
+
+    def delete_history_session(self):
+        """Move the picked session to the Trash (or delete it) and drop it from the lists."""
+        path = self._selected_history_path
+        if not path or getattr(self, "_perf_selected_live", False) or not os.path.isfile(path):
+            return
+        summary = getattr(self, "benchmark_session_paths", {}).get(path) or {}
+        when = self._friendly_date(summary.get("started_at", ""))
+        if not messagebox.askyesno("Delete session", f"Delete the session from {when}?\n\n"
+                                   "It goes to your Trash, so you can still get it back."):
+            return
+        gio = shutil.which("gio")
+        moved = bool(gio) and subprocess.run([gio, "trash", "--", path], capture_output=True).returncode == 0
+        if not moved:
+            if not messagebox.askyesno("Delete permanently?", "Goop couldn't move the session to the Trash.\n\n"
+                                       "Delete it permanently instead? This can't be undone."):
+                return
+            try:
+                os.remove(path)
+            except OSError as exc:
+                self.log(f"❌ Could not delete the session: {exc}")
+                return
+        self.log(f"🗑️ Deleted the session from {when}.")
+        self._selected_history_path = None
+        self.refresh_benchmark_history()
 
     # The graph: stacked pixel blocks per time slice, an FPS scale, minutes, the average and the worst dip.
     def _perf_draw_graph(self):
