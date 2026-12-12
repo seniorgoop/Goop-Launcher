@@ -228,6 +228,7 @@ LARP_RELEASES_API = "https://api.github.com/repos/larpcity/larp/releases?per_pag
 
 PRESETS = {
     "LarpCity (Linux)": "https://github.com/larpcity/larp.git",
+    "Vodka": "https://github.com/skuza-oss/vodka.git",
     "Darner": "https://github.com/tyr0nsur/Darner.git",
     "FoxHound": "https://github.com/readmet3xt-lab/foxhound.git",
     "Custom URL": "CUSTOM"
@@ -4578,7 +4579,7 @@ class GoopLauncher(ctk.CTk):
         ctk.CTkButton(advanced, text="Browse", width=96, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.browse_runner_file).grid(row=1, column=2, padx=(0, 18), pady=(18, 8), sticky="e")
 
         ctk.CTkLabel(advanced, text="Arguments", text_color=TEXT_MUTED).grid(row=2, column=0, padx=(18, 12), pady=8, sticky="w")
-        self.runner_args_entry = ctk.CTkEntry(advanced, placeholder_text='Usually filled automatically. Advanced override: {game_exe}, {runner_binary}', fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.runner_args_entry = ctk.CTkEntry(advanced, placeholder_text='Usually filled automatically. Advanced override: {game_exe}, {game_exe_win}, {runner_binary}', fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
         self.runner_args_entry.grid(row=2, column=1, columnspan=2, padx=(0, 18), pady=8, sticky="ew")
 
         # Hidden for LarpCity, whose installer does everything (see on_preset_change).
@@ -5018,7 +5019,7 @@ class GoopLauncher(ctk.CTk):
     @staticmethod
     def _auto_setup_label(choice):
         """Text of the main setup button for each port (kept in one place)."""
-        if choice in {"LarpCity (Linux)", "LarpCity (source)"}:
+        if choice in {"LarpCity (Linux)", "LarpCity (source)", "Vodka"}:
             return "Install / Update"
         if choice == "Darner":
             return "Install & build"
@@ -5030,6 +5031,8 @@ class GoopLauncher(ctk.CTk):
     PORT_SETTINGS_HINTS = {
         "LarpCity": ("LarpCity uses the Console setting on every launch. It ignores Resolution; choose a resolution "
                      "with a graphics preset below.", False),
+        "Vodka": ("Vodka uses the Console and Resolution settings on every launch (Resolution is sent as "
+                  "LARP_RESOLUTION).", True),
         "Darner": ("Darner doesn't get these settings from Goop automatically. Console only applies if your launch "
                    "arguments include --console series-x / series-s, and Resolution isn't used.", False),
         "FoxHound": ("Console and Resolution are passed to FoxHound (as XCL_DEVICE_TYPE and VICTORY_RESOLUTION) when it "
@@ -5078,7 +5081,16 @@ class GoopLauncher(ctk.CTk):
             self.build_runner_btn.grid()
             self.manual_steps_label.grid()
             self.manual_steps_frame.grid()
-            if choice == "Darner":
+            if choice == "Vodka":
+                for widget in (self.install_runner_btn, self.build_runner_btn, self.manual_steps_label, self.manual_steps_frame):
+                    widget.grid_remove()
+                self.auto_setup_btn.configure(text="Install / Update")
+                self.runner_status.configure(
+                    text="Downloads Vodka's latest Windows release plus the runtimes it needs, and runs it through Proton. "
+                         "Your graphics driver needs Direct3D 12 (Shader Model 6.6) support through Proton.",
+                    text_color=TEXT_MUTED,
+                )
+            elif choice == "Darner":
                 self.auto_setup_btn.configure(text="Install & build")
                 self.runner_status.configure(
                     text="Experimental. Goop downloads and builds Darner for you (this takes a few minutes). It may not run on every system.",
@@ -7188,7 +7200,7 @@ class GoopLauncher(ctk.CTk):
     # ==================== GAME-RELATED FOLDERS ====================
     # Saves and Mods only ever work inside folders that belong to GTA VI, a port,
     # a Wine/Proton prefix or Goop itself, never Desktop, Documents, Downloads, etc.
-    GAME_PATH_MARKERS = ("gta", "grand theft auto", "rockstar", "larp", "darner", "foxhound", "victory", "goop")
+    GAME_PATH_MARKERS = ("gta", "grand theft auto", "rockstar", "larp", "vodka", "darner", "foxhound", "victory", "goop")
 
     def _game_related_roots(self):
         roots = [APP_ROOT, PORTS_DIR, RUNNERS_DIR, os.path.expanduser("~/.local/share/larp"),
@@ -7650,7 +7662,7 @@ class GoopLauncher(ctk.CTk):
     def _port_save_folders():
         """Save folders ports keep outside the Wine prefix, e.g. LarpCity's
         ~/.local/share/larp/data/<title id>/saves (or $LARP_HOME/data/...)."""
-        homes = [os.environ.get("LARP_HOME", ""), "~/.local/share/larp"]
+        homes = [os.environ.get("LARP_HOME", ""), "~/.local/share/larp", "~/.local/share/vodka"]
         found = []
         for home in homes:
             if not home:
@@ -8954,6 +8966,8 @@ class GoopLauncher(ctk.CTk):
             try:
                 if choice in {"LarpCity (Linux)", "LarpCity (source)"}:
                     self._auto_setup_larp(token)
+                elif choice == "Vodka":
+                    self._auto_setup_vodka(token)
                 elif choice == "Darner":
                     self._auto_setup_darner(token)
                 elif choice == "FoxHound":
@@ -9396,7 +9410,9 @@ class GoopLauncher(ctk.CTk):
         }
         larp_default = os.path.abspath(os.path.expanduser("~/.local/share/larp/pfx"))
         if current and current not in generic_defaults:
-            if port_name != "LarpCity" or current != larp_default:
+            if current != larp_default:
+                return current  # the user picked their own prefix
+            if port_name == "LarpCity":
                 return current
         if prefer_larp_default:
             return larp_default
@@ -9417,6 +9433,205 @@ class GoopLauncher(ctk.CTk):
             self.runner_status.configure(text=f"✅ {status}", text_color=SUCCESS)
             self.save_config()
         self._ui_call(apply)
+
+    # ---------- Vodka (skuza-oss/vodka): a Windows fork of larp, run through Proton ----------
+    VODKA_RELEASE_API = "https://api.github.com/repos/skuza-oss/vodka/releases/latest"
+    VODKA_HOME = os.path.expanduser("~/.local/share/vodka")  # its saves and shader cache (like LarpCity's ~/.local/share/larp)
+    VODKA_RUNTIMES = ("D3D12", "FSR", "SDL3")  # Agility SDK is required; FSR upscaling and SDL3 (controllers) are cheap extras
+
+    @staticmethod
+    def _wine_path(path):
+        """A Linux path as Proton sees it (its Z: drive is /)."""
+        return "Z:" + os.path.abspath(path).replace("/", "\\")
+
+    @staticmethod
+    def _find_vodka_exe(root):
+        for current, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            if "vodka.exe" in files:
+                return os.path.join(current, "vodka.exe")
+        return ""
+
+    def _download_to(self, url, path, token, label=""):
+        """Download url to path through a .part file (deleted again on failure or cancel)."""
+        if not url.lower().startswith("https://"):
+            raise RuntimeError(f"Refusing a non-HTTPS download: {url}")
+        part = path + ".part"
+        request = urllib.request.Request(url, headers={"User-Agent": f"GoopLauncher/{GOOP_VERSION}"})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response, open(part, "wb") as output:
+                total, done, last = int(response.headers.get("Content-Length") or 0), 0, -25
+                while True:
+                    if token.get("cancel_requested"):
+                        raise RuntimeError("Download cancelled.")
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    done += len(chunk)
+                    if label and total and done * 100 // total >= last + 25:
+                        last = done * 100 // total
+                        self.log(f"⬇ {label}: {last}%")
+            os.replace(part, path)
+        except Exception:
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+            raise
+
+    @staticmethod
+    def _parse_vodka_runtimes(text):
+        """Read the runtime table (download URLs and SHA-256 sums) from Vodka's own
+        scripts/get-runtimes.ps1, so Goop follows whatever versions the release pins."""
+        variables = dict(re.findall(r"^\$(\w+)\s*=\s*'([^']*)'", text, re.M))
+        expand = lambda value: re.sub(r"\$(\w+)", lambda m: variables.get(m.group(1), m.group(0)), value)
+        components = {}
+        for block in re.finditer(r"^ {4}(\w+) = @\{\n(.*?)^ {4}\}", text, re.M | re.S):
+            name, body = block.group(1), block.group(2)
+
+            def field(key):
+                found = re.search(rf"^\s*{key}\s*=\s*(.+?)\s*$", body, re.M)
+                if not found:
+                    return ""
+                value = found.group(1)
+                if value[:1] == "'" and value[-1:] == "'":
+                    return value[1:-1]
+                return expand(value.strip('"'))
+            files = [(file_name, sha.lower(), source or file_name) for file_name, sha, source in
+                     re.findall(r"New-RuntimeFile '([^']+)' '([0-9A-Fa-f]{64})'(?: '([^']+)')?", body)]
+            components[name] = {"label": field("Label") or name, "folder": field("Folder"), "base": field("Base"),
+                                "archive": field("Archive"), "archive_sha": field("ArchiveSha256").lower(), "files": files}
+        return components
+
+    def _install_vodka_runtimes(self, vodka_dir, token):
+        """Fetch the runtimes vodka.exe needs beside it, exactly as Vodka's own
+        get-runtimes.ps1 pins them: every archive and file is SHA-256 checked, and
+        files are only moved into place once all of a runtime's files have passed."""
+        script = os.path.join(vodka_dir, "scripts", "get-runtimes.ps1")
+        if not os.path.isfile(script):
+            raise RuntimeError("This Vodka release has no scripts/get-runtimes.ps1, so Goop can't tell which runtimes it needs. Nothing was changed.")
+        with open(script, encoding="utf-8-sig") as handle:
+            runtimes = self._parse_vodka_runtimes(handle.read())
+        if not runtimes.get("D3D12", {}).get("files"):
+            raise RuntimeError("Vodka's runtime list has no Direct3D 12 Agility SDK entry. Nothing was changed.")
+        root = os.path.realpath(vodka_dir)
+        for name in self.VODKA_RUNTIMES:
+            runtime = runtimes.get(name)
+            if not runtime or not runtime["files"]:
+                self.log(f"ℹ️ This Vodka release doesn't list {name} any more; skipping it.")
+                continue
+            folder = os.path.join(root, runtime["folder"]) if runtime["folder"] else root
+            for file_name, _sha, _source in runtime["files"]:
+                target = os.path.realpath(os.path.join(folder, file_name))
+                if os.path.commonpath([root, target]) != root:
+                    raise RuntimeError(f"{runtime['label']} lists a file outside Vodka's folder ({file_name}). Nothing was installed.")
+            todo = [f for f in runtime["files"]
+                    if not (os.path.isfile(os.path.join(folder, f[0])) and self._hash_file(os.path.join(folder, f[0])) == f[1])]
+            if not todo:
+                self.log(f"✅ {runtime['label']} is already in place.")
+                continue
+            self.log(f"⬇ Downloading {runtime['label']}...")
+            stage = tempfile.mkdtemp(prefix=".runtime-", dir=root)
+            try:
+                archive = None
+                if runtime["archive"]:
+                    archive_path = os.path.join(stage, "archive.zip")
+                    self._download_to(runtime["archive"], archive_path, token, runtime["label"])
+                    if not runtime["archive_sha"] or self._hash_file(archive_path) != runtime["archive_sha"]:
+                        raise RuntimeError(f"{runtime['label']} failed its SHA-256 check. Nothing was installed.")
+                    archive = zipfile.ZipFile(archive_path)
+                for file_name, sha, source in todo:
+                    staged = os.path.join(stage, "files", file_name)
+                    os.makedirs(os.path.dirname(staged), exist_ok=True)
+                    if archive is not None:
+                        try:
+                            with archive.open(source) as src, open(staged, "wb") as out:
+                                shutil.copyfileobj(src, out)
+                        except KeyError:
+                            raise RuntimeError(f"{runtime['label']} doesn't contain {source}. Nothing was installed.") from None
+                    else:
+                        if not runtime["base"]:
+                            raise RuntimeError(f"Vodka's runtime list has no download address for {runtime['label']}.")
+                        self._download_to(f"{runtime['base']}/{source}", staged, token)
+                    if self._hash_file(staged) != sha:
+                        raise RuntimeError(f"{file_name} ({runtime['label']}) failed its SHA-256 check. Nothing was installed.")
+                if archive is not None:
+                    archive.close()
+                for file_name, _sha, _source in todo:
+                    target = os.path.join(folder, file_name)
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    os.replace(os.path.join(stage, "files", file_name), target)
+            finally:
+                shutil.rmtree(stage, ignore_errors=True)
+            self.log(f"🔐 {runtime['label']} verified and installed.")
+
+    def _auto_setup_vodka(self, token):
+        self.log("🔎 Checking Vodka's latest release...")
+        release = self._http_json(self.VODKA_RELEASE_API)
+        if not isinstance(release, dict):
+            raise RuntimeError("GitHub returned an unexpected release response. Try again in a minute.")
+        assets = {a.get("name"): a for a in release.get("assets") or [] if isinstance(a, dict)}
+        asset = assets.get("vodka-win64.zip")
+        if not asset or not asset.get("browser_download_url"):
+            raise RuntimeError("Vodka's latest release has no vodka-win64.zip. Nothing was downloaded.")
+        tag = release.get("tag_name") or release.get("name") or "unknown"
+        install_parent = os.path.join(PORTS_DIR, "Vodka")
+        install_dir = os.path.join(install_parent, re.sub(r"[^A-Za-z0-9._-]+", "_", tag))
+        exe = self._find_vodka_exe(install_dir) if os.path.isdir(install_dir) else ""
+        if exe:
+            self.log(f"✅ Vodka {tag} is already installed; reusing it.")
+        else:
+            # The checksum comes from GitHub's asset digest, or else the release's SHA256SUMS.txt.
+            expected = (asset.get("digest") or "").lower().replace("sha256:", "").strip()
+            sums = assets.get("SHA256SUMS.txt")
+            if not expected and sums and sums.get("browser_download_url"):
+                os.makedirs(DOWNLOADS_DIR, exist_ok=True)
+                sums_path = os.path.join(DOWNLOADS_DIR, "vodka-SHA256SUMS.txt")
+                self._download_to(sums["browser_download_url"], sums_path, token)
+                with open(sums_path, encoding="utf-8", errors="replace") as handle:
+                    found = re.search(r"^([0-9a-fA-F]{64})\s+\*?vodka-win64\.zip\s*$", handle.read(), re.M)
+                expected = found.group(1).lower() if found else ""
+            if not expected:
+                raise RuntimeError("Couldn't find a SHA-256 checksum for vodka-win64.zip, so nothing was installed.")
+            os.makedirs(install_parent, exist_ok=True)
+            os.makedirs(DOWNLOADS_DIR, exist_ok=True)
+            archive_path = os.path.join(DOWNLOADS_DIR, f"vodka-{os.path.basename(install_dir)}-win64.zip")
+            self.log(f"⬇ Downloading Vodka {tag} ({int(asset.get('size') or 0) / (1024 * 1024):.1f} MiB)...")
+            self._download_to(asset["browser_download_url"], archive_path, token, "Vodka")
+            if self._hash_file(archive_path) != expected:
+                os.remove(archive_path)
+                raise RuntimeError("vodka-win64.zip failed its SHA-256 check. The download was deleted and nothing was installed.")
+            self.log("🔐 SHA-256 verified.")
+            staging = tempfile.mkdtemp(prefix=".install-", dir=install_parent)
+            try:
+                self._safe_extract_zip(archive_path, staging)
+                if not self._find_vodka_exe(staging):
+                    raise RuntimeError("The release didn't contain vodka.exe. Nothing was installed.")
+                if os.path.exists(install_dir):
+                    raise RuntimeError(f"The install folder already exists: {install_dir}. It was not overwritten.")
+                os.replace(staging, install_dir)
+                staging = ""
+            finally:
+                if staging:
+                    shutil.rmtree(staging, ignore_errors=True)
+            try:
+                os.remove(archive_path)
+            except OSError:
+                pass
+            exe = self._find_vodka_exe(install_dir)
+        self._install_vodka_runtimes(os.path.dirname(exe), token)
+        for sub in ("data", "cache"):
+            os.makedirs(os.path.join(self.VODKA_HOME, sub), exist_ok=True)
+        console_arg = "series-x" if getattr(self, "_setup_console", "Series X") == "Series X" else "series-s"
+        self._apply_port_configuration(os.path.dirname(exe), exe, f'run "{{game_exe_win}}" --execute --console {console_arg}',
+                                       "UMU / Proton", f"Vodka {tag} installed and configured",
+                                       prefix=self._get_setup_prefix("Vodka"))
+        self._auto_detect_game_exe_for_setup()
+        self.log(f"✅ Vodka {tag} is ready at {install_dir}")
+        if not shutil.which("umu-run"):
+            self.log("⚠️ umu-run is missing. Install UMU (sudo dnf install umu-launcher) before pressing Play.")
+        self.log("ℹ️ Vodka's saves and shader cache live in ~/.local/share/vodka. Its first start can take a while as it prepares shaders.")
 
     def _auto_setup_darner(self, token):
         if not shutil.which("git"):
@@ -9721,13 +9936,14 @@ class GoopLauncher(ctk.CTk):
         for index in range(len(raw_args) - 1):
             if raw_args[index] == "--console" and raw_args[index + 1] in {"series-x", "series-s"} and raw_args[index + 1] != console_arg:
                 raw_args[index + 1] = console_arg
-                synced = shlex.join(raw_args).replace("'{game_exe}'", '"{game_exe}"')
+                synced = re.sub(r"'(\{game_exe(?:_win)?\})'", r'"\1"', shlex.join(raw_args))
                 self.runner_args_entry.delete(0, "end")
                 self.runner_args_entry.insert(0, synced)
                 self.log(f"ℹ️ Launch arguments updated to --console {console_arg} to match the Console setting.")
 
         substitutions = {
             "{game_exe}": game_exe,
+            "{game_exe_win}": self._wine_path(game_exe) if game_exe else "",  # as Windows programs under Proton see it
             "{game_dir}": game_dir,
             "{runner_dir}": runner_dir or os.path.dirname(runner_file),
             "{runner_exe}": runner_file,
@@ -9738,7 +9954,7 @@ class GoopLauncher(ctk.CTk):
             for token, value in substitutions.items():
                 arg = arg.replace(token, value)
             args.append(arg)
-        if "{game_exe}" in args_text and not game_exe:
+        if ("{game_exe}" in args_text or "{game_exe_win}" in args_text) and not game_exe:
             self.log("❌ Your arguments use {game_exe}, but no game EXE is selected.")
             return
         if "{runner_binary}" in args_text and not runner_binary:
@@ -9777,6 +9993,22 @@ class GoopLauncher(ctk.CTk):
                 "1440p": "2560x1440",
                 "4K": "3840x2160",
             }.get(self.res_var.get(), "2560x1440")
+
+        if runner_name == "vodka.exe":
+            # Vodka reads larp's variables. Its saves and caches go to ~/.local/share/vodka (not deep inside the
+            # prefix), so Goop's save backups find them. Anything set under Environment variables wins.
+            vodka_env = {"LARP_DATA_DIR": self._wine_path(os.path.join(self.VODKA_HOME, "data")),
+                         "LARP_CACHE_DIR": self._wine_path(os.path.join(self.VODKA_HOME, "cache")),
+                         "LARP_RESOLUTION": {"720p": "1280x720", "1080p": "1920x1080", "1440p": "2560x1440",
+                                             "4K": "3840x2160"}.get(self.res_var.get(), "2560x1440")}
+            fsr_dir = os.path.join(os.path.dirname(runner_file), "fsr")
+            if os.path.isdir(fsr_dir):
+                vodka_env["LARP_FSR_PATH"] = self._wine_path(fsr_dir)
+            for key, value in vodka_env.items():
+                if key not in user_env:
+                    env[key] = value
+            for sub in ("data", "cache"):
+                os.makedirs(os.path.join(self.VODKA_HOME, sub), exist_ok=True)
 
         prefix = os.path.abspath(os.path.expanduser(prefix_input or "~/.local/share/GoopLauncher/prefixes/default"))
         if prefix in {"/", os.path.expanduser("~")} or prefix == game_dir:
