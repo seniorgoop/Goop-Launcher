@@ -9,6 +9,7 @@ import sys
 import time
 from datetime import datetime
 from goop_app.common import (
+    FRAME_RECORDER,
     _note_error,
     GOOP_SCRIPT,
     ACCENT,
@@ -150,7 +151,7 @@ class SettingsAndLog:
 
         if IS_WINDOWS:
             card2.grid_remove()  # Proton and Wine prefixes are how Linux runs Windows games
-        tracking = self.create_card(view, "While you play", 5, "Goop can step aside while you play." if IS_WINDOWS else
+        tracking = self.create_card(view, "While you play", 5, "Goop can step aside and measure how the game runs. PresentMon is off by default." if IS_WINDOWS else
                                     "Goop can step aside and measure how the game runs. GameMode and MangoHud are off by default.")
         tracking.grid_columnconfigure(1, weight=1)
         self.gamemode_var = ctk.BooleanVar(value=False)
@@ -173,17 +174,19 @@ class SettingsAndLog:
             font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w"
         ).grid(row=4, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
         ctk.CTkCheckBox(
-            tracking, text="Measure every frame with MangoHud", variable=self.mangohud_var,
-            command=self.save_config, fg_color=ACCENT, hover_color=ACCENT_HOVER
+            tracking, text=f"Measure every frame with {FRAME_RECORDER}", variable=self.mangohud_var,
+            command=self._frame_recording_toggled, fg_color=ACCENT, hover_color=ACCENT_HOVER
         ).grid(row=5, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
         ctk.CTkLabel(
-            tracking, text="Shows an FPS overlay in-game and records every frame, which unlocks 1% lows and stutter insights. Needs the mangohud package.",
+            tracking, text=("Records every frame, which unlocks 1% lows and stutter insights. Goop downloads PresentMon the first time, "
+                            "and Windows asks once to allow it." if IS_WINDOWS else
+                            "Shows an FPS overlay in-game and records every frame, which unlocks 1% lows and stutter insights. Needs the mangohud package."),
             font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w", wraplength=760, justify="left"
         ).grid(row=6, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
         if IS_WINDOWS:
             for widget in tracking.grid_slaves():
-                if 3 <= int(widget.grid_info().get("row", 0)) <= 6:
-                    widget.grid_remove()  # GameMode and MangoHud are Linux programs
+                if 3 <= int(widget.grid_info().get("row", 0)) <= 4:
+                    widget.grid_remove()  # GameMode is a Linux program
         ctk.CTkLabel(tracking, text="Skip the first", text_color=TEXT_MUTED).grid(row=7, column=0, padx=(15, 8), pady=(4, 16), sticky="w")
         warmup_row = ctk.CTkFrame(tracking, fg_color="transparent")
         warmup_row.grid(row=7, column=1, columnspan=2, sticky="w", pady=(4, 16))
@@ -264,6 +267,12 @@ class SettingsAndLog:
         self._on_theme_pick(ACTIVE_THEME)
 
     DESKTOP_ENTRY = start_menu_shortcut() if IS_WINDOWS else os.path.expanduser("~/.local/share/applications/goop-launcher.desktop")
+
+    def _frame_recording_toggled(self):
+        """Windows only lets admins and Performance Log Users record frames: ask once when it's turned on."""
+        self.save_config()
+        if IS_WINDOWS and self.mangohud_var.get() and not self._presentmon_allowed():
+            self._allow_presentmon()
 
     def build_app_menu_card(self, view, row):
         card = self.create_card(view, "Start menu" if IS_WINDOWS else "App menu", row,

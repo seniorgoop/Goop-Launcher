@@ -160,6 +160,21 @@ def run_checks():
     check("controller: XInput loads and Goop watches for pads",
           xinput_dll and reader and reader[0].is_alive() and app._gamepads == {},
           f"dll={xinput_dll or 'missing'} reader={'running' if reader else 'not running'} pads={app._gamepads}")
+    # Frame recording: download PresentMon, start a recording, end it cleanly.
+    try:
+        csv_dir = os.path.join(work, "frames")
+        os.makedirs(csv_dir)
+        allowed = app._presentmon_allowed()
+        recorder = app._start_presentmon({"cancel_requested": False}, csv_dir, {"game_scarlett_master.exe"})
+        time.sleep(3)
+        running = recorder is not None and recorder.poll() is None
+        started = time.monotonic()
+        app._stop_presentmon(recorder)
+        check("PresentMon downloads, records and stops", allowed and running and recorder.poll() is not None,
+              f"allowed={allowed} running={running} stopped in {time.monotonic() - started:.1f} s "
+              f"exit={recorder and recorder.poll()} exe={os.path.isfile(app.PRESENTMON_EXE)}")
+    except Exception:
+        errors.append("PresentMon\n" + traceback.format_exc())
     for key in ("port", "launch", "saves", "look", "troubleshoot"):
         try:
             app.switch_view("🧰 Setup", key)

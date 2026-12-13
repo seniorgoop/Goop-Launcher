@@ -16,6 +16,7 @@ try:
 except ImportError:  # the banner falls back to a still picture
     Image = None
 from goop_app.common import (
+    FRAME_RECORDER,
     ACCENT,
     BLACK,
     CARD_BG,
@@ -330,7 +331,7 @@ class PerformancePage:
         ("launch_configuration", "proton", "Proton"),
         ("launch_configuration", "launch_mode", "Launch mode"),
         ("launch_configuration", "gamemode_requested", "GameMode"),
-        ("launch_configuration", "mangohud_requested", "MangoHud"),
+        ("launch_configuration", "mangohud_requested", FRAME_RECORDER),
         (None, "port", "Port"),
         (None, "port_version", "Port version"),
         ("hardware_identity", "gpu_model", "GPU"),
@@ -753,7 +754,7 @@ class PerformancePage:
             if below_30 is not None:
                 details.append(f"below 30 FPS {below_30:.0f}% of the time" if below_30 >= 1 else "never dropped below 30 FPS")
             if mango_ok:
-                details.append("measured per frame with MangoHud")
+                details.append(f"measured per frame with {FRAME_RECORDER}")
             text = "; ".join(details)
             headline = (tone, f"Averaging {avg:.0f} FPS", (text[:1].upper() + text[1:] + ".") if text else "")
 

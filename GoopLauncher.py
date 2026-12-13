@@ -18,6 +18,7 @@ from goop_app.install import Installing  # noqa: E402
 from goop_app.controller import Controller  # noqa: E402
 from goop_app.updates import Updates  # noqa: E402
 from goop_app.winports import WindowsPorts  # noqa: E402
+from goop_app.presentmon import PresentMon  # noqa: E402
 
 import customtkinter as ctk
 import shlex
@@ -75,7 +76,7 @@ from goop_app.system import link_folder
 from goop_app.system import OS_NAME
 
 
-class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Controller, Updates, WindowsPorts, ctk.CTk):
+class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
     def __init__(self):
         _install_goo_skin()
         _install_auto_scrollbars()

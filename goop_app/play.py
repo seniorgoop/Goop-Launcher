@@ -17,6 +17,7 @@ try:
 except ImportError:  # the banner falls back to a still picture
     Image = None
 from goop_app.common import (
+    FRAME_RECORDER,
     _note_error,
     ACCENT,
     ACCENT_HOVER,
@@ -726,7 +727,7 @@ class PlayPage:
             else:
                 trend = ("", TEXT_MUTED)
             if fps is None and low is None:
-                note = ctk.CTkLabel(self.play_sessions_list, text="No FPS numbers for it yet. Turn on MangoHud under Quick settings → More → While you play to see dips and stutter.",
+                note = ctk.CTkLabel(self.play_sessions_list, text=f"No FPS numbers for it yet. Turn on {FRAME_RECORDER} under Quick settings → More → While you play to see dips and stutter.",
                                     text_color=TEXT_FAINT, font=(UI_FONT, 12), anchor="w", justify="left")
                 note.grid(row=0, column=0, columnspan=4, sticky="w")
                 # Wrap to the card's width (wraplength is in unscaled units, like the widget sizes).

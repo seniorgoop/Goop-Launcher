@@ -1181,9 +1181,9 @@ class Installing:
             self.log(f"❌ Unsupported launch method: {launch_mode}")
             return
 
-        # GameMode and MangoHud are Linux programs.
+        # GameMode and MangoHud are Linux programs. On Windows, PresentMon records the frames instead.
         gamemode_enabled = bool(self.gamemode_var.get()) and IS_LINUX
-        mangohud_enabled = bool(self.mangohud_var.get()) and IS_LINUX
+        mangohud_enabled = bool(self.mangohud_var.get()) and (IS_LINUX or IS_WINDOWS)
         if gamemode_enabled:
             gamemoderun = shutil.which("gamemoderun")
             if not gamemoderun:
@@ -1193,26 +1193,28 @@ class Installing:
         mangohud_csv_dir = None
         mangohud_config_path = None
         if mangohud_enabled:
-            if not shutil.which("mangohud"):
+            if IS_LINUX and not shutil.which("mangohud"):
                 self.log("❌ MangoHud is enabled but the mangohud package was not found. Install MangoHud or turn the option off.")
                 return
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "_" + uuid.uuid4().hex[:8]
             session_root = os.path.join(APP_ROOT, "performance", "mangohud", stamp)
             mangohud_csv_dir = os.path.join(session_root, "csv")
-            mangohud_config_path = os.path.join(session_root, "MangoHud.conf")
+            mangohud_config_path = None if IS_WINDOWS else os.path.join(session_root, "MangoHud.conf")
             try:
                 os.makedirs(mangohud_csv_dir, mode=0o700, exist_ok=False)
-                os.chmod(session_root, 0o700)
-                os.chmod(mangohud_csv_dir, 0o700)
-                config_text = self._build_mangohud_config(mangohud_csv_dir)
-                with open(mangohud_config_path, "x", encoding="utf-8") as handle:
-                    handle.write(config_text)
-                os.chmod(mangohud_config_path, 0o600)
+                if mangohud_config_path:  # PresentMon (Windows) needs only the folder
+                    os.chmod(session_root, 0o700)
+                    os.chmod(mangohud_csv_dir, 0o700)
+                    config_text = self._build_mangohud_config(mangohud_csv_dir)
+                    with open(mangohud_config_path, "x", encoding="utf-8") as handle:
+                        handle.write(config_text)
+                    os.chmod(mangohud_config_path, 0o600)
             except OSError as exc:
-                self.log(f"❌ Could not prepare MangoHud's private CSV capture folder: {exc}")
+                self.log(f"❌ Could not prepare the frame recording folder: {exc}")
                 return
-            env["MANGOHUD"] = "1"
-            env["MANGOHUD_CONFIGFILE"] = mangohud_config_path
+            if mangohud_config_path:
+                env["MANGOHUD"] = "1"
+                env["MANGOHUD_CONFIGFILE"] = mangohud_config_path
 
         working_dir = runner_dir if runner_dir and os.path.isdir(runner_dir) else os.path.dirname(runner_file)
         if not os.path.isdir(working_dir):
@@ -1231,8 +1233,8 @@ class Installing:
                 raise ValueError("warm-up must be between 0 and 1800 seconds")
         except ValueError as exc:
             self.log(f"❌ Invalid benchmark warm-up: {exc}")
-            if mangohud_config_path:
-                shutil.rmtree(os.path.dirname(mangohud_config_path), ignore_errors=True)
+            if mangohud_csv_dir:
+                shutil.rmtree(os.path.dirname(mangohud_csv_dir), ignore_errors=True)
             return
         self.save_config()
         token = self._begin_operation("launch")
@@ -1281,7 +1283,8 @@ class Installing:
         if gamemode_enabled:
             self.log("⚡ GameMode enabled for this launch.")
         if mangohud_enabled:
-            self.log(f"📈 MangoHud overlay and per-frame CSV logging enabled. Session CSV folder: {mangohud_csv_dir}")
+            self.log(f"📈 PresentMon will record every frame. Session CSV folder: {mangohud_csv_dir}" if IS_WINDOWS else
+                     f"📈 MangoHud overlay and per-frame CSV logging enabled. Session CSV folder: {mangohud_csv_dir}")
 
         auto_backup_folder = self._save_dir() if self.auto_backup_var.get() else None  # None if not a game folder
         shader_env = self._apply_shader_launch_env(env, user_env)
@@ -1319,7 +1322,16 @@ class Installing:
                 if minimize:
                     # Wait a few seconds first, so a launch that fails right away stays visible.
                     self._ui_call(lambda: self.after(6000, lambda: self._minimize_for_game(token)))
-                code = self._run_tracked_command(token, command, cwd=working_dir, env=env)
+                frame_recorder = None
+                if mangohud_enabled and IS_WINDOWS:
+                    names = {os.path.basename(game_exe)}
+                    if runner_file.lower().endswith(".exe"):
+                        names.add(os.path.basename(runner_file))
+                    frame_recorder = self._start_presentmon(token, mangohud_csv_dir, names)
+                try:
+                    code = self._run_tracked_command(token, command, cwd=working_dir, env=env)
+                finally:
+                    self._stop_presentmon(frame_recorder)
                 if token["cancel_requested"]:
                     self.log("⏹ Launch process stopped.")
                     self._ui_call(lambda: self.runner_status.configure(text="⏹ Stopped", text_color=TEXT_MUTED))

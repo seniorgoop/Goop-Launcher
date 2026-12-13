@@ -335,5 +335,31 @@ class TestXInput(unittest.TestCase):
         ])
 
 
+class TestPresentMonCsv(unittest.TestCase):
+    """PresentMon's per-program CSV files go through the same importer as MangoHud's."""
+
+    def test_game_file_wins_and_warmup_is_skipped(self):
+        import tempfile
+        header = "Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,TimeInSeconds,MsBetweenPresents,MsBetweenDisplayChange\n"
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "frames-game_scarlett_master.exe-1234.csv"), "w") as game:
+                game.write(header)
+                for _ in range(100):  # 1 s of warm-up at 100 FPS
+                    game.write("game_scarlett_master.exe,1234,0x1,DXGI,0,0,1,Hardware: Independent Flip,0,10.0,10.0\n")
+                for index in range(1000):  # then 60 FPS with one slow frame in each 100
+                    frame_ms = 50.0 if index % 100 == 0 else 16.0
+                    game.write(f"game_scarlett_master.exe,1234,0x1,DXGI,0,0,1,Hardware: Independent Flip,0,{frame_ms},NA\n")
+            with open(os.path.join(folder, "frames-launcher.exe-99.csv"), "w") as helper:
+                helper.write(header)
+                for _ in range(5000):
+                    helper.write("launcher.exe,99,0x2,DXGI,1,0,0,Composed: Flip,0,5.0,5.0\n")
+            helpers = types.SimpleNamespace(_mangohud_number=Metrics._mangohud_number, _percentile_nearest_rank=Metrics._percentile_nearest_rank)
+            result = Metrics._import_mangohud_csv(helpers, {"mangohud_csv_dir": folder, "benchmark_warmup_seconds": 1})
+        self.assertEqual(result["csv_file"], "frames-game_scarlett_master.exe-1234.csv")
+        self.assertEqual(result["frame_time_samples"], 1000)
+        self.assertAlmostEqual(result["one_percent_low_fps"], 20.0)
+        self.assertEqual(result["p95_frame_ms"], 16.0)
+
+
 if __name__ == "__main__":
     unittest.main()

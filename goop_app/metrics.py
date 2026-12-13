@@ -12,6 +12,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from goop_app.common import (
+    FRAME_RECORDER,
     _note_error,
     MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS,
     SESSIONS_DIR,
@@ -618,7 +619,7 @@ class Metrics:
         if not csv_dir or not os.path.isdir(csv_dir):
             return None
 
-        frame_header_names = {"frametime", "frame_time", "frametime_ms"}
+        frame_header_names = {"frametime", "frame_time", "frametime_ms", "msbetweenpresents"}  # the last is PresentMon's
         fps_header_names = {"fps", "framerate"}
         candidates = []
         for path in glob.glob(os.path.join(csv_dir, "*.csv")):
@@ -713,7 +714,7 @@ class Metrics:
             return None
 
         result = {
-            "source": "MangoHud CSV",
+            "source": f"{FRAME_RECORDER} CSV",
             "csv_file": selected["name"],
             "warmup_seconds": max(0, int(session.get("benchmark_warmup_seconds", 0) or 0)),
             "frame_time_samples": len(all_frame_ms),
@@ -757,10 +758,11 @@ class Metrics:
         mangohud_summary = self._import_mangohud_csv(session_before_finish) if session_before_finish.get("mangohud_requested") else None
         if session_before_finish.get("mangohud_requested"):
             if not mangohud_summary:
-                self.log("⚠️ MangoHud was enabled, but no usable CSV was found. Check that the Vulkan MangoHud layer is installed and enabled.")
+                self.log("⚠️ PresentMon was on, but it recorded no frames of the game." if IS_WINDOWS else
+                         "⚠️ MangoHud was enabled, but no usable CSV was found. Check that the Vulkan MangoHud layer is installed and enabled.")
             elif mangohud_summary.get("frame_time_samples", 0) < MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS:
                 self.log(
-                    f"ℹ️ MangoHud captured {mangohud_summary.get('frame_time_samples', 0)} post-warm-up frame-time samples; "
+                    f"ℹ️ {FRAME_RECORDER} captured {mangohud_summary.get('frame_time_samples', 0)} post-warm-up frame-time samples; "
                     f"{MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS:,} are required for a confident 1% low."
                 )
         with self.perf_lock:
@@ -905,7 +907,7 @@ class Metrics:
         slowest 1% of the FPS readings. Returns (fps, source) or (None, None)."""
         mango = mango if isinstance(mango, dict) else {}
         if mango.get("confidence_eligible") and isinstance(mango.get("one_percent_low_fps"), (int, float)):
-            return float(mango["one_percent_low_fps"]), "MangoHud"
+            return float(mango["one_percent_low_fps"]), FRAME_RECORDER
         p99_ms = [value for value in p99_ms if value > 0]
         if p99_ms:
             return 1000.0 / (sum(p99_ms) / len(p99_ms)), "the port's frame times"
@@ -967,7 +969,7 @@ class Metrics:
         benchmark_fps_average = (mango.get("fps_average") if mango_is_confident else fps_average) if mango else fps_average
         benchmark_fps_median = (mango.get("fps_median") if mango_is_confident else (statistics.median(fps_samples) if fps_samples else self._safe_number(session.get("fps_median_sample")))) if mango else (statistics.median(fps_samples) if fps_samples else self._safe_number(session.get("fps_median_sample")))
         benchmark_fps_count = mango_frames if mango_is_confident else (len(fps_samples) if fps_samples else int(session.get("fps_sample_count", 0) or 0))
-        benchmark_fps_source = "MangoHud per-frame CSV" if mango_is_confident else "LARP reported telemetry windows"
+        benchmark_fps_source = f"{FRAME_RECORDER} per-frame CSV" if mango_is_confident else "LARP reported telemetry windows"
         fps_median_value = statistics.median(fps_samples) if fps_samples else None
 
         def share(predicate):

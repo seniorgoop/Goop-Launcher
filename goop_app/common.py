@@ -253,6 +253,7 @@ PRESETS = {
 # FoxHound are Windows-only (Vodka crashed under Proton on Linux, FoxHound is untested there).
 LARP_PRESET = "LarpCity (Windows)" if IS_WINDOWS else "LarpCity (Linux)"
 TEST_CHANNEL = "Latest test (experimental)" if IS_WINDOWS else "Latest Linux test (experimental)"
+FRAME_RECORDER = "PresentMon" if IS_WINDOWS else "MangoHud"  # records every frame, for 1% lows and stutter
 if IS_WINDOWS:
     PRESETS = {
         LARP_PRESET: "https://github.com/larpcity/larp.git",
