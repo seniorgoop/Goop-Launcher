@@ -280,7 +280,7 @@ class PerformancePage:
         if summary is None:
             self._perf_view = None
             self.perf_title.configure(text="No sessions yet", text_color=TEXT)
-            self.perf_meta.configure(text="Play GTA VI from the Play page and Goop records how it ran.")
+            self.perf_meta.configure(text="Play a game and Goop records how it ran.")
             self.perf_score.configure(text="")
         else:
             view = self._perf_view = self._perf_session_view(summary, live=live is not None)

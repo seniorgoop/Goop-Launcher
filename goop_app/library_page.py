@@ -656,9 +656,10 @@ class LibraryPage:
             if added:
                 self._save_library()
                 self.refresh_library()
-                self.log(f"📚 Added {added} Steam game(s).")
+                games = f"{added} game" + ("s" if added != 1 else "")
+                self.log(f"📚 Added {games} from Steam.")
                 self._goop_dialog("Steam games added",
-                                  f"Added {added} game(s) from Steam. They start through Steam, so Steam must be installed.",
+                                  f"Added {games} from Steam. They start through Steam, so Steam must be running or installed.",
                                   ("OK",))
             elif found:
                 self._goop_dialog("Nothing new",
