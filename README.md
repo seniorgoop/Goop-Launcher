@@ -154,6 +154,32 @@ python3 ~/Goop/GoopLauncher.py
 
 After the first start, **Settings → Launch → Add to app menu** lets you start Goop like any other app.
 
+### Windows
+
+Goop also runs on Windows 10 and 11, with ports made for Windows: LarpCity, Vodka and FoxHound. Proton, GameMode, MangoHud and shaders are Linux-only, so Goop hides those settings on Windows.
+
+1. Install Python 3 from [python.org](https://www.python.org/downloads/windows/). In the installer, tick **Add python.exe to PATH**. Keep **tcl/tk and IDLE** ticked; it is on by default.
+2. Open **PowerShell** and install the two libraries Goop needs:
+
+   ```powershell
+   py -m pip install customtkinter pillow
+   ```
+
+3. Download Goop. With [Git for Windows](https://git-scm.com/download/win) installed:
+
+   ```powershell
+   git clone https://github.com/seniorgoop/Goop-Launcher.git $HOME\Goop
+   ```
+
+   No Git? Click **Code → Download ZIP** on this page and extract it wherever you like. Updates inside Goop only work if you used Git.
+4. Start Goop:
+
+   ```powershell
+   py $HOME\Goop\GoopLauncher.py
+   ```
+
+After the first start, **Settings → Launch → Add to Start menu** lets you open Goop from the Start menu, without a console window.
+
 ## Features
 
 <table>

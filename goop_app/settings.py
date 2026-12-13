@@ -222,7 +222,8 @@ class SettingsAndLog:
         f2 = ctk.CTkFrame(card5, fg_color="transparent")
         f2.grid(row=2, column=0, sticky="ew", padx=15, pady=(0, 15))
         ctk.CTkButton(f2, text="Check dependencies", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.check_deps).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(f2, text="Install basic packages (Fedora)", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.install_deps).pack(side="left")
+        if not IS_WINDOWS:  # dnf only exists on Linux
+            ctk.CTkButton(f2, text="Install basic packages (Fedora)", fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.install_deps).pack(side="left")
         self._fold_cards(view)
 
     # ==================== HELPERS & LOGIC ====================
