@@ -26,6 +26,7 @@ from goop_app.common import (
     UI_FONT,
     WARNING,
 )
+from goop_app import library
 from goop_app.system import IS_WINDOWS, OS_NAME, notify
 
 
@@ -76,8 +77,8 @@ class Shaders:
             self._replay_help_cache = cache
         return cache[binary]
 
-    def _shader_cache_env(self):
-        """Environment that points every driver/translation layer at Goop's GTA VI cache.
+    def _shader_cache_env(self, cache=None):
+        """Environment that points every driver/translation layer at a Goop cache (GTA VI's unless given).
         Worker threads get the size read last time on the UI thread (Tk isn't thread-safe)."""
         if threading.current_thread() is threading.main_thread():
             try:
@@ -85,7 +86,7 @@ class Shaders:
             except ValueError:
                 self._shader_size_gb = 10
         size_gb = getattr(self, "_shader_size_gb", 10)
-        cache = self.SHADER_CACHE_DIR
+        cache = cache or self.SHADER_CACHE_DIR
         return {
             "MESA_SHADER_CACHE_DIR": os.path.join(cache, "mesa"),
             "MESA_SHADER_CACHE_MAX_SIZE": f"{size_gb}G",
@@ -284,9 +285,9 @@ class Shaders:
         self.shader_size_entry.pack(side="left", padx=6)
         self.shader_size_entry.bind("<FocusOut>", lambda _event: self.save_config())
         ctk.CTkLabel(cache_row, text="GB", text_color=TEXT_MUTED).pack(side="left")
-        ctk.CTkCheckBox(options, text="Record shaders while I play (needs Fossilize)", variable=self.shader_record_var,
+        ctk.CTkCheckBox(options, text="Record GTA VI shaders while I play (needs Fossilize)", variable=self.shader_record_var,
                         command=self._shader_settings_changed, fg_color=ACCENT, hover_color=ACCENT_HOVER).pack(anchor="w", pady=2)
-        ctk.CTkCheckBox(options, text="Precompile new shaders when I press Play", variable=self.shader_auto_var,
+        ctk.CTkCheckBox(options, text="Precompile new GTA VI shaders when I press Play", variable=self.shader_auto_var,
                         command=self._shader_settings_changed, fg_color=ACCENT, hover_color=ACCENT_HOVER).pack(anchor="w", pady=2)
 
         buttons = ctk.CTkFrame(card, fg_color="transparent")
@@ -351,7 +352,7 @@ class Shaders:
             text, color = ("Ready. " + (f"{len(pending)} new recording(s) will be compiled before your next launch." if pending
                                         else "All recorded shaders are compiled." if recordings else "Shaders will be recorded the next time you play.")), SUCCESS
         elif not self.shader_cache_var.get():
-            text, color = "Turned off. GTA VI uses the normal system shader cache.", TEXT_MUTED
+            text, color = "Turned off. Games use the normal system shader cache.", TEXT_MUTED
         else:
             missing = [name for name, ok in (("the Fossilize layer", layer), ("fossilize-replay", replay)) if not ok]
             text = ("The bigger dedicated cache is active, which already reduces repeat stutter. For full precompiling, install "
@@ -380,6 +381,32 @@ class Shaders:
             applied.update(recording)
         return applied
 
+    def _apply_library_shader_cache(self, game, env):
+        """Give a non-Steam Library game its own shader cache folder on Linux."""
+        if IS_WINDOWS or game.get("run_with") == "Steam" or not self.shader_cache_var.get():
+            return {}
+
+        cache = os.path.join(
+            self.SHADER_ROOT,
+            "games",
+            library.safe_slug(game["name"]) + "-" + game["id"][:6]
+        )
+        values = self._shader_cache_env(cache)
+
+        applied = {}
+        for key, value in values.items():
+            if key in env:
+                continue
+            env[key] = value
+            applied[key] = value
+            if (key.endswith("_DIR") or key.endswith("_PATH")) and value.startswith(cache):
+                try:
+                    os.makedirs(value, mode=0o700, exist_ok=True)
+                except OSError as exc:
+                    self.log(f"⚠️ Couldn't create the shader cache folder: {exc}")
+                    return {}
+        return applied
+
     # ==================== VIEW: SETUP ====================
     # Sections of the Setup page: (key, group, title, caption). Groups are split by a line in the rail.
     SETUP_SECTIONS = (
@@ -387,11 +414,11 @@ class Shaders:
         # The first group applies to every game; the GTA VI group only to GTA VI and its ports.
         ("playing", "ALL GAMES", "Playing", "Boost and FPS stats for every game"),
         ("saves", "ALL GAMES", "Saves", "Save folders and backups, per game"),
+        ("shaders", "ALL GAMES", "Shaders", "Less stutter in your games"),
         ("game", "GTA VI", "Game", "Where GTA VI is installed"),
         ("port", "GTA VI", "Port", f"The {OS_NAME} version that runs it"),
         ("launch", "GTA VI", "Launch", "Console, graphics, Steam" if IS_WINDOWS else "Console, Proton, Steam"),
-        ("shaders", "GTA VI", "Shaders", "Less stutter in GTA VI"),
-        ("folders", "GOOP", "Folders", "Open any Goop or game folder"),
+                ("folders", "GOOP", "Folders", "Open any Goop or game folder"),
         ("look", "GOOP", "Appearance", "Colors, text style and size"),
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
         ("advanced", "HELP", "Advanced", "Build options and environment"),
