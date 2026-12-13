@@ -353,11 +353,15 @@ class PlayPage:
             self._refresh_dashboard_hero()
         self._ui_call(show)
 
+    # Where the bubble's tail tip sits in the buddy's box: just above his head at the top of a
+    # cheer hop (21 px), so he never jumps into it.
+    PAL_BUBBLE_Y = 20
+
     def _pal_bubble_top_bg(self, width, height):
         """The colors behind the bubble's top corners (it can poke up over the card above him)."""
         pal = self.goo_pal
         x = pal.winfo_rootx() + (pal.winfo_width() - width) // 2
-        y = pal.winfo_rooty() + 40 - height + 1  # matches the place() call below
+        y = pal.winfo_rooty() + self.PAL_BUBBLE_Y - height + 1  # matches the place() call below
         skip = (self._pal_spot, self.pal_says)
         return (self._color_behind(x + 1, y, skip, BLACK), self._color_behind(x + width - 2, y, skip, BLACK))
 
@@ -401,7 +405,7 @@ class PlayPage:
         if bubble is None or pal is None:
             return
         if self._current_view == "🏠 Dashboard" and bubble.cget("text"):
-            bubble.place(in_=pal, relx=0.5, y=40, anchor="s")
+            bubble.place(in_=pal, relx=0.5, y=self.PAL_BUBBLE_Y, anchor="s")
             tkinter.Misc.tkraise(bubble)  # Canvas.lift means tag_raise
         else:
             bubble.place_forget()
