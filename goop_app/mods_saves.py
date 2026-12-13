@@ -633,7 +633,12 @@ class ModsAndSaves:
                         if any(marker in name for marker in self.SAVE_FOLDER_NAMES):
                             found.append(current)
                             dirs[:] = []
-        found.sort(key=lambda path: os.path.getmtime(path), reverse=True)
+        def modified(path):
+            try:
+                return os.path.getmtime(path)
+            except OSError:
+                return 0.0  # removed while we looked
+        found.sort(key=modified, reverse=True)
         return self._port_save_folders() + [path for path in found if path not in self._port_save_folders()]
 
     @staticmethod

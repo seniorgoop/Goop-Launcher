@@ -88,14 +88,16 @@ class WindowsPorts:
                         drop_part()
                         problem = exc
                     elif exc.code < 500:
-                        raise
+                        raise RuntimeError(f"The download address answered “{exc.code} {exc.reason}”. The file may have "
+                                           "moved; try again later or update Goop.") from None
                     else:
                         problem = exc
                 except (urllib.error.URLError, TimeoutError, ConnectionError,
                         http.client.IncompleteRead, http.client.RemoteDisconnected) as exc:
                     problem = exc  # kept: Python clears exc when the except block ends
                 if attempt == self.DOWNLOAD_ATTEMPTS:
-                    raise RuntimeError(f"Download failed after {attempt} tries: {problem}") from problem
+                    raise RuntimeError(f"The download failed {attempt} times ({problem}). Check your internet connection, "
+                                       "then try again.") from problem
                 wait = self.DOWNLOAD_RETRY_WAITS[min(attempt, len(self.DOWNLOAD_RETRY_WAITS)) - 1]
                 self.log(f"⚠️ {label or 'Download'} interrupted ({problem}); trying again in {wait} s...")
                 for _ in range(wait * 4):

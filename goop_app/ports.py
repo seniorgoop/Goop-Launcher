@@ -177,7 +177,14 @@ class PortsPage:
                 self._ui_call(lambda payload=data: self._finish_portwatch_fetch(lambda: self.render_portwatch_dashboard(payload)))
                 self.log("✅ PortWatch results loaded.")
             except Exception as error:
-                message = str(error)
+                if isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError)) and not isinstance(error, urllib.error.HTTPError):
+                    message = "Goop couldn't reach PortWatch. Check your internet connection, then click Refresh."
+                elif isinstance(error, urllib.error.HTTPError):
+                    message = f"PortWatch isn't answering right now (error {error.code}). Try again in a few minutes."
+                elif isinstance(error, ValueError):
+                    message = "PortWatch sent results Goop can't read. Try again later, or update Goop."
+                else:
+                    message = str(error)
                 self._ui_call(lambda msg=message: self._finish_portwatch_fetch(lambda: self.show_portwatch_error(msg)))
                 self.log(f"❌ PortWatch fetch error: {message}")
 
