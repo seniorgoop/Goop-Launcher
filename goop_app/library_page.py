@@ -190,7 +190,8 @@ class LibraryPage:
 
         show = self.library_show_var.get()
         tiles = []
-        if show == "All games" and (not query or query in "gta vi grand theft auto"):
+        gta_shows = show in ("All games", "Steam" if self.gta_launch == "Steam" else "Other")
+        if gta_shows and (not query or query in "gta vi grand theft auto"):
             tiles.append(("builtin", None))
         for g in library.filter_games(self.library_games, query, show, self.library_sort_var.get()):
             tiles.append(("game", g))
@@ -225,6 +226,125 @@ class LibraryPage:
         if hasattr(self, "_game_menus"):
             self.refresh_game_pickers()  # games may have been added, renamed or removed
         self._refresh_game_detail()
+
+    def gta_edit_dialog(self):
+        """Choose how GTA VI starts: through a port, or through Steam once it is out there."""
+        frame = self._pad_open_overlay("Edit GTA VI")
+        body = ctk.CTkFrame(frame, fg_color="transparent")
+        body.grid(row=1, sticky="ew", padx=22)
+
+        label = ctk.CTkLabel(body, text="Start GTA VI with", font=(UI_FONT, 13, "bold"), text_color=TEXT)
+        label.pack(anchor="w")
+
+        var = ctk.StringVar(value=self.gta_launch)
+        seg_btn = ctk.CTkSegmentedButton(body, values=["Port", "Steam"], variable=var)
+        seg_btn.pack(fill="x", pady=(6, 4))
+
+        muted = ctk.CTkLabel(body,
+                             text="Port: plays through LarpCity or VIctory-xmem, set up in Settings.\nSteam: starts GTA VI from your Steam library once it is installed there.",
+                             font=(UI_FONT, 12),
+                             text_color=TEXT_MUTED,
+                             wraplength=420,
+                             justify="left")
+        muted.pack(anchor="w", pady=(4, 0))
+
+        port_btn = ctk.CTkButton(body,
+                                 text="Port settings…",
+                                 fg_color="transparent",
+                                 border_width=1,
+                                 border_color=CARD_BORDER,
+                                 text_color=TEXT,
+                                 hover_color=HOVER_BG,
+                                 height=34,
+                                 command=lambda: answer.set("port"))
+        port_btn.pack(anchor="w", pady=(6, 0))
+
+        buttons_frame = ctk.CTkFrame(frame, fg_color="transparent")
+        buttons_frame.grid(row=2, sticky="e", padx=22, pady=(14, 18))
+
+        answer = tkinter.StringVar(value="")
+
+        cancel_btn = ctk.CTkButton(buttons_frame,
+                                   text="Cancel",
+                                   fg_color="transparent",
+                                   border_width=1,
+                                   border_color=CARD_BORDER,
+                                   text_color=TEXT,
+                                   hover_color=HOVER_BG,
+                                   width=96,
+                                   height=36,
+                                   command=lambda: answer.set("cancel"))
+        cancel_btn.grid(row=0, column=0, padx=(0, 8))
+
+        save_btn = ctk.CTkButton(buttons_frame,
+                                 text="Save",
+                                 fg_color=ACCENT,
+                                 text_color=BLACK,
+                                 hover_color=ACCENT_HOVER,
+                                 width=96,
+                                 height=36,
+                                 command=lambda: answer.set("save"))
+        save_btn.grid(row=0, column=1)
+
+        frame.pad_cancel = lambda: answer.set("cancel")
+        frame.pad_default = save_btn
+
+        self._pad_start_overlay(frame)
+        frame.wait_variable(answer)
+        self._pad_close_overlay(frame)
+
+        if answer.get() == "save":
+            self.gta_launch = var.get()
+            self.save_config()
+            self.refresh_library()
+            self.log(f"🎮 GTA VI now starts with {self.gta_launch}.")
+        elif answer.get() == "port":
+            self.switch_view("🧰 Setup", section="port")
+
+    def play_gta(self):
+        """Play GTA VI the way the player chose (Edit GTA VI): a port, or Steam."""
+        if self.gta_launch != "Steam":
+            self._hero_primary_action()
+            return
+
+        self.log("🔎 Looking for GTA VI in Steam…")
+
+        def worker():
+            appid = library.find_gta_steam_appid()
+            self._ui_call(lambda: done(appid))
+
+        def done(appid):
+            if not appid:
+                self.log("⚠️ GTA VI isn't installed in Steam yet. Install it there, or switch Edit GTA VI back to Port.")
+                return
+            command, env, _cwd, error = library.build_command(
+                {"run_with": "Steam", "steam_appid": appid, "args": "", "env": ""}
+            )
+            if error:
+                self.log("⚠️ " + error)
+                return
+            try:
+                subprocess.Popen(command,
+                                 stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            except OSError as exc:
+                self.log(f"❌ Couldn't start Steam: {exc}")
+                return
+            self.log("▶ Starting GTA VI through Steam.")
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+
+    def _gta_running(self):
+        with self.operation_lock:
+            token = self.active_operation
+        return token is not None and token.get("kind") == "launch"
+
+    def _active_port_name(self):
+        name = self.preset_var.get() if hasattr(self, "preset_var") else "LarpCity"
+        return name.replace(" (Linux)", "").replace(" (Windows)", "")
 
     def _toggle_game_flag(self, game, key):
         """Favorite/unfavorite or hide/unhide a game from its game page."""
@@ -276,7 +396,7 @@ class LibraryPage:
         name_label.grid(row=1, sticky="ew", padx=10)
 
         if kind == "builtin":
-            info_text = "Ports: LarpCity, VIctory-xmem"
+            info_text = "Steam" if self.gta_launch == "Steam" else "Port: " + self._active_port_name()
         else:
             info_text = library.format_play_time(game["play_seconds"])
             if game["run_with"] in library.STORE_RUNS:
@@ -297,23 +417,13 @@ class LibraryPage:
         frame.grid_rowconfigure(3, weight=1)  # buttons sit at the bottom when a long name wraps
 
         if kind == "builtin":
-            open_btn = ctk.CTkButton(
-                btn_frame,
-                text="Open",
-                width=self.TILE_W - 16,
-                fg_color=ACCENT,
-                text_color=BLACK,
-                hover_color=ACCENT_HOVER,
-                height=32,
-                font=(UI_FONT, 12, "bold"),
-                command=self._open_gta,
-            )
-            open_btn.grid(row=0, column=0, sticky="ew")
+            running = self._gta_running()
         else:
             running = (
                 self._library_running
                 and self._library_running[0] == game["id"]
             )
+        if True:
             play_text = "Stop" if running else "Play"
             play_fg = SURFACE_2 if running else ACCENT
             play_text_color = TEXT if running else BLACK
@@ -325,7 +435,8 @@ class LibraryPage:
                 text_color=play_text_color,
                 height=32,
                 font=(UI_FONT, 12, "bold"),
-                command=lambda gid=game["id"]: self.play_library_game(gid),
+                command=(lambda: self.stop_runner() if self._gta_running() else self.play_gta()) if kind == "builtin"
+                else (lambda gid=game["id"]: self.play_library_game(gid)),
             )
             play_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
             edit_btn = ctk.CTkButton(
@@ -338,7 +449,7 @@ class LibraryPage:
                 border_color=CARD_BORDER,
                 text_color=TEXT,
                 hover_color=HOVER_BG,
-                command=lambda g=game: self.add_game_dialog(g),
+                command=self.gta_edit_dialog if kind == "builtin" else (lambda g=game: self.add_game_dialog(g)),
             )
             edit_btn.grid(row=0, column=1, sticky="ew")
 
@@ -627,8 +738,8 @@ class LibraryPage:
             self.library_update_btn.pack(side="left", padx=(0, 8), before=self._library_actions[1])
 
     def _open_gta(self):
-        """GTA VI keeps its own page; until its setup is finished, open Setup instead."""
-        if self.setup_complete:
+        """GTA VI's game page is its port page; until a port is set up, open Setup instead."""
+        if self.setup_complete or self.gta_launch == "Steam":
             self.switch_view("🏠 Dashboard")
         else:
             self.switch_view("🧰 Setup", section="game")
@@ -1090,12 +1201,11 @@ class LibraryPage:
             known = {g.get("steam_appid") for g in self.library_games}
             added = 0
             for f in found:
-                if f["appid"] not in known:
+                if f["appid"] not in known and not library.is_gta_vi(f["name"]):  # GTA VI has its own tile
                     game = library.new_game(f["name"], "", "Steam")
                     game["steam_appid"] = f["appid"]
                     game["cover"] = covers.get(f["appid"], "")
                     game["install_dir"] = f["install_dir"]
-                    game["cover"] = covers.get(f["app"], "")
                     self.library_games.append(game)
                     added += 1
             folders = {f["appid"]: f["install_dir"] for f in found}

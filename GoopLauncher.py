@@ -178,7 +178,6 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
         # one-time / occasional, so they sit on the right as quieter buttons.
         nav_items = [
             ("📚 Library", "Library"),
-            ("🏠 Dashboard", "GTA VI"),
             ("📊 Performance", "Performance"),
             ("🧩 Mods", "Mods"),
         ]
@@ -676,8 +675,8 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
                 print(f"Could not restart Goop Launcher: {exc}", file=sys.stderr)
 
     def _install_shortcuts(self):
-        """Ctrl+1–4 switch tabs, Ctrl+, opens Settings, Ctrl+L shows the activity log."""
-        tabs = ("📚 Library", "🏠 Dashboard", "📊 Performance", "🧩 Mods")
+        """Ctrl+1–3 switch tabs, Ctrl+, opens Settings, Ctrl+L shows the activity log."""
+        tabs = ("📚 Library", "📊 Performance", "🧩 Mods")
         for number, view in enumerate(tabs, start=1):
             self.bind_all(f"<Control-Key-{number}>", lambda _e, v=view: self.switch_view(v))
         self.bind_all("<Control-comma>", lambda _e: self.switch_view("🧰 Setup"))
@@ -936,7 +935,7 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
             self.show_setup_section(section or self._setup_section or ("game" if not self.setup_complete else "playing"))
         for btn_name, btn in self.nav_buttons.items():
             # Active tab: raised pill with bright text (Epic-style); others stay flat.
-            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == (self.LIBRARY_VIEW if name == self.DETAIL_VIEW else name) else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
+            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == (self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard") else name) else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
         for view_name, frame in self.views.items():
             frame.grid(row=0, column=0, sticky="nsew") if view_name == name else frame.grid_forget()
         self._current_view = name

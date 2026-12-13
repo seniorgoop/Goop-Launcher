@@ -680,6 +680,7 @@ class SettingsAndLog:
             "ui_size": self.ui_size_var.get() if hasattr(self, "ui_size_var") else UI_SIZE_SETTING,
             "window_geometry": self._current_window_geometry(),
             "setup_complete": bool(self.setup_complete),
+            "gta_launch": self.gta_launch,
             "library_view": {"show": self.library_show_var.get(), "sort": self.library_sort_var.get()}
             if hasattr(self, "library_sort_var") else getattr(self, "_library_view_prefs", {}),
             # Poked him 8+ times this run: he greets you coldly next time.
@@ -754,6 +755,8 @@ class SettingsAndLog:
 
             self._restore_window_geometry(cfg.get("window_geometry"))
             self._pal_grudge = bool(cfg.get("pal_grudge", False))
+            if cfg.get("gta_launch") in ("Port", "Steam"):
+                self.gta_launch = cfg["gta_launch"]
             prefs = cfg.get("library_view")
             if isinstance(prefs, dict):
                 self._library_view_prefs = prefs
@@ -762,7 +765,6 @@ class SettingsAndLog:
                         self.library_show_var.set(prefs["show"])
                     if prefs.get("sort") in self.LIBRARY_SORT:
                         self.library_sort_var.set(prefs["sort"])
-                    self.refresh_library()
             gf = cfg.get("game_folder", "")
             if gf:
                 self.game_folder_entry.insert(0, gf)
@@ -829,6 +831,8 @@ class SettingsAndLog:
             self.shader_size_entry.delete(0, "end")
             self.shader_size_entry.insert(0, str(cfg.get("shader_cache_gb", "10")))
             self.setup_complete = bool(cfg.get("setup_complete", True))
+            if hasattr(self, "library_grid"):
+                self.refresh_library()  # the GTA VI tile shows the chosen port, Steam, filter and sort
         except Exception as exc:  # A bad value must never stop Goop from opening.
             broken = CONFIG_FILE + ".broken"
             try:

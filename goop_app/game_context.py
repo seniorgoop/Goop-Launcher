@@ -25,6 +25,7 @@ class GameContext:
         self._gta_paths = None  # dict {"mods": str, "save": str} while a library game is active, else None
         self.active_game_var = ctk.StringVar(value=self.GTA_LABEL)
         self._game_menus = []
+        self.gta_launch = "Port"  # how GTA VI starts: "Port" or "Steam" (Edit GTA VI in the Library)
 
     def _active_library_game(self):
         if self.active_game_id != self.GTA_ID:

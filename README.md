@@ -292,7 +292,7 @@ If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` 
 
 | Keys | Action |
 |---|---|
-| Ctrl+1 to Ctrl+4 | Switch tabs (Library, GTA VI, Performance, Mods) |
+| Ctrl+1 to Ctrl+3 | Switch tabs (Library, Performance, Mods) |
 | Ctrl+, | Open Settings |
 | Ctrl+L | Show or hide the activity log |
 

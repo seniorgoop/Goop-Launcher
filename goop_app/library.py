@@ -150,6 +150,17 @@ def filter_games(games, query="", show="All games", sort="Recently played") -> l
     return sorted_games
 
 
+
+def is_gta_vi(name) -> bool:
+    """True for GTA VI (not GTA V or Vice City)."""
+    return re.search(r"grand theft auto vi\b|\bgta vi\b", (name or "").lower()) is not None
+
+
+def find_gta_steam_appid() -> str:
+    """GTA VI's Steam app ID once it is installed through Steam, else ""."""
+    return next((g["appid"] for g in scan_steam() if is_gta_vi(g["name"])), "")
+
+
 def save_library(games, path=LIBRARY_FILE):
     """Atomically write the library to a JSON file."""
     data = {"version": 1, "games": games}

@@ -62,7 +62,7 @@ class PlayPage:
             self.after_cancel(self._nav_marker_after)
             self._nav_marker_after = None
         nav = self._nav_frame
-        btn = self.nav_buttons.get(self.LIBRARY_VIEW if self._current_view == self.DETAIL_VIEW else self._current_view)
+        btn = self.nav_buttons.get(self.LIBRARY_VIEW if self._current_view in (self.DETAIL_VIEW, "🏠 Dashboard") else self._current_view)
         if nav.winfo_width() <= 1:
             if _retry < 20:  # not laid out yet (first start)
                 self._nav_marker_after = self.after(50, lambda: self._glide_nav_marker(_retry + 1))
@@ -91,6 +91,10 @@ class PlayPage:
         left.grid_columnconfigure((0, 1), weight=1, uniform="tiles")
         left.grid_rowconfigure(2, weight=1)
         self.play_left = left
+        # GTA VI's page is its game page in the Library: a way back, like other games' pages.
+        ctk.CTkButton(view, text="← Library", width=10, height=30, fg_color="transparent", text_color=TEXT_MUTED,
+                      hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"),
+                      command=lambda: self.switch_view(self.LIBRARY_VIEW)).grid(row=0, column=0, sticky="w", pady=(0, 4))
 
         # --- Banner: pixel-art scene with the game title over it ---
         # It hangs full width right under the top bar (the same row the slime ceiling uses on
@@ -112,7 +116,7 @@ class PlayPage:
         bar.grid_columnconfigure(2, weight=1)
         if Image is not None:
             # A slime blob with drips; animated by the banner's timer.
-            self.hero_play_btn = GooButton(bar, "▶   Play", self._hero_primary_action, bg=CARD_BG,
+            self.hero_play_btn = GooButton(bar, "▶   Play", self.play_gta, bg=CARD_BG,
                                            font=(UI_FONT, 18, "bold"), drip_room=24)
             self.hero_play_btn.grid(row=0, column=0, padx=(12, 4), pady=(10, 4), sticky="n")
         else:
@@ -120,7 +124,7 @@ class PlayPage:
                 bar, text="▶   Play", width=180, height=52, corner_radius=26,
                 fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=BLACK,
                 font=ctk.CTkFont(family=UI_FONT, size=18, weight="bold"),
-                command=self._hero_primary_action
+                command=self.play_gta
             )
             self.hero_play_btn.grid(row=0, column=0, padx=(14, 8), pady=14)
         self.hero_stop_btn = ctk.CTkButton(

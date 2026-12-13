@@ -810,6 +810,14 @@ class LibraryFilterTests(unittest.TestCase):
         self.assertEqual(games, original)
 
 
+class GtaViNameTests(unittest.TestCase):
+    def test_matches_only_gta_vi(self):
+        self.assertTrue(library.is_gta_vi("Grand Theft Auto VI"))
+        self.assertTrue(library.is_gta_vi("GTA VI"))
+        for name in ("Grand Theft Auto V", "Grand Theft Auto V Enhanced", "Grand Theft Auto: Vice City", ""):
+            self.assertFalse(library.is_gta_vi(name), name)
+
+
 class _Entry:
     def __init__(self, text=""):
         self.text = text
