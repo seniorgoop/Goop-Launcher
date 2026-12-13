@@ -5,12 +5,12 @@
 <h1 align="center">Goop Launcher</h1>
 
 <p align="center">
-  <b>A Linux launcher for GTA VI PC ports.</b><br>
-  Goop sets up the port, starts the game through Proton, and helps you keep it running smoothly.
+  <b>A Linux and Windows launcher for GTA VI PC ports.</b><br>
+  Goop sets up the port, starts the game (through Proton on Linux), and helps you keep it running smoothly.
 </p>
 
 <p align="center">
-  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-3a9a3a?labelColor=3a3a3a">
+  <img alt="Platform: Linux and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-3a9a3a?labelColor=3a3a3a">
   <img alt="Tested on Fedora" src="https://img.shields.io/badge/tested%20on-Fedora-51a2da?labelColor=3a3a3a">
   <img alt="Python 3" src="https://img.shields.io/badge/Python-3-3776ab?labelColor=3a3a3a">
   <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-3a9a3a?labelColor=3a3a3a"></a>
@@ -76,7 +76,7 @@
 
 | Requirement | Details |
 |---|---|
-| **A Linux PC** | Tested on Fedora. Install steps for Ubuntu and Arch are below too. |
+| **A Linux PC** | Tested on Fedora. Install steps for Ubuntu and Arch are below too. On Windows, see [Windows](#windows). |
 | **A Vulkan-capable GPU** | AMD or NVIDIA. VIctory-xmem needs an AMD RX 6000 or newer. |
 | **Disk and network** | A few GB free next to Goop for ports and downloads, and an internet connection for the first setup |
 | **Your own game files** | The folder containing `game_scarlett_master.exe` |
