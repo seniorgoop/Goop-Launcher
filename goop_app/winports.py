@@ -1,8 +1,10 @@
 """Windows-only ports: Vodka (a Windows fork of LarpCity) and FoxHound. Part of the GoopLauncher window class."""
+import http.client
 import os
 import re
 import shutil
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -24,32 +26,81 @@ class WindowsPorts:
                 return os.path.join(current, "vodka.exe")
         return ""
 
-    def _download_to(self, url, path, token, label=""):
-        """Download url to path through a .part file (deleted again on failure or cancel)."""
+    DOWNLOAD_ATTEMPTS = 3
+    DOWNLOAD_RETRY_WAITS = (3, 8)  # seconds before the 2nd and 3rd try
+
+    def _download_to(self, url, path, token, label="", step=25, expected_size=0):
+        """Download url to path through a .part file (deleted again on failure or cancel).
+
+        A dropped connection is tried again up to DOWNLOAD_ATTEMPTS times in all,
+        picking up where it stopped when the server allows it."""
         if not url.lower().startswith("https://"):
             raise RuntimeError(f"Refusing a non-HTTPS download: {url}")
         part = path + ".part"
-        request = urllib.request.Request(url, headers={"User-Agent": f"GoopLauncher/{GOOP_VERSION}"})
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response, open(part, "wb") as output:
-                total, done, last = int(response.headers.get("Content-Length") or 0), 0, -25
-                while True:
-                    if token.get("cancel_requested"):
-                        raise RuntimeError("Download cancelled.")
-                    chunk = response.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    output.write(chunk)
-                    done += len(chunk)
-                    if label and total and done * 100 // total >= last + 25:
-                        last = done * 100 // total
-                        self.log(f"⬇ {label}: {last}%")
-            os.replace(part, path)
-        except Exception:
+
+        def drop_part():
             try:
                 os.remove(part)
             except OSError:
                 pass
+
+        def cancelled():
+            if token.get("cancel_requested"):
+                raise RuntimeError("Download cancelled.")
+
+        drop_part()  # never resume a leftover from an earlier run
+        try:
+            for attempt in range(1, self.DOWNLOAD_ATTEMPTS + 1):
+                start = os.path.getsize(part) if os.path.exists(part) else 0
+                headers = {"User-Agent": f"GoopLauncher/{GOOP_VERSION}"}
+                if start:
+                    headers["Range"] = f"bytes={start}-"
+                try:
+                    request = urllib.request.Request(url, headers=headers)
+                    with urllib.request.urlopen(request, timeout=60) as response:
+                        resumed = bool(start) and response.status == 206
+                        if not resumed:
+                            start = 0
+                        length = int(response.headers.get("Content-Length") or 0)
+                        total = (start + length if length else 0) or expected_size
+                        done, last = start, -step
+                        with open(part, "ab" if resumed else "wb") as output:
+                            while True:
+                                cancelled()
+                                chunk = response.read(1024 * 1024)
+                                if not chunk:
+                                    break
+                                output.write(chunk)
+                                done += len(chunk)
+                                if label and total and done * 100 // total >= last + step:
+                                    last = done * 100 // total
+                                    self.log(f"⬇ {label}: {last}%")
+                        if length and done < start + length:  # the reader ends quietly when a connection drops
+                            raise ConnectionError(f"connection closed after {done} of {start + length} bytes")
+                    if expected_size and done != expected_size:
+                        raise RuntimeError(f"Download size mismatch: received {done} bytes, expected {expected_size} bytes.")
+                    os.replace(part, path)
+                    return
+                except urllib.error.HTTPError as exc:
+                    if exc.code == 416:  # the server won't resume: start over
+                        drop_part()
+                        problem = exc
+                    elif exc.code < 500:
+                        raise
+                    else:
+                        problem = exc
+                except (urllib.error.URLError, TimeoutError, ConnectionError,
+                        http.client.IncompleteRead, http.client.RemoteDisconnected) as exc:
+                    problem = exc  # kept: Python clears exc when the except block ends
+                if attempt == self.DOWNLOAD_ATTEMPTS:
+                    raise RuntimeError(f"Download failed after {attempt} tries: {problem}") from problem
+                wait = self.DOWNLOAD_RETRY_WAITS[min(attempt, len(self.DOWNLOAD_RETRY_WAITS)) - 1]
+                self.log(f"⚠️ {label or 'Download'} interrupted ({problem}); trying again in {wait} s...")
+                for _ in range(wait * 4):
+                    cancelled()
+                    time.sleep(0.25)
+        except BaseException:
+            drop_part()
             raise
 
     @staticmethod

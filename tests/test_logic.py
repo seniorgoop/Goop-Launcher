@@ -10,6 +10,7 @@ from goop_app.metrics import Metrics  # noqa: E402
 from goop_app.updates import Updates  # noqa: E402
 from goop_app.controller import Controller  # noqa: E402
 from goop_app.settings import SettingsAndLog as Settings  # noqa: E402
+from goop_app.performance import PerformancePage  # noqa: E402
 
 
 class TestMangohudNumber(unittest.TestCase):
@@ -46,6 +47,40 @@ class TestTabNamedInHints(unittest.TestCase):
     def test_windows_settings_app_untouched(self):
         text = "Set it in Windows Settings → Display → Graphics."
         self.assertEqual(self.named(False, text), text)
+
+
+class TestPerformanceExtras(unittest.TestCase):
+    """The play time total and the before/after FPS line on the Performance page."""
+
+    def page(self, items):
+        page = PerformancePage.__new__(PerformancePage)
+        page.benchmark_history_items = items
+        page._safe_number = Metrics._safe_number
+        return page
+
+    def test_play_time_total(self):
+        page = self.page([{"duration_seconds": 3600 + 300}, {"duration_seconds": 1500}, {"duration_seconds": None},
+                          {"duration_seconds": float("nan")}, {"duration_seconds": True}])
+        self.assertEqual(page._play_time_text(), "1h 30m played · 2 sessions")
+        self.assertEqual(self.page([{"duration_seconds": 40}])._play_time_text(), "40s played · 1 session")
+        self.assertEqual(self.page([])._play_time_text(), "")
+
+    def session(self, path, avg, resolution):
+        return {"path": path, "benchmark_fps_average": avg,
+                "session": {"launch_configuration": {"resolution": resolution}}}
+
+    def view(self, page, summary):
+        return {"live": False, "avg": summary["benchmark_fps_average"], "summary": summary}
+
+    def test_compare_after_a_change(self):
+        new, old = self.session("b", 68.0, "1080p"), self.session("a", 60.0, "1440p")
+        page = self.page([new, old])
+        self.assertEqual(page._perf_compare_line(self.view(page, new)), "8 FPS more than before the change.")
+
+    def test_no_compare_without_a_change(self):
+        new, old = self.session("b", 68.0, "1440p"), self.session("a", 60.0, "1440p")
+        page = self.page([new, old])
+        self.assertEqual(page._perf_compare_line(self.view(page, new)), "")
 
 
 class TestPercentileNearestRank(unittest.TestCase):

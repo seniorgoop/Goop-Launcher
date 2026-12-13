@@ -553,9 +553,11 @@ class ModsAndSaves:
                           + " Click Find automatically or Browse to fix it.")
         return folder, None
 
-    def backup_saves(self, kind="manual", folder=None):
+    BACKUP_NOTE_MAX = 60  # characters
+
+    def backup_saves(self, kind="manual", folder=None, note=""):
         """Zip the save folder. Returns the backup path, or None when there is nothing to back up.
-        Safe to call from a worker thread (it touches no widgets)."""
+        A note is kept as the zip's comment. Safe to call from a worker thread (it touches no widgets)."""
         folder = folder or self._save_dir()
         if not folder or not os.path.isdir(folder) or not self._is_game_related_folder(folder):
             return None
@@ -587,6 +589,8 @@ class ModsAndSaves:
             with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 for path in files:
                     archive.write(path, os.path.relpath(path, folder))
+                if note:
+                    archive.comment = note.encode("utf-8")[:500]
             os.chmod(temp, 0o600)
             os.replace(temp, final)
         finally:
@@ -608,12 +612,16 @@ class ModsAndSaves:
             return
         if self._saves_busy:
             return
+        note = self._ask_text("Back up now", "An optional note, like “before the final mission”. Leave it empty to skip.")
+        if note is None:
+            return  # cancelled
+        note = " ".join(note.split())[:self.BACKUP_NOTE_MAX]
         self._saves_busy = True
         self.backup_now_btn.configure(state="disabled", text="Backing up…")
 
         def worker():
             try:
-                path = self.backup_saves("manual", folder)
+                path = self.backup_saves("manual", folder, note)
                 self.log(f"💾 Saves backed up: {path}" if path else "ℹ️ The save folder is empty; nothing to back up.")
                 if path:
                     self._pal_react("Saves tucked in!")
@@ -642,7 +650,8 @@ class ModsAndSaves:
             return
         if not messagebox.askyesno(
             "Restore this backup?",
-            f"Restore saves from {backup['label']}?\n\nFiles in the backup replace the ones with the same name in your save folder. "
+            f"Restore saves from {backup['label']}"
+            + (f" (“{backup['note']}”)" if backup.get("note") else "") + "?\n\nFiles in the backup replace the ones with the same name in your save folder. "
             "Goop backs up your current saves first, so you can undo this.",
         ):
             return
@@ -697,8 +706,13 @@ class ModsAndSaves:
                     continue
                 kind = next((key for key in ("before-restore", "manual", "auto") if os.path.basename(path).startswith(key + "-")), "manual")
                 when = datetime.fromtimestamp(info.st_mtime)
+                try:
+                    with zipfile.ZipFile(path) as archive:
+                        note = archive.comment.decode("utf-8", "replace").strip()[:self.BACKUP_NOTE_MAX]
+                except (OSError, zipfile.BadZipFile):
+                    note = ""
                 backups.append({"path": path, "size": info.st_size, "modified": info.st_mtime, "kind": labels[kind],
-                                "label": when.strftime("%b %d, %Y at %H:%M")})
+                                "note": note, "label": when.strftime("%b %d, %Y at %H:%M")})
             backups.sort(key=lambda item: item["modified"], reverse=True)
             self._ui_call(lambda: self._render_saves(folder, saves, backups, problem))
         threading.Thread(target=worker, daemon=True).start()
@@ -727,7 +741,9 @@ class ModsAndSaves:
         for index, backup in enumerate(backups[:8]):
             ctk.CTkLabel(self.backups_list, text=backup["label"], anchor="w", text_color=TEXT,
                          font=(UI_FONT, 13)).grid(row=index * 2, column=0, sticky="w", pady=7)
-            ctk.CTkLabel(self.backups_list, text=backup["kind"], anchor="w", text_color=TEXT_FAINT,
+            # Your note when there is one ("before the final mission"), else what made it.
+            ctk.CTkLabel(self.backups_list, text=f"“{backup['note']}”" if backup.get("note") else backup["kind"], anchor="w",
+                         text_color=TEXT_MUTED if backup.get("note") else TEXT_FAINT,
                          font=(UI_FONT, 12)).grid(row=index * 2, column=1, sticky="w", padx=18)
             ctk.CTkLabel(self.backups_list, text=self._human_size(backup["size"]), text_color=TEXT_FAINT,
                          font=(UI_FONT, 12)).grid(row=index * 2, column=2, padx=12)

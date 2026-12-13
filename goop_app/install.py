@@ -19,7 +19,6 @@ import zipfile
 from datetime import datetime
 from tkinter import filedialog, messagebox
 from goop_app.common import (
-    _note_error,
     APP_ROOT,
     DANGER,
     DOWNLOADS_DIR,
@@ -463,39 +462,9 @@ class Installing:
             os.makedirs(install_parent, exist_ok=True)
             os.makedirs(DOWNLOADS_DIR, exist_ok=True)
             archive_path = os.path.join(DOWNLOADS_DIR, asset_name)
-            part_path = archive_path + ".part"
             self.log(f"⬇ Downloading official LarpCity {tag} {OS_NAME} package ({asset.get('size', 0) / (1024 * 1024):.1f} MiB)...")
-            request = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": f"GoopLauncher/{GOOP_VERSION}"})
-            try:
-                with urllib.request.urlopen(request, timeout=60) as response, open(part_path, "wb") as output:
-                    total = int(response.headers.get("Content-Length") or asset.get("size") or 0)
-                    downloaded = 0
-                    last_report = -10
-                    while True:
-                        if token.get("cancel_requested"):
-                            raise RuntimeError("Download cancelled.")
-                        chunk = response.read(1024 * 1024)
-                        if not chunk:
-                            break
-                        output.write(chunk)
-                        downloaded += len(chunk)
-                        if total:
-                            percent = int(downloaded * 100 / total)
-                            if percent >= last_report + 10:
-                                self.log(f"⬇ LarpCity package: {percent}%")
-                                last_report = percent
-                expected_size = int(asset.get("size") or 0)
-                if expected_size and downloaded != expected_size:
-                    raise RuntimeError(f"Download size mismatch: received {downloaded} bytes, expected {expected_size} bytes.")
-                os.replace(part_path, archive_path)
-            except Exception:
-                _note_error()
-                try:
-                    if os.path.exists(part_path):
-                        os.remove(part_path)
-                except OSError:
-                    pass
-                raise
+            self._download_to(asset["browser_download_url"], archive_path, token, "LarpCity package",
+                              step=10, expected_size=int(asset.get("size") or 0))
         if not existing_entry:
             expected = (asset.get("digest") or "").lower().replace("sha256:", "").strip()
             if not expected:

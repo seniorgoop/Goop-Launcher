@@ -475,6 +475,9 @@ class Troubleshoot:
 
     def _show_crash_help(self, findings, waited=0):
         """Right after a crash: what went wrong and what to try, in plain words."""
+        if waited == 0:  # Goop may be hidden or behind the game's window: say so outside Goop too
+            self._notify_if_away("GTA VI closed unexpectedly",
+                                 (f"Probably: {findings[0]['title']}. " if findings else "") + "Open Goop for crash help.")
         try:
             hidden = self.state() == "iconic" or not self.winfo_viewable()
         except tkinter.TclError:

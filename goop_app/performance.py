@@ -1,6 +1,7 @@
 """The Performance page: session list, graph, meters and insights. Part of the GoopLauncher window class."""
 import customtkinter as ctk
 import json
+import math
 import os
 import random
 import re
@@ -62,6 +63,9 @@ class PerformancePage:
         left.grid_rowconfigure(1, weight=1)
         ctk.CTkLabel(left, text="Sessions", text_color=TEXT, anchor="w",
                      font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold")).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 6))
+        # How long you've played in all, quietly beside the heading.
+        self.perf_total = ctk.CTkLabel(left, text="", anchor="e", text_color=TEXT_FAINT, font=(UI_FONT, 12))
+        self.perf_total.grid(row=0, column=0, sticky="e", padx=18, pady=(14, 6))
         self.perf_list = ctk.CTkScrollableFrame(left, fg_color="transparent", corner_radius=0)
         self.perf_list.grid(row=1, column=0, sticky="nsew", padx=(8, 4), pady=(0, 12))
         self.perf_list.grid_columnconfigure(0, weight=1)
@@ -245,6 +249,7 @@ class PerformancePage:
     def _update_history_views(self, select_newest=False):
         if not hasattr(self, "perf_list"):
             return
+        self.perf_total.configure(text=self._play_time_text())
         best = self._best_settings_text(self.benchmark_history_items)
         self.perf_best.configure(text=best)
         self.perf_best.grid() if best else self.perf_best.grid_remove()
@@ -371,6 +376,20 @@ class PerformancePage:
                 title = name.replace("_", " ").capitalize()
                 changes.append(f"{title} {self._change_value(old_game.get(name))} → {self._change_value(new_game.get(name))}")
         return changes
+
+    def _play_time_text(self):
+        """'12h 40m played · 23 sessions' over every kept session, or "" when there are none."""
+        total, count = 0.0, 0
+        for item in self.benchmark_history_items:
+            duration = item.get("duration_seconds")
+            if isinstance(duration, (int, float)) and not isinstance(duration, bool) and duration > 0 and not math.isnan(duration):
+                total += duration
+                count += 1
+        if not count:
+            return ""
+        hours, minutes = int(total // 3600), int(total % 3600 // 60)
+        played = f"{hours}h {minutes:02d}m" if hours else f"{minutes}m" if minutes else f"{int(total)}s"
+        return f"{played} played · {count} session{'' if count == 1 else 's'}"
 
     def _best_settings_text(self, items):
         """Compare average FPS between the values of each setting, and name the biggest difference."""
@@ -646,6 +665,27 @@ class PerformancePage:
         "none": ("No FPS numbers for this one. Play a bit longer and I'll grade it.",),
     }
 
+    def _perf_compare_line(self, view):
+        """After a settings change: how the FPS moved against the session before, in one short sentence."""
+        if view["live"] or view["avg"] is None:
+            return ""
+        items = getattr(self, "benchmark_history_items", [])
+        path = view["summary"].get("path")
+        index = next((i for i, item in enumerate(items) if item.get("path") == path), None)
+        if index is None or index + 1 >= len(items):
+            return ""
+        before = items[index + 1]
+        session, old = view["summary"].get("session") or {}, before.get("session") or {}
+        if not isinstance(session, dict) or not isinstance(old, dict) or not self._session_changes(session, old):
+            return ""  # same settings: nothing to credit or blame
+        old_avg = self._safe_number(before.get("benchmark_fps_average"))
+        if old_avg is None:
+            return ""
+        diff = view["avg"] - old_avg
+        if abs(diff) < 1:
+            return "The change didn't move your FPS."
+        return f"{abs(diff):.0f} FPS {'more' if diff > 0 else 'less'} than before the change."
+
     def _perf_goop_line(self, view):
         rating = view["rating"]
         rng = random.Random(str(view["summary"].get("path") or view["summary"].get("started_at")))
@@ -653,6 +693,9 @@ class PerformancePage:
         parts = [rng.choice(self.PERF_LINES[rating]).format(avg=avg, hitches=view["hitches"])]
         if rating == "none":
             return parts[0]
+        compare = self._perf_compare_line(view)
+        if compare:
+            parts.append(compare)
         vram_full = view["vram"] and view["vram_total"] and view["vram"] / view["vram_total"] >= 0.95
         gpu_maxed = view["gpu"] is not None and view["gpu"] >= 95
         cpu_busy = view["cpu"] is not None and view["cpu"] >= 90
