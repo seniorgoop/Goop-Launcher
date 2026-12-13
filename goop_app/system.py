@@ -302,3 +302,27 @@ def windowless_python():
     """pythonw.exe beside python.exe on Windows, so Goop opens without a console window."""
     candidate = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     return candidate if IS_WINDOWS and os.path.isfile(candidate) else sys.executable
+
+
+def link_folder(link, target):
+    """Make link open the folder target: a symlink on Linux, a junction on Windows (no admin
+    rights needed). Only replaces a link Goop made. Returns "same", "made", "not ours" or an error."""
+    is_junction = getattr(os.path, "isjunction", lambda path: False)
+    try:
+        if os.path.islink(link) or is_junction(link):
+            if os.path.realpath(link) == os.path.realpath(target):
+                return "same"
+            if is_junction(link):
+                os.rmdir(link)  # removes the junction itself, never what it points to
+            else:
+                os.unlink(link)
+        elif os.path.exists(link):
+            return "not ours"  # the user put a real file or folder there
+        if IS_WINDOWS:
+            import _winapi
+            _winapi.CreateJunction(target, link)
+        else:
+            os.symlink(target, link, target_is_directory=True)
+        return "made"
+    except OSError as exc:
+        return str(exc)

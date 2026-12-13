@@ -71,6 +71,7 @@ from goop_app.goo import (
     _install_goo_skin,
 )
 from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
+from goop_app.system import link_folder
 
 
 class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Controller, Updates, WindowsPorts, ctk.CTk):
@@ -431,17 +432,11 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         target = os.path.abspath(target)
         if target == os.path.abspath(GOOP_SAVES_LINK):
             return
-        try:
-            if os.path.islink(GOOP_SAVES_LINK):
-                if os.readlink(GOOP_SAVES_LINK) == target:
-                    return
-                os.unlink(GOOP_SAVES_LINK)
-            elif os.path.exists(GOOP_SAVES_LINK):
-                return  # The user put a real file/folder there; leave it alone.
-            os.symlink(target, GOOP_SAVES_LINK, target_is_directory=True)
+        result = link_folder(GOOP_SAVES_LINK, target)
+        if result == "made":
             self.log(f"🔗 {GOOP_SAVES_LINK} now opens your game saves.")
-        except OSError as exc:
-            self.log(f"⚠️ Could not create the Game Saves shortcut: {exc}")
+        elif result not in ("same", "not ours"):
+            self.log(f"⚠️ Could not create the Game Saves shortcut: {result}")
 
     def _use_goop_mods_folder(self):
         self.mods_path_entry.delete(0, "end")

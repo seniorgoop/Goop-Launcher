@@ -695,7 +695,7 @@ class PlayPage:
             return "Today " + when.strftime("%H:%M")
         if days == 1:
             return "Yesterday " + when.strftime("%H:%M")
-        return when.strftime("%b %-d") + ("" if when.year == datetime.now().year else when.strftime(", %Y"))
+        return f"{when:%b} {when.day}" + ("" if when.year == datetime.now().year else when.strftime(", %Y"))
 
     def _render_play_sessions(self, items):
         total = sum(self._safe_number(item.get("duration_seconds")) or 0 for item in items)
