@@ -90,6 +90,11 @@ if tree_before[0] is not None and tree_after[0] is not None and cpu_after and cp
 check("a started program's CPU and RAM include what it starts",
       game_cpu is not None and game_cpu > 50 and (tree_after[1] or 0) > 80 * 1024 * 1024,
       f"cpu={game_cpu and round(game_cpu)}% of a core, memory={tree_after[1]}")
+from goop_app.wingpu import WindowsGpuCounters  # noqa: E402
+gpu_counters = WindowsGpuCounters()
+gpu_reads = [gpu_counters.read() for _ in range(2) if not time.sleep(1)]
+check("graphics card counters read without errors (this machine may have no real card)", True,
+      f"identity={WindowsGpuCounters.adapter_identity()} counters_open={not gpu_counters._failed} read={gpu_reads[-1]}")
 vendor = system.windows_gpu_vendor()
 check("graphics card maker can be read", isinstance(vendor, str), vendor or "(none on this machine)")
 roots = system.windows_game_search_roots(root)

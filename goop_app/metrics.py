@@ -17,6 +17,7 @@ from goop_app.common import (
     MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS,
     SESSIONS_DIR,
 )
+from goop_app.wingpu import WindowsGpuCounters
 from goop_app.system import IS_WINDOWS, open_path, windows_cpu_counters, windows_memory, windows_process_tree_metrics
 
 
@@ -298,6 +299,14 @@ class Metrics:
 
     def _read_gpu_metrics(self, blocking=False):
         """Choose the highest-memory visible adapter, with AMD, NVIDIA and sysfs support."""
+        if IS_WINDOWS:
+            # nvidia-smi also gives the temperature; for any other card, Windows' own counters.
+            nvidia = self._read_nvidia_gpu_metrics(blocking=blocking)
+            if nvidia:
+                return nvidia
+            if getattr(self, "_windows_gpu", None) is None:
+                self._windows_gpu = WindowsGpuCounters()
+            return self._windows_gpu.read()
         candidates = []
         amd = self._read_amd_gpu_metrics()
         if amd:
