@@ -156,7 +156,16 @@ After the first start, **Settings → Launch → Add to app menu** lets you star
 
 ### Windows
 
-Goop also runs on Windows 10 and 11, with ports made for Windows: LarpCity, Vodka and FoxHound. Proton, GameMode, MangoHud and shaders are Linux-only, so Goop hides those settings on Windows.
+Goop also runs on Windows 10 and 11, with ports made for Windows: LarpCity, Vodka and FoxHound. Everything works the same as on Linux, with Windows tools in place of the Linux ones:
+
+| On Linux | On Windows |
+|---|---|
+| MangoHud records every frame | **PresentMon** records every frame. Goop downloads it the first time you turn on **Measure every frame**, and Windows asks once to allow it; sign out and back in after saying yes. |
+| GameMode | **Run the game at high priority** |
+| Proton, Wine prefix, NTSYNC | Not needed: the game runs directly on Windows |
+| Shader precompiling | Not needed: your graphics driver keeps its own shader cache |
+
+MangoHud's in-game FPS overlay has no Windows version Goop can start; the Steam overlay or your graphics driver's overlay (AMD Adrenalin, NVIDIA app) can show FPS instead. The Performance page shows graphics card temperature for NVIDIA cards only, because Windows doesn't report it for other cards.
 
 1. Install Python 3 from [python.org](https://www.python.org/downloads/windows/). In the installer, tick **Add python.exe to PATH**. Keep **tcl/tk and IDLE** ticked; it is on by default.
 2. Open **PowerShell** and install the two libraries Goop needs:

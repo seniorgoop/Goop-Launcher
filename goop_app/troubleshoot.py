@@ -304,7 +304,7 @@ class Troubleshoot:
         items = []
 
         # Checks for Linux-only parts (Proton, Wine, GameMode...) don't apply on Windows.
-        linux_only = {"UMU launcher", "Proton", "Wine prefix", "Vulkan", "Audio", "GameMode", "MangoHud",
+        linux_only = {"UMU launcher", "Proton", "Wine prefix", "Audio", "GameMode", "MangoHud",
                       "Faster thread syncing (NTSYNC)", "Shader pre-compiler"}
 
         def add(status, title, detail, fix=""):
@@ -337,8 +337,13 @@ class Troubleshoot:
             f"{gpu.get('name', 'GPU')} · {gpu.get('driver') or gpu.get('vendor', '')}".strip(" ·") if gpu else "Not detected through the driver",
             "Install the latest driver from your graphics card maker's website." if IS_WINDOWS else
             "Make sure your GPU driver is installed and loaded (check `lspci -k`).")
-        vulkan = shutil.which("vulkaninfo")
-        if vulkan:
+        vulkan = None if IS_WINDOWS else shutil.which("vulkaninfo")
+        if IS_WINDOWS:
+            loader = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "vulkan-1.dll")
+            add("ok" if os.path.isfile(loader) else "warn", "Vulkan",
+                "Vulkan runtime installed" if os.path.isfile(loader) else "vulkan-1.dll is missing",
+                "Install the latest driver from your graphics card maker's website; it includes Vulkan.")
+        elif vulkan:
             try:
                 result = subprocess.run([vulkan, "--summary"], capture_output=True, text=True, timeout=8)
                 output = result.stdout or ""
@@ -375,6 +380,11 @@ class Troubleshoot:
         if inputs.get("gamemode"):
             add("ok" if shutil.which("gamemoderun") else "fail", "GameMode", "gamemoderun found" if shutil.which("gamemoderun") else "Turned on, but gamemoderun is missing",
                 "Install it (sudo dnf install gamemode) or turn it off in Settings → Launch.")
+        if inputs.get("mangohud") and IS_WINDOWS:
+            allowed = self._presentmon_allowed()
+            add("ok" if allowed else "warn", "Frame recording (PresentMon)",
+                "Windows allows frame recording" if allowed else "Turned on, but Windows doesn't allow frame recording yet",
+                "Turn Measure every frame off and on in Settings → Launch, say yes to Windows' prompt, then sign out and back in.")
         if inputs.get("mangohud"):
             add("ok" if shutil.which("mangohud") else "fail", "MangoHud", "mangohud found" if shutil.which("mangohud") else "Turned on, but mangohud is missing",
                 "Install it (sudo dnf install mangohud) or turn it off in Settings → Launch.")
