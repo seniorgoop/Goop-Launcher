@@ -6,6 +6,7 @@ import shutil
 import uuid
 import subprocess
 import threading
+import zlib
 import time
 import tkinter
 from tkinter import filedialog
@@ -794,6 +795,7 @@ class LibraryPage:
                     game["steam_appid"] = f["appid"]
                     game["cover"] = covers.get(f["appid"], "")
                     game["install_dir"] = f["install_dir"]
+                    game["cover"] = covers.get(f["app"], "")
                     self.library_games.append(game)
                     added += 1
             folders = {f["appid"]: f["install_dir"] for f in found}
@@ -826,8 +828,14 @@ class LibraryPage:
         self.log("🔎 Looking for Epic games…")
         def worker():
             found = library.scan_epic()
-            self._ui_call(lambda: done(found))
-        def done(found):
+            urls = library.epic_cover_urls()
+            covers = {}
+            for f in found:
+                url = urls.get(f["app"]) or urls.get(f["app"].split(":")[1] if f["app"].count(":") == 2 else "")
+                if url:
+                    covers[f["app"]] = library.download_cover(url, f"epic-{library.safe_slug(f['name'])}-{zlib.crc32(f['app'].encode()):08x}")
+            self._ui_call(lambda: done(found, covers))
+        def done(found, covers):
             known = {g.get("epic_app") for g in self.library_games}
             added = 0
             for f in found:
@@ -836,18 +844,24 @@ class LibraryPage:
                     game["epic_app"] = f["app"]
                     game["epic_source"] = f["source"]
                     game["install_dir"] = f["install_dir"]
+                    game["cover"] = covers.get(f["app"], "")
                     self.library_games.append(game)
                     added += 1
             # refresh install_dir and epic_source of known Epic games
             found_map = {f["app"]: f for f in found}
+            added_cover = False
             for g in self.library_games:
                 if g.get("epic_app") in found_map:
                     g["install_dir"] = found_map[g["epic_app"]]["install_dir"]
                     g["epic_source"] = found_map[g["epic_app"]]["source"]
+                    if not g.get("cover") and covers.get(g["epic_app"]):
+                        g["cover"] = covers[g["epic_app"]]
+                        added_cover = True
             if found:
                 self._save_library()
-            if added:
+            if added or added_cover:
                 self.refresh_library()
+            if added:
                 games = f"{added} game" + ("s" if added != 1 else "")
                 self.log(f"📚 Added {games} from Epic.")
                 self._goop_dialog("Epic games added",

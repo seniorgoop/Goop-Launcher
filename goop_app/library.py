@@ -497,6 +497,163 @@ def scan_epic() -> list:
     return sorted(results.values(), key=lambda d: d["name"].lower())
 
 
+def epic_cover_urls() -> dict:
+    """
+    Map Epic ids to a tall cover image URL.
+    """
+    result = {}
+
+    # Helper to pick the first suitable key image
+    def _pick_key_image(images):
+        priority = [
+            "DieselGameBoxTall",
+            "DieselStoreFrontTall",
+            "DieselGameBox",
+            "Thumbnail",
+            "OfferImageTall",
+        ]
+        for p in priority:
+            for img in images:
+                if img.get("type") == p:
+                    url = img.get("url")
+                    if url and url.startswith("https://"):
+                        return url
+        return ""
+
+    # 1. egl_linux_dirs() sources
+    for base in egl_linux_dirs():
+        try:
+            path = os.path.join(base, "cache", "prod", "catalog-cache.json")
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            items = data.get("items", {})
+            for item_id, item in items.items():
+                if item_id in result:
+                    continue
+                key_images = item.get("item", {}).get("keyImages", [])
+                url = _pick_key_image(key_images)
+                if url:
+                    result[item_id] = url
+        except Exception:
+            pass
+
+    # 2. Heroic store cache
+    heroic_paths = [
+        "~/.config/heroic/store_cache/legendary_library.json",
+        "~/.var/app/com.heroicgameslauncher.hgl/config/heroic/store_cache/legendary_library.json",
+    ]
+    for p in heroic_paths:
+        try:
+            path = os.path.expanduser(p)
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            for entry in data.get("library", []):
+                app_name = entry.get("app_name")
+                if not app_name or app_name in result:
+                    continue
+                url = entry.get("art_square") or entry.get("art_cover")
+                if url and url.startswith("https://"):
+                    result[app_name] = url
+        except Exception:
+            pass
+
+    # 3. Legendary metadata
+    legendary_dirs = [
+        "~/.config/legendary/metadata",
+        "~/.config/heroic/legendaryConfig/legendary/metadata",
+        "~/.var/app/com.heroicgameslauncher.hgl/config/heroic/legendaryConfig/legendary/metadata",
+    ]
+    for d in legendary_dirs:
+        try:
+            pattern = os.path.expanduser(os.path.join(d, "*.json"))
+            for file_path in glob.glob(pattern):
+                with open(file_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                app_name = data.get("app_name")
+                if not app_name or app_name in result:
+                    continue
+                key_images = data.get("metadata", {}).get("keyImages", [])
+                url = _pick_key_image(key_images)
+                if url:
+                    result[app_name] = url
+        except Exception:
+            pass
+
+    # 4. Windows catcache.bin
+    if IS_WINDOWS:
+        try:
+            program_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+            cat_path = os.path.join(
+                program_data,
+                "Epic",
+                "EpicGamesLauncher",
+                "Data",
+                "Catalog",
+                "catcache.bin",
+            )
+            with open(cat_path, "rb") as f:
+                raw = f.read()
+            import base64
+
+            decoded = base64.b64decode(raw)
+            entries = json.loads(decoded.decode("utf-8"))
+            for entry in entries:
+                item_id = entry.get("id")
+                if item_id and item_id not in result:
+                    key_images = entry.get("keyImages", [])
+                    url = _pick_key_image(key_images)
+                    if url:
+                        result[item_id] = url
+                for release in entry.get("releaseInfo", []):
+                    app_id = release.get("appId")
+                    if app_id and app_id not in result:
+                        key_images = entry.get("keyImages", [])
+                        url = _pick_key_image(key_images)
+                        if url:
+                            result[app_id] = url
+        except Exception:
+            pass
+
+    return result
+
+
+def download_cover(url, name) -> str:
+    """
+    Save the image to os.path.join(APP_ROOT, "covers", name + ext).
+    """
+    if not url.startswith("https://"):
+        return ""
+
+    ext = ".png" if url.lower().split("?")[0].endswith(".png") else ".jpg"
+    covers_dir = os.path.join(APP_ROOT, "covers")
+    dest_path = os.path.join(covers_dir, name + ext)
+
+    if os.path.exists(dest_path) and os.path.getsize(dest_path) > 0:
+        return dest_path
+
+    temp_path = dest_path + ".part"
+    try:
+        os.makedirs(covers_dir, exist_ok=True)
+        import urllib.request
+
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "GoopLauncher"}
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = resp.read(15 * 1024 * 1024)  # 15 MB limit
+        with open(temp_path, "wb") as f:
+            f.write(data)
+        os.replace(temp_path, dest_path)
+        return dest_path
+    except Exception:
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except Exception:
+                pass
+        return ""
+
+
 def steam_cover(appid) -> str:
     """Return the path to a Steam cover image for the given appid."""
     for root in steam_roots():
