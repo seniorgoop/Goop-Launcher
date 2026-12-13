@@ -14,8 +14,8 @@ from goop_app.common import APP_ROOT, _note_error, _parse_env_text
 
 LIBRARY_FILE = os.path.join(APP_ROOT, "library.json")
 PREFIXES_DIR = os.path.expanduser("~/.local/share/GoopLauncher/prefixes")
-RUN_WITH = ("Native", "Proton", "Wine", "Steam", "Epic")
-STORE_RUNS = ("Steam", "Epic")  # games another launcher starts (no program path of their own)
+RUN_WITH = ("Native", "Proton", "Wine", "Steam", "Epic", "GOG")
+STORE_RUNS = ("Steam", "Epic", "GOG")  # games another launcher starts (no program path of their own)
 
 
 def new_game(name, exe="", run_with=None) -> dict:
@@ -32,6 +32,8 @@ def new_game(name, exe="", run_with=None) -> dict:
         "steam_appid": "",
         "epic_app": "",  # Epic games: the store's app name
         "epic_source": "",  # "epic" (Epic launcher, Windows), "eglv2" (its Linux version), "heroic" or "legendary"
+        "gog_app": "",  # GOG games: the game ID
+        "gog_source": "",  # "heroic" or "galaxy" (GOG Galaxy, Windows)
         "cover": "",
         "install_dir": "",  # Steam games: the game's folder (they have no program path)
         "mods_dir": "",
@@ -43,7 +45,9 @@ def new_game(name, exe="", run_with=None) -> dict:
 
 
 def store_name(game) -> str:
-    """Name of the launcher that starts a Steam/Epic game, for messages."""
+    """Name of the launcher that starts a Steam/Epic/GOG game, for messages."""
+    if game.get("run_with") == "GOG":
+        return "GOG Galaxy" if game.get("gog_source") == "galaxy" else "Heroic"
     if game.get("run_with") != "Epic":
         return "Steam"
     return {"heroic": "Heroic", "legendary": "Legendary", "eglv2": "the Epic Games Launcher"}.get(game.get("epic_source"), "the Epic Games Launcher")
@@ -497,6 +501,167 @@ def scan_epic() -> list:
     return sorted(results.values(), key=lambda d: d["name"].lower())
 
 
+def scan_gog() -> list:
+    """
+    Scan for installed GOG games from Heroic and GOG Galaxy.
+
+    Returns a list of dictionaries with keys:
+        "app" (str): GOG game ID,
+        "name" (str): game name,
+        "install_dir" (str): installation directory,
+        "source" (str): "heroic" or "galaxy",
+        "cover_url" (str): cover image URL or empty string.
+    The list is sorted by name case‑insensitively and contains one entry per app
+    (the first found wins).
+    """
+    results = {}
+    # Heroic roots
+    heroic_roots = [
+        os.path.expanduser("~/.config/heroic"),
+        os.path.expanduser("~/.var/app/com.heroicgameslauncher.hgl/config/heroic"),
+    ]
+    if IS_WINDOWS:
+        heroic_roots.append(os.path.join(os.environ.get("APPDATA", ""), "heroic"))
+
+    for root in heroic_roots:
+        if not os.path.isdir(root):
+            continue
+
+        # Load library mapping
+        lib_map = {}
+        lib_files = [
+            os.path.join(root, "store_cache", "gog_library.json"),
+            os.path.join(root, "gog_store", "library.json"),
+        ]
+        for lib_file in lib_files:
+            if not os.path.isfile(lib_file):
+                continue
+            try:
+                with open(lib_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                for game in data.get("games", []):
+                    app_name = game.get("app_name")
+                    title = game.get("title")
+                    url = game.get("art_square") or game.get("art_cover") or ""
+                    if app_name and title:
+                        lib_map[app_name] = (title, url if url.startswith("https://") else "")
+                break  # use first existing file
+            except Exception:
+                continue
+
+        # Load installed games
+        installed_file = os.path.join(root, "gog_store", "installed.json")
+        if not os.path.isfile(installed_file):
+            continue
+        try:
+            with open(installed_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            installed = data.get("installed", []) if isinstance(data, dict) else []
+        except Exception:
+            continue
+
+        for entry in installed:
+            if not isinstance(entry, dict):
+                continue
+            app_name = entry.get("appName")
+            install_path = entry.get("install_path")
+            is_dlc = entry.get("is_dlc", False)
+            if not app_name or not install_path or is_dlc:
+                continue
+            if not os.path.isdir(install_path):
+                continue
+            if app_name in results:
+                continue  # first found wins
+
+            # Determine name
+            name = None
+            if app_name in lib_map:
+                name = lib_map[app_name][0]
+            else:
+                info_file = os.path.join(install_path, f"goggame-{app_name}.info")
+                if os.path.isfile(info_file):
+                    try:
+                        with open(info_file, "r", encoding="utf-8") as f:
+                            info = json.load(f)
+                        name = info.get("name")
+                    except Exception:
+                        pass
+                if not name:
+                    name = os.path.basename(install_path)
+
+            cover_url = lib_map.get(app_name, ("", ""))[1] if app_name in lib_map else ""
+
+            results[app_name] = {
+                "app": app_name,
+                "name": name,
+                "install_dir": install_path,
+                "source": "heroic",
+                "cover_url": cover_url,
+            }
+
+    # GOG Galaxy (Windows only)
+    if IS_WINDOWS:
+        try:
+            import winreg
+        except Exception:
+            winreg = None
+
+        if winreg:
+            for reg_path in [
+                r"SOFTWARE\WOW6432Node\GOG.com\Games",
+                r"SOFTWARE\GOG.com\Games",
+            ]:
+                try:
+                    key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, reg_path)
+                except Exception:
+                    continue
+                idx = 0
+                while True:
+                    try:
+                        subkey_name = winreg.EnumKey(key, idx)
+                        subkey = winreg.OpenKey(key, subkey_name)
+                        try:
+                            game_id, _ = winreg.QueryValueEx(subkey, "gameID")
+                        except FileNotFoundError:
+                            game_id = subkey_name
+                        try:
+                            game_name, _ = winreg.QueryValueEx(subkey, "gameName")
+                        except FileNotFoundError:
+                            game_name = None
+                        try:
+                            path, _ = winreg.QueryValueEx(subkey, "path")
+                        except FileNotFoundError:
+                            path = None
+                        try:
+                            depends_on, _ = winreg.QueryValueEx(subkey, "dependsOn")
+                        except FileNotFoundError:
+                            depends_on = None
+                        if not path or not os.path.isdir(path):
+                            idx += 1
+                            continue
+                        if depends_on:
+                            idx += 1
+                            continue
+                        if not game_name:
+                            game_name = os.path.basename(path)
+                        if game_id in results:
+                            idx += 1
+                            continue
+                        results[game_id] = {
+                            "app": game_id,
+                            "name": game_name,
+                            "install_dir": path,
+                            "source": "galaxy",
+                            "cover_url": "",
+                        }
+                    except OSError:
+                        break
+                    idx += 1
+
+    # Return sorted list
+    return sorted(results.values(), key=lambda e: e["name"].lower())
+
+
 def epic_cover_urls() -> dict:
     """
     Map Epic ids to a tall cover image URL.
@@ -699,6 +864,83 @@ def proton_versions() -> list:
     return sorted([(label, path) for path, label in versions.items()], key=lambda x: x[0])
 
 
+def gog_command(game) -> tuple:
+    """
+    Build a command to launch a GOG game.
+
+    Parameters
+    ----------
+    game : dict
+        Must contain keys:
+        - "gog_app" : GOG game ID (string)
+        - "gog_source" : "heroic" or "galaxy" (empty string defaults to "galaxy" on Windows, otherwise "heroic")
+        - "install_dir" : installation directory of the game
+
+    Returns
+    -------
+    tuple
+        (command_list, error_str_or_None)
+        On success command_list is a list of arguments to run, error_str_or_None is None.
+        On failure command_list is empty and error_str_or_None contains an error message.
+    """
+    app = game.get("gog_app")
+    if not app:
+        return ([], "This GOG game has no game ID.")
+
+    source = game.get("gog_source") or ("galaxy" if IS_WINDOWS else "heroic")
+    install_dir = game.get("install_dir", "")
+
+    if source == "heroic":
+        from urllib.parse import quote
+        url = f"heroic://launch?appName={quote(app)}&runner=gog"
+        if IS_WINDOWS:
+            command = ["rundll32", "url.dll,FileProtocolHandler", url]
+        else:
+            command = ["xdg-open", url]
+        return (command, None)
+
+    # source == "galaxy"
+    client_path = None
+    try:
+        import winreg
+        try:
+            key = winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\WOW6432Node\GOG.com\GalaxyClient\paths",
+            )
+            client_dir, _ = winreg.QueryValueEx(key, "client")
+            winreg.CloseKey(key)
+            candidate = os.path.join(client_dir, "GalaxyClient.exe")
+            if os.path.isfile(candidate):
+                client_path = candidate
+        except Exception:
+            pass
+    except ImportError:
+        pass
+
+    if not client_path:
+        for env_var in ("ProgramFiles(x86)", "ProgramFiles"):
+            base = os.environ.get(env_var, r"C:\Program Files")
+            candidate = os.path.join(base, "GOG Galaxy", "GalaxyClient.exe")
+            if os.path.isfile(candidate):
+                client_path = candidate
+                break
+
+    if not client_path:
+        return (
+            [],
+            "Goop couldn't find GOG Galaxy. Install it, or start the game from its folder.",
+        )
+
+    command = [
+        client_path,
+        "/command=runGame",
+        f"/gameId={app}",
+        f"/path={install_dir}",
+    ]
+    return (command, None)
+
+
 def build_command(game, umu=None, wine=None):
     """Return (command, env_updates, cwd, error) for launching a game."""
     if umu is None:
@@ -764,6 +1006,10 @@ def build_command(game, umu=None, wine=None):
             else:
                 command = ["xdg-open", url]
         return command, user_env, None, None
+
+    if run_with == "GOG":
+        command, error = gog_command(game)
+        return command, (user_env if command else {}), None, error
 
     exe = game.get("exe", "")
     if not exe or not os.path.isfile(exe):

@@ -96,6 +96,10 @@ class LibraryPage:
             actions_frame, text="Find Epic games", width=140, height=40, fg_color=SURFACE_2,
             text_color=TEXT, hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"), command=self.find_epic_games)
         find_epic_btn.pack(side="left", padx=(0, 8))
+        find_gog_btn = ctk.CTkButton(
+            actions_frame, text="Find GOG games", width=140, height=40, fg_color=SURFACE_2,
+            text_color=TEXT, hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"), command=self.find_gog_games)
+        find_gog_btn.pack(side="left", padx=(0, 8))
         # Shown once Goop knows there's a newer version (see updates.py).
         self.library_update_btn = ctk.CTkButton(
             actions_frame, text="Update Goop", width=130, height=40, fg_color="transparent",
@@ -181,7 +185,7 @@ class LibraryPage:
         if not self.library_games:
             no_games_lbl = ctk.CTkLabel(
                 self.library_grid,
-                text="Add a game with + Add game, or bring in your Steam and Epic games with Find Steam games or Find Epic games.",
+                text="Add a game with + Add game, or bring in your Steam, Epic and GOG games with the Find buttons.",
                 font=(UI_FONT, 13),
                 text_color=TEXT_MUTED,
             )
@@ -874,5 +878,57 @@ class LibraryPage:
             else:
                 self._goop_dialog("No Epic games found",
                                   ("Goop couldn't find any games installed with the Epic Games Launcher." if IS_WINDOWS else "Goop couldn't find any Epic games installed with the Epic Games Launcher, Heroic or Legendary. Install them there first."),
+                                  ("OK",))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def find_gog_games(self):
+        """Add every installed GOG game that isn't in the library yet (they start through Heroic or GOG Galaxy)."""
+        self.log("🔎 Looking for GOG games…")
+        def worker():
+            found = library.scan_gog()
+            covers = {}
+            for f in found:
+                if f.get("cover_url"):
+                    covers[f["app"]] = library.download_cover(f["cover_url"], f"gog-{library.safe_slug(f['name'])}-{library.safe_slug(f['app'])}")
+            self._ui_call(lambda: done(found, covers))
+        def done(found, covers):
+            known = {g.get("gog_app") for g in self.library_games}
+            added = 0
+            for f in found:
+                if f["app"] not in known:
+                    game = library.new_game(f["name"], "", "GOG")
+                    game["gog_app"] = f["app"]
+                    game["gog_source"] = f["source"]
+                    game["install_dir"] = f["install_dir"]
+                    game["cover"] = covers.get(f["app"], "")
+                    self.library_games.append(game)
+                    added += 1
+            # refresh install_dir and gog_source of known GOG games
+            found_map = {f["app"]: f for f in found}
+            added_cover = False
+            for g in self.library_games:
+                if g.get("gog_app") in found_map:
+                    g["install_dir"] = found_map[g["gog_app"]]["install_dir"]
+                    g["gog_source"] = found_map[g["gog_app"]]["source"]
+                    if not g.get("cover") and covers.get(g["gog_app"]):
+                        g["cover"] = covers[g["gog_app"]]
+                        added_cover = True
+            if found:
+                self._save_library()
+            if added or added_cover:
+                self.refresh_library()
+            if added:
+                games = f"{added} game" + ("s" if added != 1 else "")
+                self.log(f"📚 Added {games} from GOG.")
+                self._goop_dialog("GOG games added",
+                                  f"Added {games} from GOG. They start through " + ("GOG Galaxy or Heroic" if IS_WINDOWS else "Heroic") + ", which must be installed.",
+                                  ("OK",))
+            elif found:
+                self._goop_dialog("Nothing new",
+                                  "All your installed GOG games are already in the library.",
+                                  ("OK",))
+            else:
+                self._goop_dialog("No GOG games found",
+                                  ("Goop couldn't find any GOG games installed with GOG Galaxy or Heroic." if IS_WINDOWS else "Goop couldn't find any GOG games installed with Heroic. Install them there first."),
                                   ("OK",))
         threading.Thread(target=worker, daemon=True).start()

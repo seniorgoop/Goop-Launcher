@@ -338,16 +338,17 @@ class Troubleshoot:
                     )
             return ""
 
-        if game.get("run_with") == "Epic":
+        if game.get("run_with") in ("Epic", "GOG"):
+            store = "Epic Games" if game["run_with"] == "Epic" else "GOG"
             _, _, _, error = library.build_command(game)
             name = library.store_name(game)
             if error:
-                add("warn", "Epic Games", error)
+                add("warn", store, error)
             else:
-                add("ok", "Epic Games", f"{name} starts it")
+                add("ok", store, f"{name} starts it")
             folder = game.get("install_dir") or ""
             if folder and not os.path.isdir(folder):
-                add("warn", "Game folder", folder, f"The game may have moved or been uninstalled. Use Find Epic games again.")
+                add("warn", "Game folder", folder, f"The game may have moved or been uninstalled. Use Find {game['run_with']} games again.")
             return folder
 
         # 2. Game program

@@ -913,6 +913,105 @@ class EpicLibraryTests(unittest.TestCase):
             self.assertIn('app name', err)
 
 
+class GogLibraryTests(unittest.TestCase):
+    def test_scan_gog_reads_heroic(self):
+        import json
+        import unittest.mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, ".config", "heroic")
+            os.makedirs(os.path.join(root, "gog_store"), exist_ok=True)
+            os.makedirs(os.path.join(root, "store_cache"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "A"), exist_ok=True)
+            os.makedirs(os.path.join(tmp, "B"), exist_ok=True)
+
+            # Write gog_library.json
+            library_json_path = os.path.join(root, "store_cache", "gog_library.json")
+            with open(library_json_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {"games": [{"app_name": "1", "title": "Alpha", "art_square": "https://x/a.jpg"}]},
+                    f,
+                )
+
+            # Write B/goggame-2.info
+            info_path = os.path.join(tmp, "B", "goggame-2.info")
+            with open(info_path, "w", encoding="utf-8") as f:
+                json.dump({"name": "Beta"}, f)
+
+            # Write installed.json
+            installed_path = os.path.join(root, "gog_store", "installed.json")
+            with open(installed_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "installed": [
+                            {"appName": "1", "install_path": os.path.join(tmp, "A")},
+                            {"appName": "2", "install_path": os.path.join(tmp, "B")},
+                            {"appName": "3", "install_path": os.path.join(tmp, "A"), "is_dlc": True},
+                            {"appName": "4", "install_path": os.path.join(tmp, "missing")},
+                        ]
+                    },
+                    f,
+                )
+
+            with unittest.mock.patch(
+                "goop_app.library.os.path.expanduser",
+                side_effect=lambda p: p.replace("~", tmp, 1),
+            ), unittest.mock.patch.object(library, "IS_WINDOWS", False):
+                result = library.scan_gog()
+                expected = [
+                    {
+                        "app": "1",
+                        "name": "Alpha",
+                        "install_dir": os.path.join(tmp, "A"),
+                        "source": "heroic",
+                        "cover_url": "https://x/a.jpg",
+                    },
+                    {
+                        "app": "2",
+                        "name": "Beta",
+                        "install_dir": os.path.join(tmp, "B"),
+                        "source": "heroic",
+                        "cover_url": "",
+                    },
+                ]
+                self.assertEqual(result, expected)
+
+    def test_build_command_gog_heroic(self):
+        import unittest.mock
+
+        game = {
+            "run_with": "GOG",
+            "gog_app": "12",
+            "gog_source": "heroic",
+            "args": "",
+            "env": "",
+        }
+        with unittest.mock.patch.object(library, "IS_WINDOWS", False):
+            command, env, cwd, err = library.build_command(game)
+            self.assertIsNone(err)
+            self.assertIsNone(cwd)
+            self.assertEqual(
+                command,
+                ["xdg-open", "heroic://launch?appName=12&runner=gog"],
+            )
+            self.assertEqual(library.store_name(game), "Heroic")
+
+    def test_build_command_gog_needs_id(self):
+        import unittest.mock
+
+        game = {
+            "run_with": "GOG",
+            "gog_app": "",
+            "gog_source": "heroic",
+            "args": "",
+            "env": "",
+        }
+        with unittest.mock.patch.object(library, "IS_WINDOWS", False):
+            command, env, cwd, err = library.build_command(game)
+            self.assertIn("game ID", err)
+            self.assertEqual(command, [])
+
+
 if __name__ == "__main__":
     try:
         unittest.main()
