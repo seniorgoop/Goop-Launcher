@@ -851,7 +851,7 @@ class LibraryPage:
                 games = f"{added} game" + ("s" if added != 1 else "")
                 self.log(f"📚 Added {games} from Epic.")
                 self._goop_dialog("Epic games added",
-                                  f"Added {games} from Epic. They start through " + ("the Epic Games Launcher" if IS_WINDOWS else "Heroic or Legendary") + ", which must be installed.",
+                                  f"Added {games} from Epic. They start through " + ("the Epic Games Launcher" if IS_WINDOWS else "the Epic Games Launcher, Heroic or Legendary") + ", which must be installed.",
                                   ("OK",))
             elif found:
                 self._goop_dialog("Nothing new",
@@ -859,6 +859,6 @@ class LibraryPage:
                                   ("OK",))
             else:
                 self._goop_dialog("No Epic games found",
-                                  ("Goop couldn't find any games installed with the Epic Games Launcher." if IS_WINDOWS else "Goop couldn't find any Epic games installed with Heroic or Legendary. Install them there first."),
+                                  ("Goop couldn't find any games installed with the Epic Games Launcher." if IS_WINDOWS else "Goop couldn't find any Epic games installed with the Epic Games Launcher, Heroic or Legendary. Install them there first."),
                                   ("OK",))
         threading.Thread(target=worker, daemon=True).start()

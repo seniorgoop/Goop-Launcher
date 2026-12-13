@@ -10,7 +10,7 @@
   <img alt="Platform: Linux and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-b4e430?labelColor=1c2216">
   <img alt="Tested on Fedora" src="https://img.shields.io/badge/tested%20on-Fedora-b4e430?labelColor=1c2216">
   <img alt="Python 3" src="https://img.shields.io/badge/Python-3-b4e430?labelColor=1c2216">
-  <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 2.2.0" src="https://img.shields.io/badge/version-2.2.0-b4e430?labelColor=1c2216"></a>
+  <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 2.2.1" src="https://img.shields.io/badge/version-2.2.1-b4e430?labelColor=1c2216"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-b4e430?labelColor=1c2216"></a>
 </p>
 
@@ -191,7 +191,7 @@ MangoHud's in-game FPS overlay has no Windows version; the Steam overlay or your
 
 <table>
   <tr>
-    <td colspan="2" valign="top"><img src="docs/art/icon-game.png" width="22" align="top"> <b>Library</b><br>All your games on one page with their cover art and play time. <b>Add game</b> takes any program (a Linux game, or a Windows <code>.exe</code> run through <b>Proton</b> or <b>Wine</b>, each in its own prefix), with the Proton version, launch options and environment variables per game. <b>Find Steam games</b> adds the games you have installed in Steam, and <b>Find Epic games</b> adds your Epic games (from the Epic Games Launcher on Windows, or Heroic or Legendary on Linux). Every game gets <b>GameMode</b>, <b>FPS recording</b> and <b>save backups</b> (Settings → Playing), and its sessions show up on the Performance page.</td>
+    <td colspan="2" valign="top"><img src="docs/art/icon-game.png" width="22" align="top"> <b>Library</b><br>All your games on one page with their cover art and play time. <b>Add game</b> takes any program (a Linux game, or a Windows <code>.exe</code> run through <b>Proton</b> or <b>Wine</b>, each in its own prefix), with the Proton version, launch options and environment variables per game. <b>Find Steam games</b> adds the games you have installed in Steam, and <b>Find Epic games</b> adds your Epic games (installed with the Epic Games Launcher, or with Heroic or Legendary on Linux). Every game gets <b>GameMode</b>, <b>FPS recording</b> and <b>save backups</b> (Settings → Playing), and its sessions show up on the Performance page.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/art/icon-play.png" width="22" align="top"> <b>Play</b><br>One <b>Play</b> button that starts the game with all your settings, and <b>Stop</b> to close it. <b>Quick settings</b> for console, resolution and graphics, your <b>GTA VI screenshots</b> (only ones taken while playing), <b>Last session</b> stats and a <b>Next up</b> list, like backing up your saves. An <b>activity log</b> explains what Goop is doing in plain language (Ctrl+L).</td>

@@ -797,7 +797,7 @@ class EpicLibraryTests(unittest.TestCase):
 
             with unittest.mock.patch.object(
                 library, 'epic_manifest_sources', return_value=[('heroic', installed_path)]
-            ):
+            ), unittest.mock.patch.object(library, 'egl_linux_dirs', return_value=[]):
                 result = library.scan_epic()
                 expected = [{
                     'app': 'abc',
@@ -806,6 +806,73 @@ class EpicLibraryTests(unittest.TestCase):
                     'source': 'heroic'
                 }]
                 self.assertEqual(result, expected)
+
+    def test_scan_egl_linux_replays_journal(self):
+        import json, os, tempfile, unittest.mock
+
+        with tempfile.TemporaryDirectory() as d:
+            # Create game directories
+            os.makedirs(os.path.join(d, 'A'))
+            os.makedirs(os.path.join(d, 'B'))
+
+            # Write installations.jsonl
+            installations_path = os.path.join(d, 'installations.jsonl')
+            with open(installations_path, 'w', encoding='utf-8') as f:
+                lines = [
+                    {'version': 1, 'entries': 3},
+                    {
+                        'installationId': '1',
+                        'complete': True,
+                        'dir': os.path.join(d, 'A'),
+                        'platform': 'Windows',
+                        'namespace': 'ns',
+                        'itemId': 'it1',
+                        'artifactId': 'Art1',
+                        'version': '1.0'
+                    },
+                    {
+                        'installationId': '2',
+                        'complete': True,
+                        'dir': os.path.join(d, 'B'),
+                        'platform': 'Windows',
+                        'namespace': 'ns',
+                        'itemId': 'it2',
+                        'artifactId': 'Art2',
+                        'version': '1.0'
+                    },
+                    {'installationId': '2', 'deleted': True}
+                ]
+                f.write('\n'.join(json.dumps(line) for line in lines) + '\n')
+
+            # Write catalog-cache.json
+            cache_dir = os.path.join(d, 'cache', 'prod')
+            os.makedirs(cache_dir, exist_ok=True)
+            catalog_path = os.path.join(cache_dir, 'catalog-cache.json')
+            with open(catalog_path, 'w', encoding='utf-8') as f:
+                json.dump({'items': {'it1': {'item': {'title': 'Game One'}}}}, f)
+
+            # Patch egl_linux_dirs to return our temp directory
+            with unittest.mock.patch.object(library, 'egl_linux_dirs', return_value=[d]):
+                result = library.scan_egl_linux()
+                expected = [{
+                    'app': 'ns:it1:Art1',
+                    'name': 'Game One',
+                    'install_dir': os.path.join(d, 'A'),
+                    'source': 'eglv2',
+                    'artifact': 'Art1'
+                }]
+                self.assertEqual(result, expected)
+
+            # Patch egl_linux_command to return None
+            with unittest.mock.patch.object(library, 'egl_linux_command', return_value=None):
+                cmd = library.build_command({
+                    'run_with': 'Epic',
+                    'epic_app': 'ns:it1:Art1',
+                    'epic_source': 'eglv2',
+                    'args': '',
+                    'env': ''
+                })
+                self.assertIn('Epic Games Launcher', cmd[3])
 
     def test_build_command_epic(self):
         import unittest.mock

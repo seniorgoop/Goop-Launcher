@@ -31,7 +31,7 @@ def new_game(name, exe="", run_with=None) -> dict:
         "env": "",
         "steam_appid": "",
         "epic_app": "",  # Epic games: the store's app name
-        "epic_source": "",  # "epic" (Epic launcher), "heroic" or "legendary"
+        "epic_source": "",  # "epic" (Epic launcher, Windows), "eglv2" (its Linux version), "heroic" or "legendary"
         "cover": "",
         "install_dir": "",  # Steam games: the game's folder (they have no program path)
         "mods_dir": "",
@@ -46,7 +46,7 @@ def store_name(game) -> str:
     """Name of the launcher that starts a Steam/Epic game, for messages."""
     if game.get("run_with") != "Epic":
         return "Steam"
-    return {"heroic": "Heroic", "legendary": "Legendary"}.get(game.get("epic_source"), "the Epic Games Launcher")
+    return {"heroic": "Heroic", "legendary": "Legendary", "eglv2": "the Epic Games Launcher"}.get(game.get("epic_source"), "the Epic Games Launcher")
 
 
 def guess_run_with(exe) -> str:
@@ -282,6 +282,132 @@ def epic_manifest_sources() -> list:
     return sources
 
 
+def egl_linux_dirs() -> list:
+    """
+    Return a list of existing Epic Linux launcher data directories.
+    On Windows, returns an empty list.
+    """
+    if IS_WINDOWS:
+        return []
+    dirs = [
+        os.path.expanduser("~/.local/share/com.epicgames.eglv2"),
+        os.path.expanduser("~/.var/app/com.epicgames.launcher/data/com.epicgames.eglv2"),
+    ]
+    return [d for d in dirs if os.path.isdir(d)]
+
+
+def scan_egl_linux() -> list:
+    """
+    Scan Epic Linux launcher installations and return a sorted list of
+    installation metadata dictionaries.
+    """
+    results_by_app = {}
+    for base_dir in egl_linux_dirs():
+        try:
+            # Read installations.jsonl
+            entries = {}
+            install_file = os.path.join(base_dir, "installations.jsonl")
+            if os.path.isfile(install_file):
+                with open(install_file, "r", encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            data = json.loads(line)
+                        except Exception:
+                            continue
+                        if "installationId" not in data:
+                            continue  # header line
+                        inst_id = data["installationId"]
+                        if data.get("deleted"):
+                            entries.pop(inst_id, None)
+                        else:
+                            entries[inst_id] = data
+
+            # Load titles
+            titles = {}
+            catalog_file = os.path.join(base_dir, "cache", "prod", "catalog-cache.json")
+            try:
+                with open(catalog_file, "r", encoding="utf-8", errors="replace") as f:
+                    catalog = json.load(f)
+                for item_id, v in catalog.get("items", {}).items():
+                    if isinstance(v, dict):
+                        item = v.get("item")
+                        if isinstance(item, dict):
+                            title = item.get("title")
+                            if isinstance(title, str):
+                                titles[item_id] = title
+            except Exception:
+                titles = {}
+
+            # Build results
+            for entry in entries.values():
+                if not entry.get("version"):
+                    continue
+                if not entry.get("platform", "Windows"):
+                    continue
+                dir_path = entry.get("dir", "")
+                if not os.path.isdir(dir_path):
+                    continue
+                ns = entry.get("namespace")
+                item = entry.get("itemId")
+                artifact = entry.get("artifactId")
+                if not (ns and item and artifact):
+                    continue
+                app = f"{ns}:{item}:{artifact}"
+                if app in results_by_app:
+                    continue
+                name = titles.get(item, artifact)
+                results_by_app[app] = {
+                    "app": app,
+                    "name": name,
+                    "install_dir": dir_path,
+                    "source": "eglv2",
+                    "artifact": artifact,
+                }
+        except Exception:
+            continue
+
+    return sorted(results_by_app.values(), key=lambda d: d["name"].lower())
+
+
+def egl_linux_command(url) -> list | None:
+    """
+    Return the command to launch an Epic link on Linux, or None if not found.
+    """
+    # Check for flatpak
+    if shutil.which("flatpak"):
+        flatpak_dirs = [
+            "/var/lib/flatpak/app/com.epicgames.launcher",
+            os.path.expanduser("~/.local/share/flatpak/app/com.epicgames.launcher"),
+        ]
+        if any(os.path.isdir(d) for d in flatpak_dirs):
+            return ["flatpak", "run", "com.epicgames.launcher", url]
+
+    # Search for AppImage
+    candidate_folders = (
+        "~/Applications",
+        "~/AppImages",
+        "~/.local/bin",
+        "~/Downloads",
+        "~",
+    )
+    for folder in candidate_folders:
+        try:
+            base = os.path.expanduser(folder)
+            for name in sorted(os.listdir(base)):
+                lower = name.lower()
+                if lower.startswith("epicgameslauncher") and lower.endswith(".appimage"):
+                    path = os.path.join(base, name)
+                    if os.access(path, os.X_OK):
+                        return [path, url]
+        except OSError:
+            continue
+
+    return None
+
+
 def scan_epic() -> list:
     """
     Scan Epic Games and Heroic/Legendary manifest files for installed games.
@@ -289,7 +415,8 @@ def scan_epic() -> list:
         app, name, install_dir, source
     The list is sorted alphabetically by the game name (case‑insensitive).
     """
-    results = {}
+    results = {g["app"]: g for g in scan_egl_linux()}
+    artifacts = {g.pop("artifact") for g in results.values()}
     for source, path in epic_manifest_sources():
         try:
             if source == "epic":
@@ -354,7 +481,7 @@ def scan_epic() -> list:
                         if not os.path.isdir(folder):
                             continue
 
-                        if app not in results:
+                        if app not in results and app not in artifacts:
                             results[app] = {
                                 "app": app,
                                 "name": name,
@@ -451,7 +578,14 @@ def build_command(game, umu=None, wine=None):
         if not app:
             return [], {}, None, "This Epic game has no app name."
         source = game.get("epic_source") or ("epic" if IS_WINDOWS else "heroic")
-        if source == "legendary":
+        if source == "eglv2":
+            from urllib.parse import quote
+            url = f"com.epicgames.launcher://apps/{quote(app, safe=':')}?action=launch"
+            command = egl_linux_command(url)
+            if not command:
+                return [], {}, None, ("Goop couldn't find the Epic Games Launcher. Install it from Flathub, "
+                                      "or put its AppImage in ~/Applications.")
+        elif source == "legendary":
             legendary = shutil.which("legendary")
             if legendary:
                 command = [legendary, "launch", app]
