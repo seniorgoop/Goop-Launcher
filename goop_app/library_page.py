@@ -413,11 +413,30 @@ class LibraryPage:
         ).grid(row=2, padx=10, pady=(0, 10), sticky="w")
         cover.bind("<Button-1>", lambda e: self.add_game_dialog())
         frame.bind("<Button-1>", lambda e: self.add_game_dialog())
-        cover.bind("<Enter>", lambda e: cover.config(fg=ACCENT))
-        cover.bind("<Leave>", lambda e: cover.config(fg=TEXT_FAINT))
         frame.cover = cover
         frame.cover_path = ""
+        data = self._plus_cover_png(self.TILE_W - 16, self.COVER_H)
+        if data:
+            self._apply_cover_results([(frame, data)])  # a picture, so it oozes goo on hover like covers
         return frame
+
+    @staticmethod
+    def _plus_cover_png(width, height):
+        """A flat pixel '+' on the empty-cover color, as base64 PNG."""
+        if Image is None:
+            return None
+        try:
+            img = Image.new("RGB", (width, height), SURFACE_2)
+            arm, half = width // 6, max(4, width // 24)
+            cx, cy = width // 2, height // 2
+            img.paste(TEXT_FAINT, (cx - arm, cy - half, cx + arm, cy + half))
+            img.paste(TEXT_FAINT, (cx - half, cy - arm, cx + half, cy + arm))
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            return base64.b64encode(buf.getvalue())
+        except Exception:
+            _note_error()
+            return None
 
     def _make_tile(self, kind, game):
         if kind == "add":
