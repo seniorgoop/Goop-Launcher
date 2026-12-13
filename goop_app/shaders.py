@@ -118,7 +118,11 @@ class Shaders:
         try:
             with open(self.SHADER_STATE_FILE, encoding="utf-8") as handle:
                 state = json.load(handle)
-            return state if isinstance(state, dict) else {}
+            if not isinstance(state, dict):
+                return {}
+            if not isinstance(state.get("replayed"), dict):
+                state["replayed"] = {}  # damaged: precompile everything again
+            return state
         except (OSError, ValueError):
             return {}
 

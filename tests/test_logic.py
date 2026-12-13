@@ -585,6 +585,45 @@ class TestPresentMonCsv(unittest.TestCase):
         self.assertEqual(result["p95_frame_ms"], 16.0)
 
 
+class TestAddModZip(unittest.TestCase):
+    """Adding ZIP mods: wrapper folders unwrap, damaged ZIPs leave nothing behind."""
+
+    def test_unwrap_and_damaged(self):
+        import time
+        import zipfile
+        from goop_app import mods_saves
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        mods = os.path.join(root, "mods")
+        os.makedirs(mods)
+        wrap, flat, bad = (os.path.join(root, n) for n in ("Wrap.zip", "Flat.zip", "Bad.zip"))
+        with zipfile.ZipFile(wrap, "w") as z:
+            z.writestr("Wrap/Wrap", "x")  # same name as its folder
+            z.writestr("Wrap/b.txt", "y")
+        with zipfile.ZipFile(flat, "w") as z:
+            z.writestr("a.asi", "x")
+        with open(bad, "wb") as handle:
+            handle.write(b"PK\x03\x04garbage")
+        fake = types.SimpleNamespace(_mods_busy=False, _safe_extract_zip=Installing._safe_extract_zip,
+                                     _mods_dirs=lambda: (mods, mods + " (disabled)"), log=lambda m: None,
+                                     _ui_call=lambda f: f(), refresh_mods=lambda: None)
+        errors = []
+        patches = {"askopenfilenames": (mods_saves.filedialog, lambda **k: [wrap, flat, bad]),
+                   "askyesnocancel": (mods_saves.messagebox, lambda *a, **k: True),
+                   "showerror": (mods_saves.messagebox, lambda *a, **k: errors.append(a))}
+        for name, (module, func) in patches.items():
+            self.addCleanup(setattr, module, name, getattr(module, name))
+            setattr(module, name, func)
+        ModsAndSaves.add_mods(fake)
+        deadline = time.time() + 10
+        while fake._mods_busy and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(sorted(os.listdir(mods)), ["Flat", "Wrap"])
+        self.assertEqual(sorted(os.listdir(os.path.join(mods, "Wrap"))), ["Wrap", "b.txt"])
+        self.assertEqual(os.listdir(os.path.join(mods, "Flat")), ["a.asi"])
+        self.assertEqual(len(errors), 1)
+
+
 if __name__ == "__main__":
     try:
         unittest.main()

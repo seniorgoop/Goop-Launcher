@@ -6,6 +6,7 @@ import os
 import shutil
 import stat
 import subprocess
+import tempfile
 import threading
 import zipfile
 from datetime import datetime
@@ -197,12 +198,22 @@ class ModsAndSaves:
         names = sorted(sets, key=str.casefold)
         if not names:
             return
-        choice = self._goop_dialog("Delete a mod set", "Which set? Your mods stay as they are.", tuple(names[:5]) + ("Cancel",),
-                                   default=len(names[:5]), cancel=len(names[:5]))
-        if choice < len(names[:5]):
-            del sets[names[choice]]
+        if len(names) <= 5:  # the dialog holds at most 5 choices
+            choice = self._goop_dialog("Delete a mod set", "Which set? Your mods stay as they are.", tuple(names) + ("Cancel",),
+                                       default=len(names), cancel=len(names))
+            match = names[choice] if choice < len(names) else None
+        else:
+            typed = " ".join((self._ask_text("Delete a mod set", "Type the name of the set to delete. Your mods stay as they are.") or "").split())
+            if not typed:
+                return
+            match = next((name for name in names if name.casefold() == typed.casefold()), None)
+            if match is None:
+                messagebox.showwarning("Mod sets", f"There is no set called “{typed}”.")
+                return
+        if match is not None:
+            del sets[match]
             self._save_mod_sets(sets)
-            self.log(f"🗑 Deleted mod set “{names[choice]}”.")
+            self.log(f"🗑 Deleted mod set “{match}”.")
 
     def _switch_to_mod_set(self, name, mods):
         if self._mods_busy:
@@ -506,14 +517,20 @@ class ModsAndSaves:
                         target = os.path.join(mods_folder, os.path.splitext(name)[0])
                         if os.path.lexists(target):
                             raise RuntimeError(f"{os.path.basename(target)} already exists in the mods folder")
-                        self._safe_extract_zip(source, target)
-                        # Many archives wrap everything in one folder; unwrap it.
-                        inner = [entry for entry in os.listdir(target) if not entry.startswith("__MACOSX")]
-                        if len(inner) == 1 and os.path.isdir(os.path.join(target, inner[0])):
-                            wrapper = os.path.join(target, inner[0])
-                            for entry in os.listdir(wrapper):
-                                os.replace(os.path.join(wrapper, entry), os.path.join(target, entry))
-                            os.rmdir(wrapper)
+                        # Unpack into a hidden folder first: a damaged ZIP leaves nothing behind.
+                        staging = tempfile.mkdtemp(prefix='.goop-add-', dir=mods_folder)
+                        try:
+                            self._safe_extract_zip(source, staging)
+                            # Many archives wrap everything in one folder; unwrap it.
+                            inner = [entry for entry in os.listdir(staging) if not entry.startswith("__MACOSX")]
+                            if len(inner) == 1 and os.path.isdir(os.path.join(staging, inner[0])):
+                                content = os.path.join(staging, inner[0])
+                            else:
+                                content = staging
+                                os.chmod(staging, 0o755)  # mkdtemp makes it private
+                            os.replace(content, target)
+                        finally:
+                            shutil.rmtree(staging, ignore_errors=True)
                     else:
                         target = os.path.join(mods_folder, name)
                         if os.path.lexists(target):
@@ -525,6 +542,8 @@ class ModsAndSaves:
                     added.append(os.path.basename(target))
                     self.log(f"🧩 Added mod: {os.path.basename(target)}")
                 except Exception as exc:
+                    if isinstance(exc, (zipfile.BadZipFile, EOFError)):
+                        exc = "the ZIP is damaged or not really a ZIP. Try downloading it again."
                     self.log(f"❌ Could not add {name}: {exc}")
                     self._ui_call(lambda n=name, e=str(exc): messagebox.showerror("Could not add mod", f"{n}: {e}"))
 
