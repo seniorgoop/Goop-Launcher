@@ -68,6 +68,25 @@ check("process groups: see and stop a running program", alive and stopped, f"ali
 link = os.path.join(work, "shortcut test", "Goop Launcher.lnk")
 problem = system.create_windows_shortcut(link, sys.executable, '"x.py"', root, os.path.join(root, "assets", "goop_logo_256.png"))
 check("Start menu shortcut can be made", not problem and os.path.isfile(link), problem)
+# Performance readers: a program that starts a busy child holding about 80 MB.
+busy = "import time; block = bytearray(80 * 1024 * 1024); end = time.time() + 20\nwhile time.time() < end: pass"
+parent = subprocess.Popen([sys.executable, "-c", f"import subprocess, sys; subprocess.run([sys.executable, '-c', {busy!r}])"],
+                          **system.new_group_kwargs())
+time.sleep(4)
+cpu_before, tree_before = system.windows_cpu_counters(), system.windows_process_tree_metrics(parent.pid)
+time.sleep(2)
+cpu_after, tree_after = system.windows_cpu_counters(), system.windows_process_tree_metrics(parent.pid)
+system.signal_group(parent.pid, "kill")
+check("CPU time can be read", cpu_before and cpu_after and cpu_after[0] > cpu_before[0] >= cpu_before[1] >= 0,
+      f"{cpu_before} -> {cpu_after}")
+used, total, percent = system.windows_memory()
+check("RAM use can be read", total and 0 < used <= total and 0 < percent <= 100, f"{used}/{total} ({percent})")
+game_cpu = None
+if tree_before[0] is not None and tree_after[0] is not None and cpu_after and cpu_before:
+    game_cpu = (tree_after[0] - tree_before[0]) / (cpu_after[0] - cpu_before[0]) * (os.cpu_count() or 1) * 100
+check("a started program's CPU and RAM include what it starts",
+      game_cpu is not None and game_cpu > 50 and (tree_after[1] or 0) > 80 * 1024 * 1024,
+      f"cpu={game_cpu and round(game_cpu)}% of a core, memory={tree_after[1]}")
 vendor = system.windows_gpu_vendor()
 check("graphics card maker can be read", isinstance(vendor, str), vendor or "(none on this machine)")
 roots = system.windows_game_search_roots(root)

@@ -16,7 +16,7 @@ from goop_app.common import (
     MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS,
     SESSIONS_DIR,
 )
-from goop_app.system import open_path
+from goop_app.system import IS_WINDOWS, open_path, windows_cpu_counters, windows_memory, windows_process_tree_metrics
 
 
 class Metrics:
@@ -38,6 +38,8 @@ class Metrics:
 
     @staticmethod
     def _read_cpu_counters():
+        if IS_WINDOWS:
+            return windows_cpu_counters()
         try:
             with open("/proc/stat", "r", encoding="ascii") as handle:
                 fields = handle.readline().split()
@@ -51,6 +53,8 @@ class Metrics:
             return None
 
     def _read_memory_metrics(self):
+        if IS_WINDOWS:
+            return windows_memory()
         values = {}
         try:
             with open("/proc/meminfo", "r", encoding="ascii") as handle:
@@ -73,6 +77,8 @@ class Metrics:
     def _read_process_group_metrics(self, pgid):
         if not pgid:
             return None, None
+        if IS_WINDOWS:
+            return windows_process_tree_metrics(pgid)  # pgid is the started program's PID there
         ticks = 0
         rss_pages = 0
         found = False
