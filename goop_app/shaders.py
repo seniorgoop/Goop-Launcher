@@ -318,7 +318,7 @@ class Shaders:
                 "pending": self._pending_recordings(),
                 "last": self._load_shader_state().get("last_precompile"),
             }
-            info["recording_bytes"] = sum(os.path.getsize(path) for path in info["recordings"] if os.path.exists(path))
+            info["recording_bytes"] = sum((self._file_signature(path) or [0])[0] for path in info["recordings"])  # [size, mtime]; None if gone
 
             def done():
                 self._shader_info = info

@@ -724,8 +724,13 @@ class PlayPage:
         except OSError:
             stamp = None
         if getattr(self, "_backup_scan", (object(),))[0] != stamp:
-            backups = glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "*.zip")) if stamp is not None else []
-            self._backup_scan = (stamp, max((os.path.getmtime(path) for path in backups), default=None))
+            times = []
+            for path in glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "*.zip")) if stamp is not None else []:
+                try:
+                    times.append(os.path.getmtime(path))
+                except OSError:
+                    pass  # an old backup pruned while we looked
+            self._backup_scan = (stamp, max(times, default=None))
         newest = self._backup_scan[1]
         items = self.benchmark_history_items or []
         last = dict(items[0]) if items else None
@@ -823,7 +828,7 @@ class PlayPage:
         # Short on purpose: the card can be narrow. Whole hours once past one hour.
         short = f"{int(total // 3600)}h" if total >= 3600 else self._short_duration(total)
         self.play_total_label.configure(text=f"{short} total" if total else "")
-        key = tuple(item.get("path") for item in items[:1])
+        key = tuple(item.get("path") for item in items)  # all of them: the trend compares with an older one
         if key == self._play_sessions_key:
             return
         self._play_sessions_key = key
