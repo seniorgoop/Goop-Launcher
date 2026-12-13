@@ -16,6 +16,7 @@ from goop_app.mods_saves import ModsAndSaves  # noqa: E402
 from goop_app.ports import PortsPage  # noqa: E402
 from goop_app.settings import SettingsAndLog  # noqa: E402
 from goop_app.install import Installing  # noqa: E402
+from goop_app.launch import Launching  # noqa: E402
 from goop_app.controller import Controller  # noqa: E402
 from goop_app.updates import Updates  # noqa: E402
 from goop_app.winports import WindowsPorts  # noqa: E402
@@ -75,10 +76,9 @@ from goop_app.goo import (
 )
 from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
 from goop_app.system import link_folder
-from goop_app.system import OS_NAME
 
 
-class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
+class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
     def __init__(self):
         _install_goo_skin()
         _install_auto_scrollbars()
@@ -86,7 +86,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         _resolve_fonts(self)
         _install_pixel_text()
 
-        self.title(f"Goop Launcher V{GOOP_VERSION} - GTA VI {OS_NAME} Hub")
+        self.title("Goop Launcher")
         self.geometry("1240x860")
         self.minsize(980, 660)
         self.configure(fg_color=BLACK)

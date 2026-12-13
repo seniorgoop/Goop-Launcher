@@ -13,7 +13,8 @@ from goop_app.updates import Updates  # noqa: E402
 from goop_app.controller import Controller  # noqa: E402
 from goop_app.settings import SettingsAndLog as Settings  # noqa: E402
 from goop_app.performance import PerformancePage  # noqa: E402
-from goop_app.install import Installing  # noqa: E402
+from goop_app.launch import Launching  # noqa: E402
+from goop_app.troubleshoot import _last_output_lines  # noqa: E402
 from goop_app.mods_saves import ModsAndSaves  # noqa: E402
 from goop_app.setup import SetupPage  # noqa: E402
 
@@ -100,7 +101,7 @@ class TestSecondFeatureRound(unittest.TestCase):
         with open(exe, "wb") as handle:
             handle.write(b"a")
         state = types.SimpleNamespace(GAME_STATE_FILE=os.path.join(self.dir, "state", "game_version.json"))
-        check = lambda: Installing._game_was_updated(state, exe)
+        check = lambda: Launching._game_was_updated(state, exe)
         self.assertEqual((check(), check()), (False, False))  # first Play just remembers it
         with open(exe, "ab") as handle:
             handle.write(b"b")
@@ -362,8 +363,20 @@ class TestUpdatesCheckLarpUpdate(unittest.TestCase):
         def raise_os(url):
             raise OSError("network")
         fake = self._make_fake("v1.3.0", http_json_func=raise_os)
+        retries = []
+        fake._retry_update_check = retries.append
         Updates._check_larp_update(fake, "v1.1.12", "stable")
         self.assertFalse(hasattr(fake, "_port_update"))
+        self.assertEqual(retries, ["_start_port_update_check"])  # offline: look again later
+
+
+class TestCrashOutput(unittest.TestCase):
+    """The game's last lines shown in the crash dialog."""
+
+    def test_last_lines_are_cleaned(self):
+        lines = ["starting", "", "\x1b[31merror: no vulkan device\x1b[0m", "-----", "   ", "x" * 200, None]
+        self.assertEqual(_last_output_lines(lines, count=2, width=10), ["error: no…", "xxxxxxxxxx…"])
+        self.assertEqual(_last_output_lines(None), [])
 
 
 class TestXInput(unittest.TestCase):

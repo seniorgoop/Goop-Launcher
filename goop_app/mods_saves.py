@@ -721,7 +721,8 @@ class ModsAndSaves:
         finally:
             if os.path.exists(temp):
                 os.remove(temp)
-        kept = {"auto": self.AUTO_BACKUPS_KEPT, "playing": self.PLAY_BACKUPS_KEPT}.get(kind)
+        kept = {"auto": self.AUTO_BACKUPS_KEPT, "before-update": self.AUTO_BACKUPS_KEPT,
+                "playing": self.PLAY_BACKUPS_KEPT}.get(kind)
         if kept:
             def age(path):  # oldest first; names alone misorder "-2" copies made in the same second
                 try:
@@ -829,13 +830,14 @@ class ModsAndSaves:
                         break
             saves.sort(key=lambda item: item["modified"], reverse=True)
             backups = []
-            labels = {"auto": "Automatic", "playing": "While playing", "manual": "Manual", "before-restore": "Before restore"}
+            labels = {"auto": "Automatic", "playing": "While playing", "manual": "Manual", "before-restore": "Before restore",
+                      "before-update": "Before update"}
             for path in glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "*.zip")):
                 try:
                     info = os.stat(path)
                 except OSError:
                     continue
-                kind = next((key for key in ("before-restore", "manual", "auto", "playing") if os.path.basename(path).startswith(key + "-")), "manual")
+                kind = next((key for key in ("before-restore", "before-update", "manual", "auto", "playing") if os.path.basename(path).startswith(key + "-")), "manual")
                 when = datetime.fromtimestamp(info.st_mtime)
                 try:
                     with zipfile.ZipFile(path) as archive:

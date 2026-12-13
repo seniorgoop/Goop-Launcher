@@ -41,6 +41,24 @@ from goop_app.system import IS_LINUX, IS_WINDOWS
 from goop_app.system import OS_NAME
 
 
+
+def _last_output_lines(lines, count=4, width=90):
+    """The game's last few real lines of output, cleaned up for a dialog."""
+    if not lines:
+        return []
+    ansi_escape = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
+    filtered = []
+    for line in lines:
+        if line is None:
+            continue
+        stripped = ansi_escape.sub('', line).strip()
+        if not stripped or not re.search(r'\w', stripped):
+            continue
+        if len(stripped) > width:
+            stripped = stripped[:width].rstrip() + '…'
+        filtered.append(stripped)
+    return filtered[-count:]
+
 class Troubleshoot:
     def build_compatibility_view(self, view):
         """Setup > Troubleshoot: system checks and the plain-English error explainer."""
@@ -471,9 +489,10 @@ class Troubleshoot:
         else:
             self.log("🔎 No known error signature matched that run. Click Diagnose to review the output, and look for the first error before the failure.")
         if not (getattr(self, "_cli_launch", False) and LAUNCH_OPTIONS["exit_on_close"]):  # Goop is about to close then
-            self._ui_call(lambda: self._show_crash_help(findings))
+            tail = _last_output_lines(lines)
+            self._ui_call(lambda: self._show_crash_help(findings, tail=tail))
 
-    def _show_crash_help(self, findings, waited=0):
+    def _show_crash_help(self, findings, waited=0, tail=None):
         """Right after a crash: what went wrong and what to try, in plain words."""
         if waited == 0:  # Goop may be hidden or behind the game's window: say so outside Goop too
             self._notify_if_away("GTA VI closed unexpectedly",
@@ -484,7 +503,7 @@ class Troubleshoot:
             return
         if hidden or self._pad_overlay_open():
             if waited < 600 and not self.closing:  # wait until Goop is back on screen
-                self.after(1000, lambda: self._show_crash_help(findings, waited + 1))
+                self.after(1000, lambda: self._show_crash_help(findings, waited + 1, tail))
             return
         if findings:
             tips = "\n\n".join(f"• {item['title']}\n   {item['actions'][0]}" for item in findings[:2])
@@ -492,6 +511,8 @@ class Troubleshoot:
         else:
             message = ("Goop didn't recognize the error. Run checks looks for missing or broken parts, "
                        "and the activity log has the game's last messages.")
+            if tail:
+                message += "\n\nThe last thing the game said:\n\n" + "\n".join(tail)
         choice = self._goop_dialog("The game crashed", message, ("See details", "Run checks", "Close"), default=0, cancel=2)
         if choice == 0:
             self.diagnose_console_log()

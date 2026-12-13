@@ -35,10 +35,10 @@ from goop_app.common import (
     _blend,
     _pixel_font,
 )
+from goop_app.goo_pal import GooPal
 from goop_app.goo import (
     ANIM_DT,
     GooCel,
-    GooPal,
 )
 
 

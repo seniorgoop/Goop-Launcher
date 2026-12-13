@@ -41,10 +41,10 @@ from goop_app.common import (
     WARNING,
     _pixel_font,
 )
+from goop_app.goo_pal import GooPal
 from goop_app.goo import (
     GooButton,
     GooMarker,
-    GooPal,
     SpeechBubble,
     _mix_rgb,
     _rgb_tuple,

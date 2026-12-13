@@ -18,6 +18,17 @@ from goop_app.common import LARP_PRESET
 
 
 class Updates:
+    UPDATE_RETRY_MS = 15 * 60 * 1000  # offline at start: look again this much later
+    UPDATE_RETRIES = 3
+
+    def _retry_update_check(self, start):
+        """A check couldn't reach the internet: try again a bit later, a few times at most. Worker thread."""
+        tries = getattr(self, "_update_retries", {})
+        self._update_retries = tries
+        tries[start] = tries.get(start, 0) + 1
+        if tries[start] <= self.UPDATE_RETRIES:
+            self._ui_call(lambda: self.after(self.UPDATE_RETRY_MS, getattr(self, start)))
+
     # ---------- Port update notice ----------
     def _start_port_update_check(self):
         """Look for a newer version of the installed port, once per start (on the UI thread)."""
@@ -38,9 +49,11 @@ class Updates:
         try:
             releases = self._http_json(LARP_RELEASES_API)
             release, asset = self._select_larp_release(releases if isinstance(releases, list) else [], channel)
+        except OSError:
+            return self._retry_update_check("_start_port_update_check")  # offline: that's normal, no need to log it
         except Exception:
             _note_error()
-            return  # offline or GitHub busy: try again next start
+            return  # GitHub sent something odd: try again next start
         if not release or not asset:
             return
         tag = release.get("tag_name") or release.get("name") or ""
@@ -56,6 +69,8 @@ class Updates:
                                     env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
         except (OSError, subprocess.SubprocessError):
             return
+        if remote.returncode != 0:
+            return self._retry_update_check("_start_port_update_check")  # probably offline
         newest = remote.stdout.split()[0] if remote.returncode == 0 and remote.stdout.split() else ""
         if local.returncode == 0 and newest and newest != local.stdout.strip():
             self._port_update = {"port": choice, "version": "A new version", "kind": "git"}
@@ -70,10 +85,24 @@ class Updates:
                 return self.log("⚠️ Something else is running. Try the port update when it's done.")
         self.switch_view("🧰 Setup", section="port")
         self._port_update = None  # the install below shows its own progress and result
-        if update["kind"] == "release":
-            self.auto_setup_selected_port()  # installs the newest release next to the old one
-        else:
-            self.install_runner()  # git pull
+
+        def install():
+            if update["kind"] == "release":
+                self.auto_setup_selected_port()  # installs the newest release next to the old one
+            else:
+                self.install_runner()  # git pull
+
+        def backup_then_install():
+            """Keep a copy of the saves first, in case the new version treats them differently."""
+            try:
+                backup = self.backup_saves("before-update", note=f"Before {update['port']} {update['version']}")
+                if backup:
+                    self.log(f"💾 Saves backed up before the update: {os.path.basename(backup)}")
+            except Exception as exc:
+                self.log(f"⚠️ Couldn't back up saves before the update: {exc}")
+            self._ui_call(install)
+
+        threading.Thread(target=backup_then_install, daemon=True).start()
 
     # ---------- Goop update notice ----------
     def _start_update_check(self):
@@ -91,7 +120,7 @@ class Updates:
         """Runs in a thread at startup: fetch quietly and count commits Goop doesn't have yet."""
         try:
             if self._git("fetch", "--quiet").returncode != 0:
-                return  # offline or no access: stay quiet
+                return self._retry_update_check("_start_update_check")  # offline or no access: stay quiet
             result = self._git("rev-list", "--count", "HEAD..@{u}")
             count = int(result.stdout.strip() or 0) if result.returncode == 0 else 0
         except (OSError, ValueError, subprocess.SubprocessError):
