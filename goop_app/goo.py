@@ -286,6 +286,8 @@ def _goo_queue_segmented(seg):
 def _goo_skin_paint(widget, fill, border_color=None, border_width=0):
     try:
         canvas = widget._canvas
+        if not canvas.winfo_exists():
+            return  # the widget was closed before this repaint ran
         mode = widget._apply_appearance_mode
         bg = mode(widget._bg_color)
         border = mode(border_color) if border_width and border_color and border_color != "transparent" else None
