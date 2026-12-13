@@ -204,7 +204,7 @@ After that, open Goop from the Start menu.
 <table>
   <tr>
     <td width="50%" valign="top"><b>Play</b><br>One <b>Play</b> button that starts the game with all your settings, and <b>Stop</b> to close it. <b>Quick settings</b> for console, resolution and graphics, your <b>GTA VI screenshots</b> (only ones taken while playing), <b>Last session</b> stats and a <b>Next up</b> list, like backing up your saves. An <b>activity log</b> explains what Goop is doing in plain language (Ctrl+L).</td>
-    <td width="50%" valign="top"><b>Easy setup</b><br>First-time setup walks you through the game and a port, with green dots for what's done. <b>Find automatically</b> searches your drives for the game. Goop downloads, updates and builds the port for you.</td>
+    <td width="50%" valign="top"><b>Easy setup</b><br>First-time setup walks you through the game and a port, with green dots for what's done. <b>Find automatically</b> searches your drives for the game. Goop downloads, updates and builds the port for you, checks there's enough free space first, and picks a graphics preset that suits your card.</td>
   </tr>
   <tr>
     <td valign="top"><b>Proton or Wine</b><br>Picks up installed Proton versions (including GE-Proton), creates a Wine prefix in one click and launches through UMU. Native, Wine, script, PowerShell and Python launch methods are also available.</td>
@@ -212,14 +212,14 @@ After that, open Goop from the Start menu.
   </tr>
   <tr>
     <td valign="top"><b>Less stutter</b><br>A dedicated <b>shader cache</b> with a size limit you choose, optional <b>shader precompiling</b> with Valve's Fossilize, <b>GameMode</b> support and an <b>NTSYNC check</b> after the game starts.</td>
-    <td valign="top"><b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, stutters, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. Each session says <b>what changed since the one before</b> (Proton, upscaler, port version, driver…) and how much your FPS moved. Your <b>total play time</b> sits above the list. Goop also tells you which setting has <b>run best for you</b>, and you can <b>label</b> or <b>delete</b> sessions. FPS comes from <b>MangoHud</b> (<b>PresentMon</b> on Windows).</td>
+    <td valign="top"><b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, stutters, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. Each session says <b>what changed since the one before</b> (Proton, upscaler, port version, driver…) and how much your FPS moved. Your <b>total play time</b> sits above the list. Goop also tells you which setting has <b>run best for you</b>, and you can <b>label</b>, <b>copy</b> (a short summary for asking for help) or <b>delete</b> sessions. FPS comes from <b>MangoHud</b> (<b>PresentMon</b> on Windows).</td>
   </tr>
   <tr>
-    <td valign="top"><b>Mods and saves</b><br>Add, switch off, search and remove mods. <b>Back up your saves</b> with one click (with an optional note, like “before the final mission”) or automatically on every Play, and <b>restore</b> any earlier backup.</td>
+    <td valign="top"><b>Mods and saves</b><br>Add, switch off, search and remove mods, and save <b>mod sets</b> to switch between in one pick. <b>Back up your saves</b> with one click (with an optional note, like “before the final mission”) or automatically on every Play and every 30 minutes while you play, and <b>restore</b> any earlier backup.</td>
     <td valign="top"><b>Ports</b><br>A live <b>Port status</b> board from <a href="https://portwatch-vi.xyz/">PortWatch</a>: which ports are playable right now, how many testers say they work, and Linux FPS where enough people reported it.</td>
   </tr>
   <tr>
-    <td valign="top"><b>Troubleshooting</b><br><b>Run checks</b> tests game files, port, Proton/UMU, Vulkan, audio, GameMode, MangoHud, Fossilize and NTSYNC, with a fix for every problem. If the game crashes, Goop tells you <b>what probably went wrong</b> right away, with a pop-up if Goop isn't in front. <b>Explain an error message</b> tells you what an error means and whether it matters.</td>
+    <td valign="top"><b>Troubleshooting</b><br><b>Run checks</b> tests game files, port, Proton/UMU, Vulkan, audio, GameMode, MangoHud, Fossilize and NTSYNC, with a fix for every problem. If the game crashes, Goop tells you <b>what probably went wrong</b> right away, with a pop-up if Goop isn't in front. After a game update, Goop warns you before you play, since ports often need an update too. <b>Explain an error message</b> tells you what an error means and whether it matters.</td>
     <td valign="top"><b>Light on your PC</b><br><b>Minimize Goop while playing</b> is on by default. Animations run only while Goop is on screen and focused, so it uses no CPU while you play. A diagnostic report export strips your home folder path.</td>
   </tr>
   <tr>
