@@ -11,7 +11,7 @@
   <img alt="Tested on Fedora" src="https://img.shields.io/badge/tested%20on-Fedora-b4e430?labelColor=1c2216">
   <img alt="Python 3" src="https://img.shields.io/badge/Python-3-b4e430?labelColor=1c2216">
   <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-b4e430?labelColor=1c2216"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-b4e430?labelColor=1c2216"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-b4e430?labelColor=1c2216"></a>
 </p>
 
 <p align="center">
@@ -337,4 +337,4 @@ Goop Launcher is an independent, unofficial fan project made for fun. It has no 
 
 ## License
 
-Goop Launcher is released under the [MIT License](LICENSE). The bundled pixel fonts in `assets/fonts` keep their own [SIL Open Font License](assets/fonts/OFL.txt).
+Copyright (c) 2026 seniorgoop. Goop Launcher is released under the [GNU General Public License v3.0](LICENSE): you can use, share and change it, and if you share a changed version, you must share its source code under the same license. The bundled pixel fonts in `assets/fonts` keep their own [SIL Open Font License](assets/fonts/OFL.txt).
