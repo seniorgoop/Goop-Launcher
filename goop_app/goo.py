@@ -338,12 +338,19 @@ def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=N
         inset_x = 2.0 + 0.8 * (1 - swell)
         inset_y = 2.0 + 0.5 * (1 - swell) + 0.5 * squash
         body_bottom = rows - 2.0 - 0.5 * (1 - swell)
+    # Center the body on the pixel grid so its top and bottom round off the same way.
+    body_bottom = round(inset_y + body_bottom) - inset_y
     draw.rounded_rectangle((inset_x * ss, inset_y * ss, (cols - inset_x) * ss, body_bottom * ss),
                            radius=max(0.5, (body_bottom - inset_y) / 2) * ss, fill=255)
     # The body stays even on every side at every hover step: mirror it (plain pills both ways).
     soft = ImageChops.lighter(soft, soft.transpose(Image.FLIP_LEFT_RIGHT))
     if not drips:
         soft = ImageChops.lighter(soft, soft.transpose(Image.FLIP_TOP_BOTTOM))
+    else:
+        # Same curve on top as on the bottom: mirror just the body band (drips go below it).
+        box = (0, int(inset_y * ss), soft.width, int(math.ceil(body_bottom * ss)))
+        band = soft.crop(box)
+        soft.paste(ImageChops.lighter(band, band.transpose(Image.FLIP_TOP_BOTTOM)), box[:2])
     draw = ImageDraw.Draw(soft)
     # Drips at uneven spots, each its own size; every button (seed) gets its own pattern.
     rng = random.Random(seed * 7919 + cols * 31 + rows)
