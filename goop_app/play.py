@@ -1029,8 +1029,8 @@ class PlayPage:
                 thumbs = []
                 for _mtime, path in chosen:
                     big = self._shot_thumbnail(path, big_w, big_h)
-                    small = self._shot_thumbnail(path, small_w, small_h)
-                    if big and small:
+                    small = self._shot_thumbnail(path, small_w, small_h) if small_h else None  # no strip: no thumbnails
+                    if big and (small or not small_h):
                         thumbs.append((path, big, small))
                 self._ui_call(lambda: self._render_shots(key, thumbs, big_w, big_h, small_h))
             finally:
@@ -1080,7 +1080,11 @@ class PlayPage:
             return
         self.play_shot_big.configure(text="", cursor="hand2")
         for index, (path, big, small) in enumerate(thumbs):
-            big_img, small_img = tkinter.PhotoImage(data=big), tkinter.PhotoImage(data=small)
+            big_img = tkinter.PhotoImage(data=big)
+            if not small:
+                self._shot_thumbs.append((path, big_img, None, None))
+                continue
+            small_img = tkinter.PhotoImage(data=small)
             cell = tkinter.Label(self.play_shots_grid, image=small_img, bg=CARD_BG, borderwidth=0, cursor="hand2",
                                  highlightthickness=2, highlightbackground=CARD_BORDER)
             cell.grid(row=0, column=index, padx=4)
@@ -1096,7 +1100,8 @@ class PlayPage:
         self._shot_featured = path
         self.play_shot_big.configure(image=big_img)
         for other, (_p, _b, _s, cell) in enumerate(self._shot_thumbs):
-            cell.configure(highlightbackground=ACCENT if other == index else CARD_BORDER)
+            if cell is not None:
+                cell.configure(highlightbackground=ACCENT if other == index else CARD_BORDER)
 
     # ==================== SHADER PRE-COMPILER ====================
     # How it works (the same approach Steam uses on Linux):

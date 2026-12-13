@@ -219,7 +219,9 @@ class Controller:
                 if get_state(slot, ctypes.byref(state)) != 0:
                     next_check[slot] = now + 3
                     if slot in last:
-                        del last[slot]
+                        for code, direction in last.pop(slot)[1].items():
+                            if direction:  # unplugged mid-hold: no release comes, so stop the repeat here
+                                self._ui_call(lambda c=code: self._gamepad_axis(c, 0))
                         name = self._gamepads.pop(slot, None)
                         if name and not self.closing:
                             self._ui_call(lambda n=name: self.log(f"🎮 {n} disconnected."))
@@ -272,6 +274,9 @@ class Controller:
             pass  # unplugged
         finally:
             handle.close()
+            for code, direction in held.items():
+                if direction:  # unplugged mid-hold: no release comes, so stop the repeat here
+                    self._ui_call(lambda c=code: self._gamepad_axis(c, 0))
             name = self._gamepads.pop(path, None)
             if name and not self.closing:
                 self._ui_call(lambda: self.log(f"🎮 {name} disconnected."))

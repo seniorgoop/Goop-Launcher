@@ -555,8 +555,27 @@ class TestXInput(unittest.TestCase):
             ("axis", 0x01, -1),
             ("axis", 0x10, 1),
             ("axis", 0x01, 0),
+            ("axis", 0x10, 0),  # unplugged with D-pad right held: released, so the highlight stops
             ("log", "🎮 Xbox controller 1 disconnected."),
         ])
+
+
+class TestLinuxPadUnplug(unittest.TestCase):
+    """The Linux controller reader: a direction held while the pad disconnects gets released."""
+
+    def test_held_direction_released(self):
+        import struct
+        calls = []
+        pad = types.SimpleNamespace(closing=False, _gamepads={"/dev/input/js9": "Pad"},
+                                    _ui_call=lambda func: func(), log=lambda text: calls.append(("log", text)),
+                                    _gamepad_button=lambda code: calls.append(("button", code)),
+                                    _gamepad_axis=lambda code, d: calls.append(("axis", code, d)))
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, struct.pack("IhBB", 0, 32767, 0x02, 0))  # axis 0 pushed right, then unplugged
+        os.close(write_fd)
+        axis_codes = bytes([0x10] + [0] * 63)
+        Controller._gamepad_read_loop(pad, "/dev/input/js9", os.fdopen(read_fd, "rb", buffering=0), axis_codes, (0,) * 512)
+        self.assertEqual(calls, [("axis", 0x10, 1), ("axis", 0x10, 0), ("log", "🎮 Pad disconnected.")])
 
 
 class TestPresentMonCsv(unittest.TestCase):
