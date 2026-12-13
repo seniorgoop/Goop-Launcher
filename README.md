@@ -168,6 +168,20 @@ Goop also runs on Windows 10 and 11, with ports made for Windows: LarpCity, Vodk
 
 MangoHud's in-game FPS overlay has no Windows version Goop can start; the Steam overlay or your graphics driver's overlay (AMD Adrenalin, NVIDIA app) can show FPS instead. The Performance page shows graphics card temperature for NVIDIA cards only, because Windows doesn't report it for other cards.
 
+1. Download Goop. With [Git for Windows](https://git-scm.com/download/win) installed:
+
+   ```powershell
+   git clone https://github.com/seniorgoop/Goop-Launcher.git $HOME\Goop
+   ```
+
+   No Git? Click **Code → Download ZIP** on this page and extract it wherever you like. Updates inside Goop only work if you used Git.
+2. Open the Goop folder and double-click **Install Goop.cmd**. It installs Python if you don't have it, adds the two libraries Goop needs, puts Goop in your Start menu and opens it. If Windows shows "Windows protected your PC", click **More info → Run anyway**.
+
+After that, open Goop from the Start menu.
+
+<details>
+<summary>Prefer to set it up by hand?</summary>
+
 1. Install Python 3 from [python.org](https://www.python.org/downloads/windows/). In the installer, tick **Add python.exe to PATH**. Keep **tcl/tk and IDLE** ticked; it is on by default.
 2. Open **PowerShell** and install the two libraries Goop needs:
 
@@ -175,20 +189,15 @@ MangoHud's in-game FPS overlay has no Windows version Goop can start; the Steam 
    py -m pip install customtkinter pillow
    ```
 
-3. Download Goop. With [Git for Windows](https://git-scm.com/download/win) installed:
-
-   ```powershell
-   git clone https://github.com/seniorgoop/Goop-Launcher.git $HOME\Goop
-   ```
-
-   No Git? Click **Code → Download ZIP** on this page and extract it wherever you like. Updates inside Goop only work if you used Git.
-4. Start Goop:
+3. Start Goop:
 
    ```powershell
    py $HOME\Goop\GoopLauncher.py
    ```
 
-After the first start, **Settings → Launch → Add to Start menu** lets you open Goop from the Start menu, without a console window.
+4. In Goop, **Settings → Launch → Add to Start menu** lets you open Goop from the Start menu, without a console window.
+
+</details>
 
 ## Features
 
@@ -203,14 +212,14 @@ After the first start, **Settings → Launch → Add to Start menu** lets you op
   </tr>
   <tr>
     <td valign="top"><b>Less stutter</b><br>A dedicated <b>shader cache</b> with a size limit you choose, optional <b>shader precompiling</b> with Valve's Fossilize, <b>GameMode</b> support and an <b>NTSYNC check</b> after the game starts.</td>
-    <td valign="top"><b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, stutters, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. Each session says <b>what changed since the one before</b> (Proton, upscaler, port version, driver…). Goop also tells you which setting has <b>run best for you</b>, and you can <b>label</b> or <b>delete</b> sessions. FPS comes from <b>MangoHud</b>.</td>
+    <td valign="top"><b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, stutters, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. Each session says <b>what changed since the one before</b> (Proton, upscaler, port version, driver…) and how much your FPS moved. Your <b>total play time</b> sits above the list. Goop also tells you which setting has <b>run best for you</b>, and you can <b>label</b> or <b>delete</b> sessions. FPS comes from <b>MangoHud</b> (<b>PresentMon</b> on Windows).</td>
   </tr>
   <tr>
-    <td valign="top"><b>Mods and saves</b><br>Add, switch off, search and remove mods. <b>Back up your saves</b> with one click or automatically on every Play, and <b>restore</b> any earlier backup.</td>
+    <td valign="top"><b>Mods and saves</b><br>Add, switch off, search and remove mods. <b>Back up your saves</b> with one click (with an optional note, like “before the final mission”) or automatically on every Play, and <b>restore</b> any earlier backup.</td>
     <td valign="top"><b>Ports</b><br>A live <b>Port status</b> board from <a href="https://portwatch-vi.xyz/">PortWatch</a>: which ports are playable right now, how many testers say they work, and Linux FPS where enough people reported it.</td>
   </tr>
   <tr>
-    <td valign="top"><b>Troubleshooting</b><br><b>Run checks</b> tests game files, port, Proton/UMU, Vulkan, audio, GameMode, MangoHud, Fossilize and NTSYNC, with a fix for every problem. If the game crashes, Goop tells you <b>what probably went wrong</b> right away. <b>Explain an error message</b> tells you what an error means and whether it matters.</td>
+    <td valign="top"><b>Troubleshooting</b><br><b>Run checks</b> tests game files, port, Proton/UMU, Vulkan, audio, GameMode, MangoHud, Fossilize and NTSYNC, with a fix for every problem. If the game crashes, Goop tells you <b>what probably went wrong</b> right away, with a pop-up if Goop isn't in front. <b>Explain an error message</b> tells you what an error means and whether it matters.</td>
     <td valign="top"><b>Light on your PC</b><br><b>Minimize Goop while playing</b> is on by default. Animations run only while Goop is on screen and focused, so it uses no CPU while you play. A diagnostic report export strips your home folder path.</td>
   </tr>
   <tr>
@@ -314,7 +323,7 @@ On Windows, Goop reads controllers through XInput, so Xbox controllers work righ
 
 &nbsp;
 
-**Settings → Folders** has one-click **Open** buttons for your game, port, saves, backups, mods, Wine prefix, shader cache, sessions and logs.
+**Settings → Folders** has one-click **Open** buttons for your game, port, saves, backups, mods, Wine prefix, shader cache, sessions and logs (on Windows, everything but the Wine prefix and shader cache).
 
 </details>
 

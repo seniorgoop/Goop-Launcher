@@ -26,6 +26,21 @@ jobs:
         if: always()
         timeout-minutes: 15
         run: python tests/windows_check.py windows-check
+      - name: The double-click installer sets Goop up
+        if: always()
+        shell: pwsh
+        env:
+          GOOP_NO_LAUNCH: "1"
+        run: |
+          $link = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Goop Launcher.lnk"
+          Remove-Item -LiteralPath $link -ErrorAction SilentlyContinue
+          cmd /c "`"$PWD\Install Goop.cmd`""
+          if ($LASTEXITCODE -ne 0) { throw "Install Goop.cmd exited with $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $link)) { throw "No Start menu shortcut was made" }
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          Write-Host "Shortcut: $($s.TargetPath) $($s.Arguments)"
+          if ($s.TargetPath -notlike "*pythonw.exe" -or $s.Arguments -notlike "*GoopLauncher.py*") { throw "The shortcut points somewhere else" }
+          Write-Host "ok    installer: libraries installed, Start menu shortcut made"
       - name: Keep the screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4
