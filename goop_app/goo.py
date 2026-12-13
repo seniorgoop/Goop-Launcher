@@ -418,9 +418,6 @@ def _goo_animate_pill(w):
         hovering = getattr(w, "_mouse_inside", False) and w._state == "normal"
         pressed = hovering and getattr(w, "_goo_pressed", False)
         moving = False
-        if hovering and getattr(w, "_goo_sag", 0.0) < 0.05:
-            # Drips are tucked in: pick a fresh pattern (one of a few, so frames stay cached).
-            w._goo_variant = random.choice([v for v in range(8) if v != getattr(w, "_goo_variant", 0)])
         sag_speed = 0.2 if hovering else 0.035  # drips run out quickly, then slowly pull back in (~1 s)
         for attr, target, speed in (("_goo_sag", 1.0 if hovering else 0.0, sag_speed),
                                     ("_goo_swell", 1.0 if hovering else 0.0, 0.34),
@@ -542,7 +539,12 @@ def _install_goo_skin():
     for name in ("_on_enter", "_on_leave"):
         original = getattr(ctk.CTkButton, name)
 
-        def hover(self, event=None, _original=original):
+        def hover(self, event=None, _original=original, _enter=name == "_on_enter"):
+            if _enter:
+                # Every hover drips a fresh pattern (one of a few, so frames stay cached):
+                # the old drips snap back in and the new ones run out.
+                self._goo_variant = random.choice([v for v in range(8) if v != getattr(self, "_goo_variant", 0)])
+                self._goo_sag = 0.0
             _original(self, event)
             button(self)
             if not isinstance(self.master, ctk.CTkSegmentedButton):
@@ -1022,15 +1024,12 @@ class GooButton(tkinter.Canvas):
         return self._opts["state"] != "disabled"
 
     def _set_hover(self, on):
-        if on and not self._hover:
+        if on and not self._hover and self._enabled():
             self._shuffle_drips()
         self._hover = on and self._enabled()
 
     def _shuffle_drips(self):
-        """New drip spots and sizes for this hover, but only for drips that are tucked in
-        (ones still hanging from the last hover keep their place)."""
-        if any(d["len"] > 0 for d in self._drips):
-            return
+        """New drip spots and sizes for every hover; the old drips snap back in."""
         rng = random.Random()
         spots, f = [], rng.uniform(0.1, 0.2)
         while f < 0.9:
