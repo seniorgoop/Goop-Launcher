@@ -224,7 +224,7 @@ After that, open Goop from the Start menu.
   </tr>
   <tr>
     <td valign="top"><b>Steam and updates</b><br>Add Goop to Steam with <code>--play --exit-on-close</code> for the overlay, controller settings and Remote Play. Goop checks for its own updates on startup and updates in one click. It also tells you when your <b>port has a newer version</b>.</td>
-    <td valign="top"><b>Themes and the slime pet</b><br>Five color themes: Slime, Bubblegum, Deep Sea, Ember and Royal, with a logo to match, and a <b>TV text size</b> for the couch. A grumpy little slime on the Play page reacts to your sessions and mutters to himself.</td>
+    <td valign="top"><b>Themes and the slime pet</b><br>Five color themes: Slime, Bubblegum, Deep Sea, Ember and Royal, with a logo to match, and a <b>TV text size</b> for the couch. A little slime buddy on the Play page says hi, comments on your settings and sessions, and chats now and then. Poke him once and he giggles; keep poking and he gets grumpy (don't push it).</td>
   </tr>
 </table>
 
@@ -303,7 +303,7 @@ If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` 
 
 ### Controller
 
-You can use all of Goop with a gamepad (Xbox, PlayStation, 8BitDo and most others). Press any button and a highlight appears. Move it around like on a console. Text boxes open an on-screen keyboard, menus open a list, and Browse opens a folder browser. Goop only listens while it is the window in front, so it never gets in the way of the game. Move the mouse and the highlight goes away.
+You can use all of Goop with a gamepad (Xbox, PlayStation, 8BitDo and most others). Press any button and a highlight appears. Move it around like on a console. Text boxes open an on-screen keyboard, menus open a list, and Browse opens a folder browser. Goop only listens while it is the window in front, so it never gets in the way of the game. The highlighted control acts as if the mouse were on it, so the Settings icons show their names and buttons light up. Move the mouse and the highlight goes away.
 
 On Windows, Goop reads controllers through XInput, so Xbox controllers work right away. A PlayStation or other controller works once Steam Input (with Steam open) or DS4Windows makes it look like an Xbox one.
 
