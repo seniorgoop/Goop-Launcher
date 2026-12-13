@@ -694,6 +694,8 @@ class SetupPage:
         if not auto:
             self.log("🔎 Searching for GTA VI…")
 
+        picked_before = self.game_exe_entry.get().strip()
+
         def worker():
             started = time.monotonic()
             try:
@@ -706,6 +708,11 @@ class SetupPage:
             def done():
                 self._game_scan_running = False
                 self.find_game_btn.configure(state="normal", text="Find automatically")
+                picked = self.game_exe_entry.get().strip()
+                if picked != picked_before and os.path.isfile(os.path.expanduser(picked)):
+                    self.game_status.configure(text="✅ GTA VI game executable selected", text_color=SUCCESS)
+                    self._refresh_dashboard_hero()
+                    return  # you chose the game yourself while Goop was searching: keep your choice
                 if found:
                     exe = found[0]
                     folder = self._game_folder_for_exe(exe)
@@ -985,6 +992,14 @@ class SetupPage:
             self.game_exe_entry.delete(0, "end")
             self.game_exe_entry.insert(0, path)
             self.detected_exe = path
+            folder = os.path.abspath(os.path.expanduser(self.game_folder_entry.get().strip())) if self.game_folder_entry.get().strip() else ""
+            try:
+                inside = bool(folder) and os.path.commonpath([folder, os.path.abspath(path)]) == folder
+            except ValueError:  # another drive on Windows
+                inside = False
+            if not inside:  # Play needs the exe inside the game folder: follow the picked copy
+                self.game_folder_entry.delete(0, "end")
+                self.game_folder_entry.insert(0, self._game_folder_for_exe(path))
             self.game_status.configure(text="✅ GTA VI game executable selected", text_color=SUCCESS)
             self.save_config()
 
