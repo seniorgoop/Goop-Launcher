@@ -55,6 +55,7 @@ from goop_app.common import (
     LAUNCH_OPTIONS,
     LEGACY_SAVE_BACKUP_DIR,
     MONO_FONT,
+    LOG_DIR,
     PORTS_DIR,
     RUNNERS_DIR,
     SURFACE_2,
@@ -145,8 +146,11 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         self._last_perf_metrics = None
         self._current_view = None
 
-        os.makedirs(RUNNERS_DIR, exist_ok=True)
-        os.makedirs(PORTS_DIR, exist_ok=True)
+        try:
+            os.makedirs(RUNNERS_DIR, exist_ok=True)
+            os.makedirs(PORTS_DIR, exist_ok=True)
+        except OSError:
+            _note_error()  # _goop_folder_problem() already told the user at startup
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
 
         self.grid_columnconfigure(0, weight=1)
@@ -976,6 +980,30 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                 pass
 
 
+def _goop_folder_problem():
+    """Goop keeps its settings, ports and logs next to GoopLauncher.py, so it must be able to write
+    there. Returns what's wrong, in plain words, or None."""
+    try:
+        for folder in (RUNNERS_DIR, PORTS_DIR, LOG_DIR):
+            os.makedirs(folder, exist_ok=True)
+        probe = os.path.join(APP_ROOT, ".goop-write-test")
+        with open(probe, "w", encoding="utf-8"):
+            pass
+        os.remove(probe)
+    except OSError as exc:
+        where = exc.filename or APP_ROOT
+        why = ("a file is in the way where Goop needs a folder" if isinstance(exc, FileExistsError)
+               else "Goop isn't allowed to save files there" if isinstance(exc, PermissionError)
+               else exc.strerror or str(exc))
+        if isinstance(exc, FileExistsError):
+            fix = "Rename or delete that file, then open Goop again."
+        else:
+            fix = ("Goop keeps its settings, ports and logs next to GoopLauncher.py, so it needs a folder you own. "
+                   "Move the Goop folder into your home folder and open it from there.")
+        return f"Goop can't save files in its folder:\n\n{where}\n\n({why})\n\n{fix}"
+    return None
+
+
 def _claim_single_instance():
     """Allow one Goop at a time: two would fight over settings and could both start
     the game. A theme restart briefly overlaps the old copy, so wait a few seconds."""
@@ -993,6 +1021,13 @@ def _claim_single_instance():
 
 if __name__ == "__main__":
     LAUNCH_OPTIONS.update(_parse_launch_options(sys.argv[1:]))
+    _problem = _goop_folder_problem()
+    if _problem:
+        _root = tkinter.Tk()
+        _root.withdraw()
+        messagebox.showerror("Goop can't start", _problem)
+        _root.destroy()
+        sys.exit(1)
     _instance_lock = _claim_single_instance()
     if _instance_lock is not None:
         app = GoopLauncher()

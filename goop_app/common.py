@@ -389,7 +389,7 @@ def _saved_theme_name():
             name = json.load(f).get("theme", DEFAULT_THEME)
     except (OSError, ValueError, AttributeError):
         return DEFAULT_THEME
-    return name if name in THEMES else DEFAULT_THEME
+    return name if isinstance(name, str) and name in THEMES else DEFAULT_THEME
 
 
 ACTIVE_THEME = _saved_theme_name()
@@ -398,9 +398,12 @@ ACTIVE_THEME = _saved_theme_name()
 def _saved_pixel_text():
     try:
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            return bool(json.load(f).get("pixel_text", True))
+            value = json.load(f).get("pixel_text", True)
     except (OSError, ValueError, AttributeError):
         return True
+    if isinstance(value, str):  # a hand-edited "false" must mean off
+        return value.strip().lower() not in ("false", "no", "off", "0", "")
+    return bool(value)
 
 
 PIXEL_TEXT_SETTING = _saved_pixel_text()
@@ -415,7 +418,7 @@ def _saved_ui_size():
             name = json.load(f).get("ui_size", "Normal")
     except (OSError, ValueError, AttributeError):
         return "Normal"
-    return name if name in UI_SIZES else "Normal"
+    return name if isinstance(name, str) and name in UI_SIZES else "Normal"
 
 
 UI_SIZE_SETTING = _saved_ui_size()

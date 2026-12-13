@@ -55,6 +55,47 @@ from goop_app.system import IS_WINDOWS
 from goop_app.system import create_windows_shortcut, start_menu_shortcut, windowless_python
 
 
+
+# Settings a hand-edited or damaged config.json can get wrong: each must have the right type,
+# or a single bad value (like "game_exe": null) would stop Goop from opening.
+CONFIG_TEXT_KEYS = ("version", "game_folder", "game_exe", "launch_file", "runner_args", "launch_mode", "gameid", "proton",
+                    "wineprefix", "env", "console", "res", "save_path", "mods_path", "path", "build_cmd", "custom_url",
+                    "preset", "larp_release_channel", "graphics_preset", "graphics_profile", "theme", "ui_size",
+                    "window_geometry")
+CONFIG_NUMBER_TEXT_KEYS = ("benchmark_warmup_seconds", "shader_cache_gb")
+CONFIG_BOOL_KEYS = ("use_gamemode", "minimize_while_playing", "use_mangohud", "auto_backup_saves", "shader_cache",
+                    "shader_record", "shader_auto_precompile", "pixel_text", "setup_complete", "pal_grudge", "wine")
+
+
+def _clean_config(cfg):
+    """A copy of the loaded settings with wrongly typed values dropped (or read as on/off), so defaults fill in."""
+    cleaned = {}
+    true_values = {"true", "yes", "on", "1"}
+    false_values = {"false", "no", "off", "0", ""}
+    for key, value in cfg.items():
+        if key in CONFIG_TEXT_KEYS:
+            if isinstance(value, str):
+                cleaned[key] = value.replace("\x00", "")
+        elif key in CONFIG_NUMBER_TEXT_KEYS:
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                cleaned[key] = str(value)
+            elif isinstance(value, str):
+                cleaned[key] = value
+        elif key in CONFIG_BOOL_KEYS:
+            if isinstance(value, bool):
+                cleaned[key] = value
+            elif isinstance(value, int) and value in (0, 1):
+                cleaned[key] = bool(value)
+            elif isinstance(value, str):
+                val = value.strip().lower()
+                if val in true_values:
+                    cleaned[key] = True
+                elif val in false_values:
+                    cleaned[key] = False
+        else:
+            cleaned[key] = value
+    return cleaned
+
 class SettingsAndLog:
     # ==================== VIEW 5: SETTINGS ====================
     def build_settings_view(self):
@@ -684,7 +725,7 @@ class SettingsAndLog:
             match = re.fullmatch(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)", value or "")
             if not match:
                 return
-            width, height, x, y = (int(group) for group in match.groups())
+            width, height, x, y = (int(group.replace("+-", "-").lstrip("+")) for group in match.groups())  # "+-500": left of the screen
             screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
             width, height = max(980, min(width, screen_w)), max(660, min(height, screen_h))
             if 0 <= x < screen_w - 100 and 0 <= y < screen_h - 100:
@@ -703,6 +744,7 @@ class SettingsAndLog:
                 cfg = json.load(f)
             if not isinstance(cfg, dict):
                 raise TypeError("config.json does not contain a settings object")
+            cfg = _clean_config(cfg)
 
             self._restore_window_geometry(cfg.get("window_geometry"))
             self._pal_grudge = bool(cfg.get("pal_grudge", False))

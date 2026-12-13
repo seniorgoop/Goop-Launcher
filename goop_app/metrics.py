@@ -658,7 +658,10 @@ class Metrics:
                     frame_times = []
                     fps_values = []
                     elapsed_ms = 0.0
-                    warmup_ms = max(0, int(session.get("benchmark_warmup_seconds", 0) or 0)) * 1000
+                    try:
+                        warmup_ms = max(0, int(session.get("benchmark_warmup_seconds", 0) or 0)) * 1000
+                    except (TypeError, ValueError):
+                        warmup_ms = 0  # a hand-edited session file
                     reader = csv.DictReader(handle, fieldnames=header)
                     for row in reader:
                         frame_ms = self._mangohud_number(row.get(frame_key)) if frame_key else None

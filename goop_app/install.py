@@ -227,15 +227,17 @@ class Installing:
 
     @staticmethod
     def _safe_extract_zip(archive_path, destination):
-        """Extract a ZIP without path traversal or symlink writes."""
+        """Extract a ZIP without path traversal or symlink writes. Everything is checked and unpacked
+        into a hidden staging folder first; files only replace the ones in destination once the whole
+        archive came out intact, so a damaged ZIP never leaves saves or a port half-written."""
         destination = os.path.realpath(destination)
         os.makedirs(destination, exist_ok=True)
-        total_uncompressed = 0
         with zipfile.ZipFile(archive_path, "r") as archive:
             infos = archive.infolist()
             if len(infos) > 50000:
                 raise RuntimeError("The release archive contains an unexpectedly large number of files.")
             require_free_space(destination, sum(info.file_size for info in infos), "unpacking " + os.path.basename(archive_path))
+            entries, total_uncompressed = [], 0
             for info in infos:
                 name = info.filename.replace("\\", "/")
                 if not name or name.startswith("/") or re.match(r"^[A-Za-z]:", name):
@@ -249,17 +251,32 @@ class Installing:
                 total_uncompressed += info.file_size
                 if total_uncompressed > 4 * 1024 * 1024 * 1024:
                     raise RuntimeError("The release archive expands beyond Goop's 4 GB safety limit.")
-                if info.is_dir():
-                    os.makedirs(target, exist_ok=True)
-                    continue
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                with archive.open(info, "r") as source, open(target, "wb") as output:
-                    shutil.copyfileobj(source, output, length=1024 * 1024)
-                if mode & 0o111 or target.lower().endswith((".sh", ".appimage")):
-                    try:
-                        os.chmod(target, 0o755)
-                    except OSError:
-                        pass
+                if not info.is_dir() and os.path.isdir(target):
+                    raise RuntimeError(f"A folder is in the way of {info.filename}")
+                entries.append((info, os.path.relpath(target, destination), target, mode))
+            staging = tempfile.mkdtemp(prefix=".goop-unpack-", dir=destination)
+            try:
+                for info, relative, target, mode in entries:
+                    staged = os.path.join(staging, relative)
+                    if info.is_dir():
+                        os.makedirs(staged, exist_ok=True)
+                        continue
+                    os.makedirs(os.path.dirname(staged), exist_ok=True)
+                    with archive.open(info, "r") as source, open(staged, "wb") as output:
+                        shutil.copyfileobj(source, output, length=1024 * 1024)
+                    if mode & 0o111 or target.lower().endswith((".sh", ".appimage")):
+                        try:
+                            os.chmod(staged, 0o755)
+                        except OSError:
+                            pass
+                for info, relative, target, mode in entries:  # all intact: move them into place
+                    if info.is_dir():
+                        os.makedirs(target, exist_ok=True)
+                    else:
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        os.replace(os.path.join(staging, relative), target)
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
 
     @staticmethod
     def _hash_file(path):
@@ -485,7 +502,15 @@ class Installing:
             staging = tempfile.mkdtemp(prefix=".install-", dir=install_parent)
             try:
                 self.log(f"📦 Extracting the LarpCity {OS_NAME} package safely...")
-                self._safe_extract_zip(archive_path, staging)
+                try:
+                    self._safe_extract_zip(archive_path, staging)
+                except (zipfile.BadZipFile, EOFError):
+                    try:
+                        os.remove(archive_path)  # don't keep a broken multi-GB file around
+                    except OSError:
+                        pass
+                    raise RuntimeError("The downloaded package was damaged, so it was deleted and nothing was installed. "
+                                       "Click the setup button again to download it fresh.") from None
                 staged_entry = self._find_larp_entry(staging)
                 if not staged_entry:
                     raise RuntimeError("The downloaded release did not contain LarpCity's start file (run.sh or bin\\larp.exe). Nothing was installed.")
@@ -632,11 +657,18 @@ class Installing:
             command = ["git", "clone", "--progress", repo_url, destination]
             action = "Cloning"
         self.log(f"{action} {repo_url}...")
-        code = self._run_tracked_command(token, command, cwd=os.path.dirname(destination), env=os.environ.copy())
+        # Never ask for a login: a mistyped or private URL should fail with a message, not wait for a
+        # password (or pop up a sign-in window on Windows).
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", GIT_ASKPASS="", SSH_ASKPASS="")
+        code = self._run_tracked_command(token, command, cwd=os.path.dirname(destination), env=env)
         if token["cancel_requested"]:
             raise RuntimeError("Setup cancelled.")
         if code != 0:
-            raise RuntimeError(f"Git {action.lower()} failed with exit code {code}.")
+            if action == "Cloning":
+                raise RuntimeError(f"Couldn't download the port from {repo_url}. Check that the address is right, "
+                                   "that the repository is public, and that you're online.")
+            raise RuntimeError("Couldn't update the port (Git exit code {code}). Check that you're online; if you changed "
+                               "files in the port's folder, Git may refuse to update over them.".format(code=code))
 
     def _get_setup_prefix(self, port_name, prefer_larp_default=False):
         """Keep each port's Proton prefix separate unless the user chose a custom one."""

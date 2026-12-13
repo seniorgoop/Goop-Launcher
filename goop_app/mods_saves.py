@@ -711,13 +711,24 @@ class ModsAndSaves:
             final = os.path.join(self.SAVE_BACKUP_DIR, f"{kind}-{stamp}-{counter}.zip")
         temp = final + ".part"
         try:
+            skipped = []
             with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 for path in files:
-                    archive.write(path, os.path.relpath(path, folder))
+                    try:
+                        archive.write(path, os.path.relpath(path, folder))
+                    except FileNotFoundError:
+                        continue  # the game swapped a temporary file while we looked: nothing to keep
+                    except PermissionError:
+                        skipped.append(os.path.relpath(path, folder))  # e.g. locked by the running game
+                if len(skipped) == len(files):
+                    raise RuntimeError("None of the save files could be read. If the game is running, try again after closing it.")
                 if note:
                     archive.comment = note.encode("utf-8")[:500]
             os.chmod(temp, 0o600)
             os.replace(temp, final)
+            if skipped:
+                self.log(f"⚠️ {len(skipped)} save file(s) couldn't be read and aren't in this backup: "
+                         + ", ".join(skipped[:5]) + (" …" if len(skipped) > 5 else ""))
         finally:
             if os.path.exists(temp):
                 os.remove(temp)
@@ -798,6 +809,8 @@ class ModsAndSaves:
                 self._safe_extract_zip(backup["path"], folder)
                 self.log(f"✅ Restored saves from {os.path.basename(backup['path'])}")
             except Exception as exc:
+                if isinstance(exc, (zipfile.BadZipFile, EOFError)):
+                    exc = "This backup is damaged, so nothing in your save folder was changed. Try an older backup."
                 self.log(f"❌ Restore failed: {exc}")
                 self._ui_call(lambda e=str(exc): messagebox.showerror("Restore failed", e))
 

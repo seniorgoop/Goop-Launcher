@@ -20,6 +20,8 @@ from goop_app.launch import Launching  # noqa: E402
 from goop_app.troubleshoot import _last_output_lines  # noqa: E402
 from goop_app.mods_saves import ModsAndSaves  # noqa: E402
 from goop_app.setup import SetupPage  # noqa: E402
+from goop_app.settings import _clean_config  # noqa: E402
+from goop_app.install import Installing  # noqa: E402
 
 
 class TestMangohudNumber(unittest.TestCase):
@@ -371,6 +373,105 @@ class TestUpdatesCheckLarpUpdate(unittest.TestCase):
         Updates._check_larp_update(fake, "v1.1.12", "stable")
         self.assertFalse(hasattr(fake, "_port_update"))
         self.assertEqual(retries, ["_start_port_update_check"])  # offline: look again later
+
+
+class TestCleanConfig(unittest.TestCase):
+    """A hand-edited or damaged config.json must never stop Goop from opening."""
+
+    def test_wrong_types_are_dropped_or_read_as_on_off(self):
+        cfg = _clean_config({"game_exe": None, "path": 9, "env": "A=1\x00", "theme": ["Slime"], "shader_cache_gb": 12,
+                             "benchmark_warmup_seconds": [], "use_mangohud": "no", "pixel_text": "TRUE", "shader_cache": 1,
+                             "setup_complete": "maybe", "pal_grudge": None, "something_new": {"kept": True}})
+        self.assertEqual(cfg, {"env": "A=1", "shader_cache_gb": "12", "use_mangohud": False, "pixel_text": True,
+                               "shader_cache": True, "something_new": {"kept": True}})
+
+
+class TestSafeExtract(unittest.TestCase):
+    """Restoring a backup or unpacking a port: all or nothing."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.dest = os.path.join(self.tmp, "saves")
+        os.makedirs(self.dest)
+        with open(os.path.join(self.dest, "slot1.sav"), "wb") as handle:
+            handle.write(b"MY SAVE" * 1000)
+        self.zip = os.path.join(self.tmp, "b.zip")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def slot1(self):
+        with open(os.path.join(self.dest, "slot1.sav"), "rb") as handle:
+            return handle.read()
+
+    def test_good_archive_replaces_files(self):
+        import zipfile
+        with zipfile.ZipFile(self.zip, "w") as archive:
+            archive.writestr("slot1.sav", "restored")
+            archive.writestr("sub/dir/run.sh", "#!/bin/sh")
+        Installing._safe_extract_zip(self.zip, self.dest)
+        self.assertEqual(self.slot1(), b"restored")
+        self.assertTrue(os.access(os.path.join(self.dest, "sub", "dir", "run.sh"), os.X_OK) or os.name == "nt")
+        self.assertEqual(sorted(os.listdir(self.dest)), ["slot1.sav", "sub"])  # no staging folder left
+
+    def test_bad_entry_changes_nothing(self):
+        import zipfile
+        with zipfile.ZipFile(self.zip, "w") as archive:
+            archive.writestr("slot2.sav", "new")
+            archive.writestr("../escape.txt", "x")
+        with self.assertRaises(RuntimeError):
+            Installing._safe_extract_zip(self.zip, self.dest)
+        self.assertEqual(sorted(os.listdir(self.dest)), ["slot1.sav"])
+
+    def test_damaged_archive_keeps_the_old_save(self):
+        import zipfile
+        with zipfile.ZipFile(self.zip, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("slot1.sav", b"RESTORED DATA " * 50000)
+        with open(self.zip, "rb") as handle:
+            data = bytearray(handle.read())
+        data[len(data) // 2:len(data) // 2 + 200] = bytes(range(200))
+        with open(self.zip, "wb") as handle:
+            handle.write(data)
+        with self.assertRaises(Exception):
+            Installing._safe_extract_zip(self.zip, self.dest)
+        self.assertEqual(self.slot1(), b"MY SAVE" * 1000)
+        self.assertEqual(sorted(os.listdir(self.dest)), ["slot1.sav"])
+
+
+class TestBackupWhilePlaying(unittest.TestCase):
+    """A save the game swaps or locks mid-backup must not sink the whole backup."""
+
+    def make(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        saves = os.path.join(tmp, "saves")
+        os.makedirs(saves)
+        for name in ("slot1.sav", "slot2.sav", "temp.sav"):
+            with open(os.path.join(saves, name), "w") as handle:
+                handle.write(name)
+        logs = []
+        fake = types.SimpleNamespace(SAVE_BACKUP_DIR=os.path.join(tmp, "backups"), SAVE_BACKUP_MAX_BYTES=10 ** 9,
+                                     AUTO_BACKUPS_KEPT=5, PLAY_BACKUPS_KEPT=5, log=logs.append,
+                                     _save_dir=lambda: saves, _is_game_related_folder=lambda folder: True)
+        return fake, saves, logs
+
+    def test_vanished_and_locked_files_are_skipped(self):
+        import zipfile
+        from unittest import mock
+        fake, saves, logs = self.make()
+        real_write = zipfile.ZipFile.write
+
+        def write(archive, path, arcname=None, *a, **k):
+            if path.endswith("temp.sav"):
+                raise FileNotFoundError(path)
+            if path.endswith("slot2.sav"):
+                raise PermissionError(path)
+            return real_write(archive, path, arcname, *a, **k)
+        with mock.patch.object(zipfile.ZipFile, "write", write):
+            backup = ModsAndSaves.backup_saves(fake, "playing", saves)
+        with zipfile.ZipFile(backup) as archive:
+            self.assertEqual(archive.namelist(), ["slot1.sav"])
+        self.assertTrue(any("slot2.sav" in line for line in logs))
 
 
 class TestCrashOutput(unittest.TestCase):

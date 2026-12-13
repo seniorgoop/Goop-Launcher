@@ -141,7 +141,9 @@ class Launching:
         try:
             raw_args = shlex.split(args_text)
         except ValueError as exc:
-            self.log(f"❌ Couldn't read the launch arguments: {exc}")
+            problem = "a quote (\" or ') has no closing quote" if "quotation" in str(exc) else str(exc)
+            self.log(f"❌ The port's Arguments can't be read: {problem}. Fix them in Settings → Port, "
+                     "or clear the box and run the port setup again to fill it in.")
             return
 
         runner_binary = self.find_runner_binary(runner_dir) if runner_dir and os.path.isdir(runner_dir) else ""
@@ -367,8 +369,8 @@ class Launching:
             benchmark_warmup_seconds = int(self.benchmark_warmup_entry.get().strip() or "60")
             if benchmark_warmup_seconds < 0 or benchmark_warmup_seconds > 1800:
                 raise ValueError("warm-up must be between 0 and 1800 seconds")
-        except ValueError as exc:
-            self.log(f"❌ Invalid benchmark warm-up: {exc}")
+        except ValueError:
+            self.log("❌ “Skip the first … seconds” in Settings → Launch must be a whole number from 0 to 1800.")
             if mangohud_csv_dir:
                 shutil.rmtree(os.path.dirname(mangohud_csv_dir), ignore_errors=True)
             return
