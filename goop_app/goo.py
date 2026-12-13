@@ -4,6 +4,7 @@ import math
 import random
 import time
 import tkinter
+import zlib
 try:
     from PIL import Image, ImageDraw, ImageFilter, ImageChops
 except ImportError:  # the banner falls back to a still picture
@@ -317,7 +318,7 @@ def _goo_skin_paint(widget, fill, border_color=None, border_width=0):
 _goo_cels = {}
 
 
-def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=None, drips=True, cell=GOO_SKIN_CELL):
+def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=None, drips=True, cell=GOO_SKIN_CELL, seed=0):
     """A button as a blob of slime, like the Play button: a lumpy pill with little
     drips along its underside. sag lets the drips hang lower, swell (hover) puffs the
     body out to the widget's edges, squash (click) flattens it."""
@@ -339,12 +340,15 @@ def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=N
         body_bottom = rows - 1.5 - 0.5 * (1 - swell)
     draw.rounded_rectangle((inset_x * ss, inset_y * ss, (cols - inset_x) * ss, body_bottom * ss),
                            radius=min(3.5, rows / 3) * ss, fill=255)
-    rng = random.Random(cols * 31 + rows)
-    count = (2 if cols < 40 else 3) if drips else 0
-    for k in range(count):
-        x = cols * (k + 1) / (count + 1) + rng.uniform(-cols * 0.08, cols * 0.08)
-        w = rng.uniform(3.4, 4.4)
-        length = min(rows - 0.3 - body_bottom, rng.uniform(-0.6, 0.0) + 2.6 * sag)
+    # Drips at uneven spots, each its own size; every button (seed) gets its own pattern.
+    rng = random.Random(seed * 7919 + cols * 31 + rows)
+    spots, x = [], rng.uniform(4, 10)
+    while drips and x < cols - 4:
+        spots.append(x)
+        x += rng.uniform(8, 20)
+    for x in spots:
+        w = rng.uniform(2.8, 4.8)
+        length = min(rows - 0.3 - body_bottom, -1.0 + rng.uniform(2.2, 3.4) * sag)  # tucked in at rest
         draw.ellipse(((x - w / 2) * ss, (body_bottom - 2.5) * ss, (x + w / 2) * ss, (body_bottom + length) * ss), fill=255)
     light = Image.new("L", (cols, rows), 0)
     ImageDraw.Draw(light).rectangle((2, 1, round(cols * 0.55), 1), fill=255)
@@ -399,8 +403,9 @@ def _goo_paint_pill(w):
     drips = base is not None and _luma(base) > 0.42  # only the bright slime-colored buttons drip
     q = lambda value: round(value * 4) / 4  # quarter steps, so frames get reused from the cache
     sag, swell, squash = q(getattr(w, "_goo_sag", 0.0)), q(getattr(w, "_goo_swell", 0.0)), q(getattr(w, "_goo_squash", 0.0))
-    _goo_place(canvas, _goo_cached(("pill", width, height, fill, outline, bg, sag, swell, squash, drips),
-                                   lambda: _goo_pill_pil(width, height, fill, bg, sag, swell, squash, outline, drips)))
+    seed = zlib.crc32(str(getattr(w, "_text", "")).encode()) if drips else 0  # each button drips its own way
+    _goo_place(canvas, _goo_cached(("pill", width, height, fill, outline, bg, sag, swell, squash, drips, seed),
+                                   lambda: _goo_pill_pil(width, height, fill, bg, sag, swell, squash, outline, drips, seed=seed)))
     return True
 
 
@@ -413,7 +418,8 @@ def _goo_animate_pill(w):
         hovering = getattr(w, "_mouse_inside", False) and w._state == "normal"
         pressed = hovering and getattr(w, "_goo_pressed", False)
         moving = False
-        for attr, target, speed in (("_goo_sag", 1.0 if hovering else 0.0, 0.2),
+        sag_speed = 0.2 if hovering else 0.035  # drips run out quickly, then slowly pull back in (~1 s)
+        for attr, target, speed in (("_goo_sag", 1.0 if hovering else 0.0, sag_speed),
                                     ("_goo_swell", 1.0 if hovering else 0.0, 0.34),
                                     ("_goo_squash", 1.0 if pressed else 0.0, 0.5)):
             value = getattr(w, attr, 0.0)
@@ -955,10 +961,14 @@ class GooButton(tkinter.Canvas):
         self._command = command
         self._backdrop = Image.new("RGB", (self._cols, self._rows), _rgb_tuple(bg))
         self._cel_for = {}
-        rng = random.Random(len(text) + width)
-        self._drips = [{"x": f, "w": rng.uniform(3.0, 4.2), "len": 0.0, "vel": 0.0, "phase": rng.uniform(0, 6.3),
-                        "speed": rng.uniform(0.02, 0.04), "reach": rng.uniform(1.5, 3.2)}
-                       for f in (0.2, 0.47, 0.78)]
+        rng = random.Random(zlib.crc32(text.encode()) + width)
+        spots, f = [], rng.uniform(0.1, 0.2)  # uneven spacing, a different pattern per button
+        while f < 0.9:
+            spots.append(f)
+            f += rng.uniform(0.13, 0.3)
+        self._drips = [{"x": f, "w": rng.uniform(2.2, 4.2), "len": 0.0, "vel": 0.0, "phase": rng.uniform(0, 6.3),
+                        "speed": rng.uniform(0.02, 0.04), "reach": rng.uniform(3.0, 7.5)}
+                       for f in spots]
         self._swell = self._swell_v = self._squash = self._squash_v = 0.0
         self._hover = self._pressed = False
         self._t = rng.uniform(0, 100)
@@ -1037,11 +1047,13 @@ class GooButton(tkinter.Canvas):
         self._squash_v = (self._squash_v + (target_squash - self._squash) * 0.3 * dt) * _damp(0.65, dt)
         self._squash += self._squash_v * dt
         for d in self._drips:
-            sag = 0.5 + 0.5 * math.sin(self._t * d["speed"] + d["phase"]) if live else 0.2
-            target = d["reach"] * sag + (1.6 if self._hover else 0.0)
+            sag = 0.65 + 0.35 * math.sin(self._t * d["speed"] + d["phase"])
+            hovered = self._hover and live
+            target = d["reach"] * sag + 1.0 if hovered else -1.0  # only drips while hovered
             if settle:
                 d["len"], d["vel"] = target, 0.0
-            d["vel"] = (d["vel"] + (target - d["len"]) * 0.08 * dt) * _damp(0.8, dt)
+            pull = 0.08 if hovered else 0.03  # and slowly pulls back in after (~2 s)
+            d["vel"] = (d["vel"] + (target - d["len"]) * pull * dt) * _damp(0.8, dt)
             d["len"] += d["vel"] * dt
 
     def _cel(self):
@@ -1068,11 +1080,22 @@ class GooButton(tkinter.Canvas):
         for d in self._drips:
             x, w = left + (right - left) * d["x"], d["w"]
             base = bottom - 1.2
-            r = w * 0.48
-            length = max(0.0, min(d["len"], self._rows - 1.5 - r * 1.4 - base))  # stays inside the button
-            draw.polygon([((x - w * 0.8) * ss, (base - 1) * ss), ((x + w * 0.8) * ss, (base - 1) * ss),
-                          ((x + w * 0.35) * ss, (base + length) * ss), ((x - w * 0.35) * ss, (base + length) * ss)], fill=255)
-            draw.ellipse(((x - r) * ss, (base + length - r * 0.4) * ss, (x + r) * ss, (base + length + r * 1.4) * ss), fill=255)
+            r = w * 0.5
+            length = max(0.0, min(d["len"], self._rows - 1.2 - r * 1.4 - base))  # stays inside the button
+            if d["len"] <= 0:
+                continue  # tucked back into the body
+            # Like the slime bar's drips: a swell out of the body, a tapering neck, a round drop.
+            draw.ellipse(((x - w * 1.2) * ss, (base - 1.5) * ss, (x + w * 1.2) * ss, (base + 1.2) * ss), fill=255)
+            if length > 0.5:
+                left_pts, right_pts = [], []
+                for i in range(9):
+                    t = i / 8
+                    half = w * 0.18 + w * 0.5 * (1 - t) ** 2.5
+                    yy = base - 0.5 + (length + 0.5) * t
+                    left_pts.append(((x - half) * ss, yy * ss))
+                    right_pts.append(((x + half) * ss, yy * ss))
+                draw.polygon(left_pts + right_pts[::-1], fill=255)
+                draw.ellipse(((x - r) * ss, (base + length - r * 0.6) * ss, (x + r) * ss, (base + length + r * 1.4) * ss), fill=255)
         light = Image.new("L", (cols, self._rows), 0)
         ImageDraw.Draw(light).rounded_rectangle((left + 1, top, right - 1, top + (bottom - top) * 0.36),
                                                 radius=max(1, radius * 0.7), fill=255)
@@ -1370,7 +1393,9 @@ class GooPal(tkinter.Canvas):
     bigger the more you've played. Animated by the banner's timer; no timer of its own."""
     CELL = 3
 
-    def __init__(self, master, bg, on_poke=None, width=168, height=120):
+    def __init__(self, master, bg, on_poke=None, width=168, height=120, can_explode=True):
+        self.can_explode = can_explode  # False: grumpy when poked, but he never blows up
+        self.hover_since = None         # when the pointer came to rest on him (the app says hi)
         self._cols, self._rows = width // self.CELL, height // self.CELL
         super().__init__(master, width=self._cols * self.CELL, height=self._rows * self.CELL, bg=bg,
                          highlightthickness=0, borderwidth=0, cursor="hand2")
@@ -1400,10 +1425,15 @@ class GooPal(tkinter.Canvas):
         self._look_target = [max(-1.0, min(1.0, (event.x - cx) / 60)), max(-1.0, min(1.0, (event.y - cy) / 50))]
         # The pointer is getting close: he narrows his eyes and watches it.
         self._wary = math.hypot(event.x - cx, event.y - cy) < 48
+        if self._wary and self.hover_since is None:
+            self.hover_since = time.monotonic()
+        elif not self._wary:
+            self.hover_since = None
 
     def _on_leave(self, _event=None):
         self._look_target = [0.0, 0.0]
         self._wary = False
+        self.hover_since = None
 
     BOOM_AT = 10          # pokes (without a long enough break) until he blows up
     GONE_TICKS = 1200     # safety net only: normally the app calls revive() once his face has slid off
@@ -1421,6 +1451,8 @@ class GooPal(tkinter.Canvas):
             self.rage = 0  # left alone for a while: he forgives (mostly)
         self.last_poke = now
         self.rage = getattr(self, "rage", 0) + 1
+        if self.rage >= self.BOOM_AT and not self.can_explode:
+            self.rage = self.BOOM_AT - 1  # maxed out, but he only glares
         if self.rage >= self.BOOM_AT:
             self._explode()
             if self._on_poke:
@@ -1432,11 +1464,14 @@ class GooPal(tkinter.Canvas):
                 self._on_poke()
             return
         self._squash_v = min(self._squash_v + 0.55, 0.6)  # rapid clicks don't stack into a crushed blob
-        self._angry = 22  # he hates being touched: glares and shakes for a couple of seconds
-        self._excited = 0
         self._blink = 0
         # Pokes in a row make him angrier (and at ten he blows up, see BOOM_AT).
         self.poke_streak = getattr(self, "poke_streak", 0) + 1
+        if self.poke_streak == 1 and self.rage < self.BOOM_AT - 3:
+            self._excited, self._angry = 10, 0  # a single boop is fine: he giggles
+        else:
+            self._angry = 22  # keep it up and he glares and shakes for a couple of seconds
+            self._excited = 0
         self._streak_cool = 40
         if self._on_poke:
             self._on_poke()

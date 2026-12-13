@@ -311,6 +311,13 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         else:
             self.after(5000, self._start_update_check)
             self.after(9000, self._start_port_update_check)
+            # Load and build the Ports page in the background now, so opening it later is instant
+            # (fetching and building it on first open froze Goop for a moment).
+            self.after(2500, self._prefetch_ports)
+
+    def _prefetch_ports(self):
+        if hasattr(self, "port_scroll") and self._portwatch_data is None and not self._portwatch_fetching:
+            self.fetch_portwatch_data()
 
     # ---------- Branding ----------
     def _apply_logo(self, parent):

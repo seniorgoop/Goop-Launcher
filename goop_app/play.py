@@ -112,8 +112,8 @@ class PlayPage:
         if Image is not None:
             # A slime blob with drips; animated by the banner's timer.
             self.hero_play_btn = GooButton(bar, "▶   Play", self._hero_primary_action, bg=CARD_BG,
-                                           font=(UI_FONT, 18, "bold"))
-            self.hero_play_btn.grid(row=0, column=0, padx=(12, 4), pady=(10, 8), sticky="n")
+                                           font=(UI_FONT, 18, "bold"), drip_room=24)
+            self.hero_play_btn.grid(row=0, column=0, padx=(12, 4), pady=(10, 4), sticky="n")
         else:
             self.hero_play_btn = ctk.CTkButton(
                 bar, text="▶   Play", width=180, height=52, corner_radius=26,
@@ -174,7 +174,28 @@ class PlayPage:
 
     # ---------- Play page, bottom: handy shortcuts + Goop's slime buddy ----------
     # He's a pet, not a help desk: little reactions, no tips.
-    PAL_POKE_LINES = (  # first pokes: annoyed
+    PAL_BOOP_LINES = (  # one poke after leaving him alone a while: he doesn't mind
+        "Boop!",
+        "Hehe. That tickles.",
+        "Hi to you too!",
+        "Yes? I'm listening.",
+        "*wobbles happily*",
+        "Gentle! I'm mostly water.",
+    )
+    PAL_HOVER_LINES = (  # the pointer rests on him for a moment
+        "Oh, hi!",
+        "Hey you.",
+        "Need something?",
+        "Don't poke. Pat is okay.",
+        "I see you there.",
+        "Psst. The Play button's over there.",
+    )
+    PAL_SETTING_LINES = {  # the quick settings next to Play changed
+        "Console": ("{v}! Nice.", "{v}, huh? Okay!", "Switching to {v}. Fancy."),
+        "Resolution": ("{v}. Crisp.", "{v}. More pixels, more goo.", "Ooh, {v}."),
+        "Graphics": ("{v}. Good pick.", "{v}? Bold.", "{v}. Let's see how it runs!"),
+    }
+    PAL_POKE_LINES = (  # second poke in a row: annoyed
         "Don't touch me.",
         "Ugh. What.",
         "Ew. Your cursor.",
@@ -208,6 +229,11 @@ class PlayPage:
         "I saw that.",
         "Goop goop.",
         "This desk is sticky. That's me.",
+        "Wanna play something?",
+        "I like it here. It's cozy.",
+        "Tell me when you hit 60 FPS.",
+        "The more you play, the bigger I get.",
+        "You're my favorite player. Don't tell the others.",
     )
     PAL_BACK_LINES = (  # after he blew up and pulled himself back together
         "...I'm back. Don't.",
@@ -351,7 +377,10 @@ class PlayPage:
         elif sulk:
             line = "..."
         else:
-            lines = self.PAL_ANGRY_LINES if pal.poke_streak >= 3 else self.PAL_POKE_LINES
+            if pal.poke_streak == 1:
+                lines = self.PAL_BOOP_LINES
+            else:
+                lines = self.PAL_ANGRY_LINES if pal.poke_streak >= 3 else self.PAL_POKE_LINES
             self._pal_quip_index = (self._pal_quip_index + 1) % len(lines)
             line = lines[self._pal_quip_index]
         self._pal_quip_until = time.monotonic() + 7
@@ -365,12 +394,22 @@ class PlayPage:
         if getattr(pal, "returned", False):
             pal.returned = False
             line = random.choice(self.PAL_BACK_LINES)
+        elif (pal.hover_since and now - pal.hover_since > 1.2 and now > getattr(self, "_pal_hover_next", 0)
+              and now >= self._pal_quip_until and not pal.gone and not self.pal_says.cget("text")
+              and not getattr(pal, "_angry", 0) and not getattr(pal, "_sulk", 0)):
+            self._pal_hover_next = now + 60  # says hi, not every time the pointer passes
+            pal.cheer()
+            line = random.choice(self.PAL_HOVER_LINES)
+            self._pal_quip_until = now + 5
+            self.pal_says.configure(text=line)
+            self.pal_says.hide_after(5000)
+            return
         elif (now < self._pal_chat_at or now < self._pal_quip_until or self._dozing or pal.gone
               or pal.mood not in ("idle", "happy") or self.pal_says.cget("text")):
             return
         else:
-            line = random.choice(self.PAL_CHATTER)
-        self._pal_chat_at = now + random.uniform(60, 150)
+            line = random.choice(self.PAL_CHATTER + self._pal_context_lines())
+        self._pal_chat_at = now + random.uniform(35, 90)
         self._pal_quip_until = now + 6
         self.pal_says.configure(text=line)
         self.pal_says.hide_after(6000)
@@ -538,12 +577,45 @@ class PlayPage:
         for piece in (sp or {}).get("pieces", ()):
             piece[0].destroy()
 
+    def _pal_context_lines(self):
+        """Things he can mention about what's going on right now."""
+        lines = []
+        update = getattr(self, "_port_update", None)
+        if update:
+            lines.append(f"Psst. {update['port']} {update['version']} is out.")
+        hour = datetime.now().hour
+        if 1 <= hour < 5:
+            lines.append("It's really late. One more mission?")
+        elif 5 <= hour < 9:
+            lines.append("Early gaming session? Respect.")
+        return lines
+
+    def _pal_setting_changed(self, title, value):
+        """He has an opinion about the quick setting you just picked."""
+        if getattr(self, "goo_pal", None) is not None and self._current_view == "🏠 Dashboard":
+            self._pal_react(random.choice(self.PAL_SETTING_LINES[title]).format(v=value))
+
     def _pal_greet(self):
-        """Poked him a lot last time? He remembers."""
-        if getattr(self, "_pal_grudge", False) and getattr(self, "goo_pal", None) is not None:
-            self._pal_quip_until = time.monotonic() + 8
-            self.pal_says.configure(text="Oh. It's you.")
-            self.pal_says.hide_after(8000)
+        """Says hello when Goop opens. Poked him a lot last time? He remembers."""
+        if getattr(self, "goo_pal", None) is None or self.pal_says.cget("text"):
+            return
+        if getattr(self, "_pal_grudge", False):
+            line = "Oh. It's you."
+        else:
+            hour = datetime.now().hour
+            if 5 <= hour < 12:
+                options = ("Morning!", "Good morning! Coffee first?")
+            elif 12 <= hour < 18:
+                options = ("Hey! Good to see you.", "Oh hi! Game time?")
+            elif hour >= 18:
+                options = ("Evening! Ready to play?", "Hey! Night session?")
+            else:
+                options = ("You're up late. Me too.",)
+            line = random.choice(options)
+            self.goo_pal.cheer()
+        self._pal_quip_until = time.monotonic() + 8
+        self.pal_says.configure(text=line)
+        self.pal_says.hide_after(8000)
 
     def _play_backup(self):
         if hasattr(self, "backup_now_btn"):
@@ -789,14 +861,16 @@ class PlayPage:
         menus = (("Console", CONSOLE_OPTIONS, self.console_var, None),
                  ("Resolution", RESOLUTION_OPTIONS, self.res_var, None),
                  ("Graphics", list(GRAPHICS_PRESETS.keys()), self.graphics_preset_var,
-                  lambda _value: (self._update_graphics_preset_hint(), self.save_config())))
+                  lambda _value: (self._update_graphics_preset_hint(), self.save_config(),
+                                  self._pal_setting_changed("Graphics", _value))))
         self.play_quick_menus = {}
         for index, (title, values, variable, command) in enumerate(menus):
             pad = (14 if index == 0 else 6, 14 if index == 2 else 6)
             ctk.CTkLabel(card, text=title, text_color=TEXT_FAINT, anchor="w", font=(UI_FONT, 11), height=16).grid(
                 row=1, column=index, sticky="w", padx=pad)
             menu = ctk.CTkOptionMenu(card, values=values, variable=variable, fg_color=INPUT_BG, button_color=SURFACE_2,
-                                     width=60, height=32, command=command or (lambda _value: self.save_config()))
+                                     width=60, height=32,
+                                     command=command or (lambda value, t=title: (self.save_config(), self._pal_setting_changed(t, value))))
             menu.grid(row=2, column=index, sticky="ew", padx=pad, pady=(2, 14))
             self.play_quick_menus[title] = menu
         card.grid_columnconfigure((0, 1, 2), weight=1, uniform="quick")

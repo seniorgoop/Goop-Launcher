@@ -9,6 +9,7 @@ import tkinter
 from tkinter import filedialog, messagebox
 from goop_app.common import (
     ACCENT,
+    _note_error,
     ACCENT_HOVER,
     ACCENT_SOFT,
     BLACK,
@@ -497,6 +498,7 @@ class Controller:
             widget = self._pad_default()  # just switched on, or it was redrawn: move to the nearest control
             if widget is not None:
                 self._pad_focused = widget
+        self._pad_hover(widget)
         top = widget.winfo_toplevel() if widget is not None else None
         for owner, parts in list(self._pad_rings.items()):
             if owner is not top:
@@ -530,6 +532,27 @@ class Controller:
             part.configure(bg=ACCENT)
             part.place(x=x, y=y, width=max(1, w), height=max(1, h))
             part.lift()
+
+    def _pad_hover(self, widget):
+        """Hover the focused control like the mouse would (and un-hover the last one), so
+        it lights up, drips goo or shows its label the same way with a controller."""
+        old = getattr(self, "_pad_hovered", None)
+        if old is widget:
+            return
+        self._pad_hovered = widget
+        for target, kind in ((old, "<Leave>"), (widget, "<Enter>")):
+            if target is None:
+                continue
+            try:
+                if not target.winfo_exists():
+                    continue
+                if hasattr(target, "_set_hover"):  # GooButton (Play)
+                    target._set_hover(kind == "<Enter>")
+                    continue
+                # CTk widgets listen on their inner canvas; plain Tk widgets on themselves.
+                getattr(target, "_canvas", target).event_generate(kind)
+            except Exception:
+                _note_error()
 
     def _pad_show_hints(self, show):
         bar = getattr(self, "_pad_hint_bar", None)

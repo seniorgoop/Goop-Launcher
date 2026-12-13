@@ -136,7 +136,7 @@ class PerformancePage:
         self._perf_tail[1].grid(row=2, column=0, sticky="e", padx=(0, 60))
         self.perf_pal = None
         if Image is not None:
-            self.perf_pal = GooPal(goop, CARD_BG)
+            self.perf_pal = GooPal(goop, CARD_BG, can_explode=False)  # he only explodes on Play
             self.perf_pal._tint = TEXT_FAINT
             self.perf_pal._perf_color = TEXT_FAINT
             self.perf_pal._cel = GooCel(TEXT_FAINT, BLACK)
