@@ -10,6 +10,7 @@ import tkinter
 from tkinter import filedialog, messagebox
 from goop_app.common import (
     _note_error,
+    LAUNCH_MODES,
     ACCENT,
     ACCENT_HOVER,
     APP_ROOT,
@@ -506,7 +507,7 @@ class SetupPage:
         card2.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(card2, text="Port", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(18, 12), pady=(18, 8), sticky="w")
         self.preset_var = ctk.StringVar(value=LARP_PRESET)
-        self.preset_menu = ctk.CTkOptionMenu(card2, values=list(PRESETS.keys()), variable=self.preset_var, command=self.on_preset_change, fg_color=INPUT_BG, button_color=SURFACE_2, height=38)
+        self.preset_menu = ctk.CTkOptionMenu(card2, values=list(PRESETS.keys()), variable=self.preset_var, command=self._on_port_picked, fg_color=INPUT_BG, button_color=SURFACE_2, height=38)
         self.preset_menu.grid(row=1, column=1, padx=(0, 18), pady=(18, 8), sticky="ew")
 
         self.release_channel_label = ctk.CTkLabel(card2, text="Release", text_color=TEXT_MUTED)
@@ -858,7 +859,60 @@ class SetupPage:
             settings["VICTORY_FRAME_INTERVAL_MS"] = f"{1000 / preset['fps']:.3f}"
         return settings
 
+    def _on_port_picked(self, choice):
+        previous = getattr(self, "_port_current", None)
+        if previous is None or previous == choice:
+            self.on_preset_change(choice)
+            return
+
+        with self.operation_lock:
+            busy = self.active_operation is not None
+        if busy:  # an install or the game is using the current port's files
+            self.preset_var.set(previous)
+            self.log("⚠️ Wait until the game or task is finished, then switch ports.")
+            return
+        setups = self._port_setups = getattr(self, "_port_setups", {})
+        setups[previous] = {
+            "path": self.path_entry.get().strip(),
+            "launch_file": self.launch_file_entry.get().strip(),
+            "runner_args": self.runner_args_entry.get().strip(),
+            "launch_mode": self.launch_mode_var.get(),
+            "build_cmd": self.build_cmd_entry.get().strip(),
+        }
+
+        saved = setups.get(choice) if isinstance(setups.get(choice), dict) else {}
+        saved = {key: value for key, value in saved.items() if isinstance(value, str)}  # a hand-edited config
+        launch_file_path = os.path.expanduser(saved.get("launch_file", ""))
+        if not os.path.isfile(launch_file_path):
+            saved = {}
+
+        for widget, key in [
+            (self.path_entry, "path"),
+            (self.launch_file_entry, "launch_file"),
+            (self.runner_args_entry, "runner_args"),
+            (self.build_cmd_entry, "build_cmd"),
+        ]:
+            widget.delete(0, "end")
+            widget.insert(0, saved.get(key, ""))
+
+        mode = saved.get("launch_mode", "Auto")
+        self.launch_mode_var.set(mode if mode in LAUNCH_MODES else "Auto")
+
+        self.on_preset_change(choice)
+
+        if not saved:
+            self._auto_detect_setup()
+
+        self.save_config()
+        self._refresh_dashboard_hero()
+
+        if saved:
+            self.log(f"🔁 Switched to {choice} (your earlier setup for it is back).")
+        else:
+            self.log(f"🔁 Switched to {choice}. Set it up below with its setup button.")
+
     def on_preset_change(self, choice):
+        self._port_current = choice
         is_custom = choice == "Custom URL"
         is_larp = choice in {LARP_PRESET, "LarpCity (source)"}
         self._update_port_settings_hints(choice)

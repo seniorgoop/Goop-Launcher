@@ -660,6 +660,7 @@ class SettingsAndLog:
             "build_cmd": self.build_cmd_entry.get().strip(),
             "custom_url": self.custom_url_entry.get().strip(),
             "preset": self.preset_var.get(),
+            "port_setups": getattr(self, "_port_setups", {}),  # each port's own folder and launch file
             "larp_release_channel": self.release_channel_var.get(),
             "benchmark_warmup_seconds": self.benchmark_warmup_entry.get().strip(),
             "graphics_preset": self.graphics_preset_var.get(),
@@ -788,6 +789,8 @@ class SettingsAndLog:
             self.path_entry.insert(0, cfg.get("path", ""))
             self.build_cmd_entry.insert(0, cfg.get("build_cmd", ""))
             self.custom_url_entry.insert(0, cfg.get("custom_url", ""))
+            setups = cfg.get("port_setups")
+            self._port_setups = {str(name): slot for name, slot in setups.items() if isinstance(slot, dict)} if isinstance(setups, dict) else {}
             saved_preset = cfg.get("preset", LARP_PRESET)
             if saved_preset in ("LarpCity (source)", "LarpCity (Linux)", "LarpCity (Windows)"):
                 saved_preset = LARP_PRESET  # also when a config moves between Linux and Windows
