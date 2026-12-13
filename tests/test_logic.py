@@ -5,6 +5,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from goop_app import common  # noqa: E402
@@ -1130,6 +1131,41 @@ class GogLibraryTests(unittest.TestCase):
             command, env, cwd, err = library.build_command(game)
             self.assertIn("game ID", err)
             self.assertEqual(command, [])
+
+
+@unittest.skipIf(library.IS_WINDOWS, "Linux shortcuts")
+class GameShortcutTests(unittest.TestCase):
+    def test_paths(self):
+        game = {"id": "abcdef1234", "name": "It Takes Two!"}
+        with mock.patch.object(library, "desktop_dir", return_value="/d"):
+            paths = library.game_shortcut_paths(game)
+            expected_name = "goop-it-takes-two-abcdef.desktop"
+            self.assertEqual(paths["desktop"], f"/d/{expected_name}")
+            self.assertTrue(paths["menu"].endswith(f"/applications/{expected_name}"))
+
+    def test_entry(self):
+        game = {"id": "abc", "name": "Cost $5 100%"}
+        python = "/usr/bin/python3"
+        script = "/x y/G.py"
+        workdir = "/x y"
+        icon = "/i.png"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "sub", "g.desktop")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with mock.patch.object(library, "desktop_dir", return_value=tmp):
+                library.write_game_desktop_entry(path, game, python, script, workdir, icon)
+
+            with open(path, "r", encoding="utf-8") as f:
+                lines = f.read().splitlines()
+
+            self.assertIn("Name=Cost $5 100%", lines)
+            self.assertIn(
+                'Exec="/usr/bin/python3" "/x y/G.py" --game abc --exit-on-close',
+                lines,
+            )
+            self.assertIn("Icon=/i.png", lines)
+            self.assertTrue(os.access(path, os.X_OK))
 
 
 if __name__ == "__main__":

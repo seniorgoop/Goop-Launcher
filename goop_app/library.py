@@ -4,6 +4,7 @@ import json
 import re
 import shlex
 import shutil
+import subprocess
 import uuid
 import time
 import tempfile
@@ -190,6 +191,95 @@ def safe_slug(name) -> str:
     slug = slug.strip("-")
     slug = slug[:40]
     return slug or "game"
+
+
+def desktop_dir() -> str:
+    """The user's desktop folder."""
+    if IS_WINDOWS:
+        base = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+        return os.path.join(base, "Desktop")
+    else:
+        try:
+            result = subprocess.run(
+                ["xdg-user-dir", "DESKTOP"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            path = result.stdout.strip()
+            home = os.path.expanduser("~")
+            if path and path != home:
+                return path
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return os.path.expanduser("~/Desktop")
+
+
+def game_shortcut_paths(game) -> dict:
+    """Where a game's desktop and app menu (Start menu) shortcuts go."""
+    if IS_WINDOWS:
+        name = re.sub(r'[<>:"/\\|?*]', "", game.get("name", ""))
+        name = name.strip()
+        if not name:
+            name = "Game"
+        filename = name + ".lnk"
+        desktop = os.path.join(desktop_dir(), filename)
+        appdata = os.environ.get("APPDATA") or os.path.expanduser("~\\AppData\\Roaming")
+        menu = os.path.join(
+            appdata,
+            "Microsoft",
+            "Windows",
+            "Start Menu",
+            "Programs",
+            "Goop",
+            filename,
+        )
+    else:
+        filename = (
+            "goop-"
+            + safe_slug(game.get("name", ""))
+            + "-"
+            + game.get("id", "")[:6]
+            + ".desktop"
+        )
+        desktop = os.path.join(desktop_dir(), filename)
+        menu = os.path.join(
+            os.path.expanduser("~/.local/share/applications"), filename
+        )
+    return {"desktop": desktop, "menu": menu}
+
+
+def write_game_desktop_entry(path, game, python, script, workdir, icon) -> None:
+    """Write a Linux .desktop file that starts the game through Goop."""
+    def q(text):
+        text = text.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$")
+        return '"' + text.replace("%", "%%") + '"'
+    name = game.get("name", "").replace("\n", "").replace("\r", "")
+    lines = [
+        "[Desktop Entry]",
+        "Type=Application",
+        f"Name={name}",
+        f"Comment=Play {name} with Goop",
+        f"Exec={q(python)} {q(script)} --game {game.get('id', '')} --exit-on-close",
+        f"Path={workdir}",
+        f"Icon={icon}",
+        "Terminal=false",
+        "Categories=Game;",
+    ]
+    content = "\n".join(lines) + "\n"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content)
+    os.chmod(path, 0o755)
+    try:
+        if os.path.dirname(path) == desktop_dir():
+            subprocess.run(
+                ["gio", "set", path, "metadata::trusted", "true"],
+                capture_output=True,
+                timeout=5,
+            )
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def prefix_for(game) -> str:

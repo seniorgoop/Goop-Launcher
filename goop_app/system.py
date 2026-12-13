@@ -284,7 +284,7 @@ def windows_gpu_vendor():
     return ""
 
 
-def create_windows_shortcut(link_path, target, arguments, working_dir, icon_png=""):
+def create_windows_shortcut(link_path, target, arguments, working_dir, icon_png="", icon_name="goop.ico"):
     """Make a Windows shortcut (.lnk), e.g. in the Start menu. Returns "" or what went wrong."""
     try:
         dirname = os.path.dirname(link_path)
@@ -295,7 +295,7 @@ def create_windows_shortcut(link_path, target, arguments, working_dir, icon_png=
 
     icon = ""
     if icon_png and os.path.isfile(icon_png):
-        icon = os.path.join(user_data_dir(), "goop.ico")  # not in Goop's own folder, which git tracks
+        icon = os.path.join(user_data_dir(), icon_name)  # not in Goop's own folder, which git tracks
         try:
             from PIL import Image
             Image.open(icon_png).save(icon, sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])

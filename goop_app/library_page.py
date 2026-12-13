@@ -3,6 +3,7 @@ import base64
 import io
 import os
 import shutil
+import sys
 import uuid
 import subprocess
 import threading
@@ -32,7 +33,8 @@ from goop_app.common import (
     _note_error,
 )
 from goop_app.system import IS_LINUX, IS_WINDOWS, new_group_kwargs, open_path
-from goop_app.common import APP_ROOT
+from goop_app.system import create_windows_shortcut, windowless_python
+from goop_app.common import APP_ROOT, GOOP_SCRIPT
 from goop_app import library
 
 
@@ -352,6 +354,52 @@ class LibraryPage:
         self._save_library()
         self.refresh_library()  # also redraws the game page
 
+    def _show_shortcut_menu(self, game, button):
+        """Shortcut ▾ on the game page: add or remove it on the desktop and in the app menu."""
+        menu = tkinter.Menu(self, tearoff=0, bg=SURFACE_2, fg=TEXT,
+                            activebackground=HOVER_BG, activeforeground=TEXT,
+                            font=(UI_FONT, 12))
+        paths = library.game_shortcut_paths(game)
+        menu_name = "Start menu" if IS_WINDOWS else "app menu"
+        for where, label in (("desktop", "desktop"), ("menu", menu_name)):
+            text = f"Remove from {label}" if os.path.isfile(paths[where]) else f"Add to {label}"
+            menu.add_command(label=text, command=lambda w=where: self._toggle_game_shortcut(game, w))
+        try:
+            menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
+        finally:
+            menu.grab_release()
+
+    def _toggle_game_shortcut(self, game, where):
+        """Add or remove a desktop or app menu shortcut that starts this game through Goop."""
+        path = library.game_shortcut_paths(game)[where]
+        place = "desktop" if where == "desktop" else ("Start menu" if IS_WINDOWS else "app menu")
+        if os.path.isfile(path):
+            try:
+                os.remove(path)
+            except OSError as exc:
+                self.log(f"❌ Couldn't remove the shortcut: {exc}")
+                return
+            self.log(f"🗑 Removed {game['name']} from the {place}.")
+            return
+        icon = game.get("cover") or ""
+        if not os.path.isfile(icon):
+            icon = os.path.join(APP_ROOT, "assets", "goop_logo_256.png")
+        if IS_WINDOWS:
+            problem = create_windows_shortcut(path, windowless_python(),
+                                              f"\"{GOOP_SCRIPT}\" --game {game['id']} --exit-on-close",
+                                              APP_ROOT, icon,
+                                              "game-" + library.safe_slug(game["name"]) + "-" + game["id"][:6] + ".ico")
+            if problem:
+                self.log(f"❌ Couldn't add the shortcut: {problem}")
+                return
+        else:
+            try:
+                library.write_game_desktop_entry(path, game, sys.executable, GOOP_SCRIPT, APP_ROOT, icon)
+            except OSError as exc:
+                self.log(f"❌ Couldn't add the shortcut: {exc}")
+                return
+        self.log(f"📌 Added {game['name']} to the {place}. It starts the game and closes Goop when you quit.")
+
     def _make_tile(self, kind, game):
         frame = ctk.CTkFrame(
             self.library_grid,
@@ -619,6 +667,7 @@ class LibraryPage:
                 command=cmd
             )
             btn.pack(side="left", padx=(8, 0))
+            return btn
 
         add_secondary("Edit", lambda: self.add_game_dialog(game))
         add_secondary("★ Favorite" if game.get("favorite") else "☆ Favorite",
@@ -627,6 +676,7 @@ class LibraryPage:
         add_secondary("Mods", lambda: self._detail_open(game_id, "🧩 Mods"))
         add_secondary("Saves", lambda: self._detail_open(game_id, "💾 Saves"))
         add_secondary("Fix problems", lambda: self._detail_open(game_id, "🛠 Compatibility"))
+        shortcut_btn = add_secondary("Shortcut ▾", lambda: self._show_shortcut_menu(game, shortcut_btn))
         if folder and os.path.isdir(folder):
             def open_folder():
                 err = open_path(folder)
