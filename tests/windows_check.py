@@ -20,6 +20,7 @@ import traceback
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "windows-check")
 faulthandler.dump_traceback_later(1200, exit=True)  # if something hangs, show where
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows' console can't print emoji otherwise
 os.makedirs(OUT, exist_ok=True)
 
 # A copy of Goop and a fake user folder, so nothing real is touched.
@@ -108,6 +109,15 @@ def wait_for_operation(seconds):
 
 
 def run_all():
+    try:
+        run_checks()
+    except Exception:
+        check("the checks themselves", False, traceback.format_exc())
+    finally:
+        app.after(200, app.destroy)
+
+
+def run_checks():
     app.state("normal")
     app.geometry("1280x800+0+0")
     for index, view in enumerate(app.views):
@@ -188,7 +198,6 @@ def run_all():
             check(f"Play with a {label}", False, traceback.format_exc())
 
     check("no errors in the window", not errors, "\n".join(errors)[-1500:])
-    app.after(200, app.destroy)
 
 
 app.after(1500, run_all)

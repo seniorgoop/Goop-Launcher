@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SIZES = ("1024x640", "1280x720", "1920x1080")
 
@@ -129,8 +130,9 @@ def run(label, setup=None, sizes=SIZES):
         # Keep finding CustomTkinter when it was installed with pip --user under the real HOME.
         import site
         env["PYTHONPATH"] = os.pathsep.join(filter(None, [site.getusersitepackages(), env.get("PYTHONPATH")]))
+        env["PYTHONIOENCODING"] = "utf-8"  # page names have emoji; Windows' default encoding can't print them
         result = subprocess.run([sys.executable, "-c", CHILD, root, json.dumps(sizes)], env=env,
-                                capture_output=True, text=True, timeout=300)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         print(f"== {label}: {'passed' if result.returncode == 0 else 'FAILED'}")
         print(result.stdout.strip())
         if result.returncode:

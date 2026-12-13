@@ -403,8 +403,9 @@ class Installing:
                         score += 2
                     matches.append((score, release, asset))
 
+        # Newest release first; within a release, the build that suits this PC best.
         matches.sort(
-            key=lambda item: (item[0], str(item[1].get("published_at") or "")),
+            key=lambda item: (str(item[1].get("published_at") or ""), item[0]),
             reverse=True,
         )
         return (matches[0][1], matches[0][2]) if matches else (None, None)
