@@ -521,6 +521,12 @@ class SettingsAndLog:
             except (OSError, ValueError):
                 self._log_file = None
 
+    _SETTINGS_HINT = re.compile(r"(?<!Windows )\bSettings(?= →)")
+
+    def _tab_named(self, text):
+        """Hints say "Settings → …", but on first run that tab is labeled Setup: use the name it has now."""
+        return text if getattr(self, "setup_complete", True) else self._SETTINGS_HINT.sub("Setup", text)
+
     def log(self, message):
         """Thread-safe log entry; also extracts real FPS/frame telemetry when available.
 
@@ -529,7 +535,7 @@ class SettingsAndLog:
         """
         if self.closing:
             return
-        text = str(message)
+        text = self._tab_named(str(message))
         try:
             self._capture_runner_telemetry(text)
         except Exception:

@@ -9,6 +9,7 @@ from goop_app import common  # noqa: E402
 from goop_app.metrics import Metrics  # noqa: E402
 from goop_app.updates import Updates  # noqa: E402
 from goop_app.controller import Controller  # noqa: E402
+from goop_app.settings import SettingsAndLog as Settings  # noqa: E402
 
 
 class TestMangohudNumber(unittest.TestCase):
@@ -28,6 +29,23 @@ class TestMangohudNumber(unittest.TestCase):
         self.assertEqual(Metrics._mangohud_number("  42.5  "), 42.5)
         self.assertEqual(Metrics._mangohud_number(42), 42.0)
         self.assertIsNone(Metrics._mangohud_number("abc"))
+
+
+class TestTabNamedInHints(unittest.TestCase):
+    """Hints name the tab the way its button reads: Setup on first run, Settings after."""
+
+    def named(self, done, text):
+        return Settings._tab_named(types.SimpleNamespace(setup_complete=done, _SETTINGS_HINT=Settings._SETTINGS_HINT), text)
+
+    def test_first_run_says_setup(self):
+        self.assertEqual(self.named(False, "Open Settings → Game."), "Open Setup → Game.")
+
+    def test_after_setup_says_settings(self):
+        self.assertEqual(self.named(True, "Open Settings → Game."), "Open Settings → Game.")
+
+    def test_windows_settings_app_untouched(self):
+        text = "Set it in Windows Settings → Display → Graphics."
+        self.assertEqual(self.named(False, text), text)
 
 
 class TestPercentileNearestRank(unittest.TestCase):

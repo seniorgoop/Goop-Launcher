@@ -123,7 +123,7 @@ class Troubleshoot:
                          font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold")).grid(row=index * 2 + 1, column=1, sticky="nw", padx=(8, 0), pady=7)
             detail = item.get("detail") or ""
             if item.get("fix") and status in ("fail", "warn"):
-                detail += "\n→ " + item["fix"]
+                detail += "\n→ " + self._tab_named(item["fix"])
             ctk.CTkLabel(self.diag_grid, text=detail, text_color=TEXT_MUTED if status not in ("fail", "warn") else TEXT,
                          anchor="w", justify="left", wraplength=430, font=(UI_FONT, 12)).grid(row=index * 2 + 1, column=2, sticky="w", padx=(12, 0), pady=7)
 

@@ -415,6 +415,7 @@ class SetupPage:
     def _apply_setup_mode(self):
         """First run: the button says Setup and the welcome card shows. Afterwards it's Settings."""
         self.nav_buttons["🧰 Setup"].configure(text="Settings" if self.setup_complete else "Setup")
+        self._update_graphics_preset_hint()  # its hint names this tab
         if self.setup_complete:
             self.setup_welcome.grid_remove()
         else:
@@ -795,7 +796,7 @@ class SetupPage:
             text = f"{about} Used from the next launch. Lines under Settings → Advanced → Environment variables still win."
         else:
             text = "This port doesn't support Goop's graphics presets yet. Change its graphics in the game instead."
-        self.graphics_preset_hint.configure(text=text)
+        self.graphics_preset_hint.configure(text=self._tab_named(text))
 
     @staticmethod
     def _graphics_env_for_port(prefix, preset_name, resolution_label):
