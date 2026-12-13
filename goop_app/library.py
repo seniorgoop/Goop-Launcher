@@ -193,6 +193,17 @@ def steam_library_dirs() -> list:
     return sorted(libs)
 
 
+def steam_shader_cache(appid) -> str | None:
+    """Return the path to Steam's shader cache for the given appid, or None."""
+    if not appid or not str(appid).isdigit():
+        return None
+    for lib in steam_library_dirs():
+        path = os.path.join(lib, "steamapps", "shadercache", str(appid))
+        if os.path.isdir(path):
+            return path
+    return None
+
+
 def scan_steam() -> list:
     """Scan Steam libraries for installed games."""
     games = {}

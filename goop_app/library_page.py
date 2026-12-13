@@ -443,8 +443,9 @@ class LibraryPage:
             self._finish_operation(token)
             return
         command, boost, csv_dir = extras
-        if self._apply_library_shader_cache(game, env):
-            self.log("🧱 Shader cache: dedicated cache for this game")
+        shader_env = self._apply_library_shader_cache(game, env)
+        if shader_env:
+            self.log("🧱 Shader cache: " + ("reusing the shaders Steam already built" if "_steam" in shader_env else "dedicated cache for this game"))
         token["backup_dir"] = self.SAVE_BACKUP_DIR
         save_folder = self._save_dir() if self.auto_backup_var.get() else None
 

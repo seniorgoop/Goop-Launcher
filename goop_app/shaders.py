@@ -386,12 +386,16 @@ class Shaders:
         if IS_WINDOWS or game.get("run_with") == "Steam" or not self.shader_cache_var.get():
             return {}
 
-        cache = os.path.join(
-            self.SHADER_ROOT,
-            "games",
-            library.safe_slug(game["name"]) + "-" + game["id"][:6]
-        )
-        values = self._shader_cache_env(cache)
+        steam_cache = library.steam_shader_cache(game.get("steam_appid"))
+        if steam_cache:
+            # A Steam game run from Goop: reuse the shaders Steam already built, in Steam's own layout.
+            cache = steam_cache
+            values = self._shader_cache_env(cache)
+            values.update({"MESA_SHADER_CACHE_DIR": cache, "__GL_SHADER_DISK_CACHE_PATH": os.path.join(cache, "nvidiav1"),
+                           "VKD3D_SHADER_CACHE_PATH": cache, "DXVK_STATE_CACHE_PATH": os.path.join(cache, "DXVK_state_cache")})
+        else:
+            cache = os.path.join(self.SHADER_ROOT, "games", library.safe_slug(game["name"]) + "-" + game["id"][:6])
+            values = self._shader_cache_env(cache)
 
         applied = {}
         for key, value in values.items():
@@ -405,6 +409,8 @@ class Shaders:
                 except OSError as exc:
                     self.log(f"⚠️ Couldn't create the shader cache folder: {exc}")
                     return {}
+        if steam_cache and applied:
+            applied["_steam"] = steam_cache
         return applied
 
     # ==================== VIEW: SETUP ====================
