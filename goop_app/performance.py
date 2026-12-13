@@ -607,6 +607,7 @@ class PerformancePage:
         if canvas is None:
             return
         canvas.delete("all")
+        self._perf_flow_rows = []  # filled bars whose goo flows (see _perf_flow_meters)
         width = canvas.winfo_width()
         view = self._perf_view
         if width < 200:
@@ -656,12 +657,37 @@ class PerformancePage:
             if fraction:
                 fill_w = int((bar_w - 2 * u) * min(1.0, fraction)) // u * u
                 canvas.create_rectangle(bar_x + u, y + 2 + u, bar_x + u + fill_w, y + 2 + 6 * u, fill=color, outline="")
-                fleck = _blend(color, "#ffffff", 0.55)
-                rng = random.Random(i * 97 + int(fraction * 1000))
-                for fx in range(bar_x + u, bar_x + u + fill_w - u, u):
-                    if rng.random() < 0.35:
-                        canvas.create_rectangle(fx, y + 2 + u, fx + u * rng.choice((1, 2)), y + 2 + 2 * u, fill=fleck, outline="")
+                self._perf_flow_rows.append((bar_x + u, bar_x + u + fill_w, y + 2 + u, u,
+                                             _blend(color, "#ffffff", 0.55), _blend(color, "#000000", 0.25)))
             canvas.create_text(bar_x + bar_w + 3 * u, mid, text=text, anchor="w", fill=color if maxed else TEXT, font=value_font)
+        self._perf_flow_meters()
+
+    def _perf_flow_meters(self, step=0):
+        """Goo flowing through the filled meters, like the Ports score bars: light ripples
+        run right along the top, bubbles rise and the front edge sloshes. Only the flecks
+        are redrawn (they're tagged), never the bars."""
+        canvas = getattr(self, "perf_meters", None)
+        if canvas is None:
+            return
+        self._perf_flow_phase = phase = (getattr(self, "_perf_flow_phase", 0) + step) % 16
+        canvas.delete("flow")
+        for x0, x1, top, u, light, dark in getattr(self, "_perf_flow_rows", ()):
+            cols = (x1 - x0) // u
+            for c in range(cols):
+                x = x0 + c * u
+                k = (c - phase) % 8
+                if k in (0, 1):  # ripple along the top
+                    canvas.create_rectangle(x, top, x + u, top + u, fill=light, outline="", tags="flow")
+                elif k == 4:
+                    canvas.create_rectangle(x, top + u, x + u, top + 2 * u, fill=light, outline="", tags="flow")
+                if (c * 7 + 3) % 11 == 0:  # a bubble rising through the goo
+                    r = 4 - (phase // 2 + c) % 5
+                    canvas.create_rectangle(x, top + r * u, x + u, top + r * u + u, fill=light, outline="", tags="flow")
+            if cols > 1:  # the front edge sloshes
+                x = x0 + (cols - 1) * u
+                for r in range(5):
+                    if (r + phase // 4) % 2 == 0:
+                        canvas.create_rectangle(x, top + r * u, x + u, top + r * u + u, fill=dark, outline="", tags="flow")
 
     # Goop: colored by the rating, says something about it in his own (grumpy when it ran badly) way.
     PERF_LINES = {

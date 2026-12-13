@@ -587,7 +587,7 @@ class GooCel:
         return frame  # flat 2D goo: solid slime and its outline, no light or shadow
 
 
-SLIME_BAR_ROWS = 4.6
+SLIME_BAR_ROWS = 5.2
 
 
 def _slime_bar_cell(width):
@@ -595,11 +595,29 @@ def _slime_bar_cell(width):
     return max(3, round(width / 300))
 
 
-def _slime_bar_rest(cols, rng):
+def _slime_bar_rest(cols, rng, depth=3.4):
     """The resting, gently lumpy underside of the slime bar (in cells from the top)."""
     p = [rng.uniform(0, 6.3) for _ in range(3)]
-    return [SLIME_BAR_ROWS + 0.4 * math.sin(x * 0.05 + p[0]) + 0.2 * math.sin(x * 0.13 + p[1])
+    # Cartoon goo: the underside swells into big, smooth, uneven bellies (random heights
+    # every ~12 cells, eased together with a cosine so there are no corners or cusps).
+    knots, x = [], -4.0
+    while x < cols + 20:
+        knots.append((x, rng.uniform(0.0, depth)))
+        x += rng.uniform(10, 22)
+    lobes, k = [], 0
+    for i in range(cols + 1):
+        while knots[k + 1][0] < i:
+            k += 1
+        (x0, h0), (x1, h1) = knots[k], knots[k + 1]
+        f = (1 - math.cos(math.pi * (i - x0) / (x1 - x0))) / 2
+        lobes.append(h0 + (h1 - h0) * f)
+    return [SLIME_BAR_ROWS - 0.5 + lobes[x] + 0.4 * math.sin(x * 0.05 + p[0]) + 0.2 * math.sin(x * 0.13 + p[1])
             + 0.08 * math.sin(x * 0.27 + p[2]) for x in range(cols + 1)]
+
+
+def _slime_res(cell):
+    """How many finer pixels each simulation cell is drawn with (about 3 screen px each)."""
+    return max(1, cell // 3)
 
 
 # Animations run at 20 fps. Their physics were tuned per 10 fps tick, so every step
@@ -650,7 +668,8 @@ class SlimeBanner:
     """The Play banner: a liquid bar along the top with drips that fill up, stretch,
     pinch off and land in puddles that spread and soak away."""
 
-    def __init__(self, cols, rows, accent, black, hero_bg, seed=9, floor=True):
+    def __init__(self, cols, rows, accent, black, hero_bg, seed=9, floor=True, res=1):
+        self.res = res  # drawn at res x the simulation grid: finer pixels, smoother goo
         self.floor = floor  # False: drops just fall out of view (the thin bar on other pages)
         self.cols, self.rows = cols, rows
         self.cel = GooCel(accent, black)
@@ -667,9 +686,9 @@ class SlimeBanner:
                 s = min(1.0, t * 0.75 + (1 - x / cols) * t * 0.5) * 6
                 px.append(shades[min(6, int(s) + (1 if (s - int(s)) * 16 > bayer[y % 4][x % 4] else 0))])
         back.putdata(px)
-        self.backdrop = back
+        self.backdrop = back.resize((cols * res, rows * res), Image.NEAREST)
         self.band = SLIME_BAR_ROWS  # same bar as the slime ceiling on the other pages
-        self.rest = _slime_bar_rest(cols, rng)
+        self.rest = _slime_bar_rest(cols, rng, depth=min(3.4, rows * 0.1))
         self.u = [0.0] * (cols + 1)
         self.v = [0.0] * (cols + 1)
         self.surface = list(self.rest)
@@ -685,8 +704,8 @@ class SlimeBanner:
             lump_x = x + rng.uniform(6, 9)
             if rng.random() < 0.6 and lump_x < cols - 2:  # a lazy lump of goo between drips
                 self.drips.append(self._new_drip(lump_x, right, lump=True))
-            x += rng.uniform(14, 26)
-        self.drops, self.puddles, self.specks = [], [], []
+            x += rng.uniform(10, 20)
+        self.drops, self.puddles, self.specks, self.splats = [], [], [], []
         for _ in range(40):  # start mid-scene, not all at rest
             self.step(1.0)
 
@@ -704,16 +723,18 @@ class SlimeBanner:
             d["rate"], d["full"], d["reach"] = rng.uniform(0.004, 0.01), 1.0, rng.uniform(1, 3)
         elif d["right"]:
             d["rate"], d["full"] = rng.uniform(0.006, 0.016), rng.uniform(0.8, 1.0)
-            d["reach"] = rng.uniform(self.rows * 0.13, self.rows * 0.35)
+            d["reach"] = rng.uniform(self.rows * 0.2, self.rows * 0.5)
         else:  # over the title: slower, shorter
             d["rate"], d["full"] = rng.uniform(0.003, 0.008), rng.uniform(0.6, 1.0)
-            d["reach"] = rng.uniform(self.rows * 0.07, self.rows * 0.17)
+            d["reach"] = rng.uniform(self.rows * 0.1, self.rows * 0.24)
+        # Now and then a drip is too stubborn to let go: it stretches, then boings back up.
+        d["bouncy"] = not d["lump"] and rng.random() < 0.3
 
     def kick(self, x, amount):
         i = int(round(x))
-        for dx, w in ((0, 1.0), (-1, 0.7), (1, 0.7), (-2, 0.35), (2, 0.35), (-3, 0.1), (3, 0.1)):
+        for dx in range(-8, 9):  # a soft, wide push: a sharp one ripples into little pointy tents
             if 0 <= i + dx <= self.cols:
-                self.u[i + dx] += amount * w
+                self.u[i + dx] += amount * 0.44 * math.exp(-dx * dx / 18)
 
     def step(self, dt=ANIM_DT):
         rows, cols = self.rows, self.cols
@@ -754,8 +775,18 @@ class SlimeBanner:
                 d["vel"] = min(1.2, d["vel"] + (0.035 + d["vel"] * 0.04) * dt)
                 d["pinch"] = min(1.0, d["pinch"] + 0.06 * dt)
             d["len"] += d["vel"] * dt
-            if d["pinch"] >= 1.0 and d["len"] > 4:
+            if d.get("bouncy") and fill >= 1 and d["len"] > 3 + d["reach"]:
+                d.update(vel=-1.1, mass=d["full"] * 0.45, pinch=0.0)  # boing: yanked back up, refills a while
+                d["bouncy"] = self.rng.random() < 0.5
+                self.kick(d["x"], 1.2)
+            elif d["pinch"] >= 1.0 and d["len"] > 4:
                 self._let_go(d)
+        # Every few seconds a small drop slips off the bar somewhere at random.
+        if self.rng.random() < 0.012 * dt:
+            x = self.rng.uniform(2, cols - 2)
+            r = self.rng.uniform(0.8, 1.5)
+            self.drops.append({"x": x, "y": self.surface[int(x)] + r, "r": r, "vy": 0.15})
+            self.kick(x, 0.8)
         floor = rows - 1.0
         for drop in self.drops:
             drop["vy"] = min(2.6, drop["vy"] + 0.14 * dt)
@@ -777,6 +808,9 @@ class SlimeBanner:
                 p["wmax"] = max(0.0, p["wmax"] - 0.03 * dt)
                 p["w"] = min(p["w"], p["wmax"])
         self.puddles = [p for p in self.puddles if p["h0"] > 0.15 and p["w"] > 1]
+        for sp in self.splats:
+            sp["age"] += dt
+        self.splats = [sp for sp in self.splats if sp["age"] < 7]
         for s in self.specks:
             s["x"] += s["vx"] * dt
             s["vy"] += 0.18 * dt
@@ -796,6 +830,7 @@ class SlimeBanner:
 
     def _land(self, drop):
         rng = self.rng
+        self.splats.append({"x": drop["x"], "r": drop["r"], "age": 0.0})  # squashes flat on impact
         for p in self.puddles:
             if abs(p["x"] - drop["x"]) < p["w"] / 2 + 3:
                 p.update(wmax=min(16, p["wmax"] + drop["r"] * 1.6), h0=min(2.6, p["h0"] + 0.25), age=0)
@@ -806,67 +841,98 @@ class SlimeBanner:
                 self.puddles.pop(0)
             self.puddles.append({"x": drop["x"], "w": drop["r"] * 2, "wmax": drop["r"] * 3.5 + rng.uniform(1, 3),
                                  "h0": 1.5, "h": 0.5, "hv": 1.0, "age": 0})
-        for _ in range(rng.randint(2, 4)):
-            self.specks.append({"x": drop["x"], "y": self.rows - 2.0, "vx": rng.uniform(-0.7, 0.7),
+        for _ in range(rng.randint(3, 6)):
+            self.specks.append({"x": drop["x"], "y": self.rows - 2.0, "vx": rng.uniform(-0.9, 0.9),
                                 "vy": rng.uniform(-1.3, -0.6), "life": rng.randint(6, 11)})
+
+    def splash(self, x):
+        """A big splash at column x: the bar jumps and flings goo bits and a few drops."""
+        rng = self.rng
+        self.kick(x, 4.5)
+        top = self.surface[max(0, min(self.cols, int(x)))]
+        for _ in range(rng.randint(8, 12)):
+            self.specks.append({"x": x + rng.uniform(-2, 2), "y": top + 1, "vx": rng.uniform(-1.4, 1.4),
+                                "vy": rng.uniform(-0.2, 0.9), "life": rng.randint(8, 14), "big": True})
+        for _ in range(rng.randint(2, 3)):
+            r = rng.uniform(0.9, 1.6)
+            self.drops.append({"x": x + rng.uniform(-3, 3), "y": top + r, "r": r, "vy": rng.uniform(0.2, 0.7)})
 
     @staticmethod
     def _bulb_r(d):
-        return d["w"] * 0.42 + min(1.0, d["mass"] / d["full"]) * d["w"] * 0.3
+        return d["w"] * 0.36 + min(1.0, d["mass"] / d["full"]) * d["w"] * 0.34
 
     def render(self):
-        cols, rows, ss = self.cols, self.rows, GooCel.SS
-        soft, draw = self.cel.canvas((cols, rows))
-        sf = [v + _slime_wave(x, self.frame) for x, v in enumerate(self.surface)]
+        cols, rows, res = self.cols, self.rows, self.res
+        ss = GooCel.SS * res
+        soft, draw = self.cel.canvas((cols * res, rows * res))
+        raw = [v + _slime_wave(x, self.frame) for x, v in enumerate(self.surface)]
+        n = len(raw) - 1
+        sf = [(raw[max(0, x - 2)] + 2 * raw[max(0, x - 1)] + 3 * raw[x] + 2 * raw[min(n, x + 1)] + raw[min(n, x + 2)]) / 9
+              for x in range(n + 1)]
+        # Each drip's shoulder is part of the bar's edge (a smooth swell), not a separate
+        # blob: separate blobs left little pointy gaps between neighbours.
+        swell = [0.0] * (n + 1)
+        for d in self.drips:
+            h, spread = min(2.6, 0.5 + max(0.3, d["len"]) * 0.5), d["w"] * 0.9
+            for dx in range(-int(spread * 2.5), int(spread * 2.5) + 1):
+                i = int(d["x"]) + dx
+                if 0 <= i <= n:
+                    swell[i] = max(swell[i], h * math.exp(-(dx / spread) ** 2))
+        sf = [v + swell[x] for x, v in enumerate(sf)]
         # The bar.
         pts = [(0, -ss * 4), (cols * ss, -ss * 4)]
         pts += [(x * ss, sf[x] * ss) for x in range(cols, -1, -1)]
         draw.polygon(pts, fill=255)
-        glints = []
         # Drips: a thick root out of the bar, a strand that thins as it pinches, and a round bulb.
         for d in self.drips:
             x, w, length = d["x"], d["w"], max(0.3, d["len"])
-            top = sf[min(int(x), cols)]
+            top = sf[min(int(x), cols)] - min(2.6, 0.5 + length * 0.5)  # strand starts above the swell
             r = self._bulb_r(d)
             bx = x + d["ox"]
             by = top + length - r * (1 + 0.35 * d["pinch"])
-            neck = w * (0.8 - 0.65 * d["pinch"]) / 2
-            root = w * 0.8  # flares out where it leaves the bar
-            draw.polygon([((x - root) * ss, (top - 1) * ss), ((x + root) * ss, (top - 1) * ss),
-                          ((x + w * 0.45) * ss, (top + min(2.5, length * 0.5)) * ss),
-                          ((x - w * 0.45) * ss, (top + min(2.5, length * 0.5)) * ss)], fill=255)
-            draw.polygon([((x - w / 2) * ss, (top - 1) * ss), ((x + w / 2) * ss, (top - 1) * ss),
-                          ((bx + neck) * ss, by * ss), ((bx - neck) * ss, by * ss)], fill=255)
+            neck = w * (0.42 - 0.3 * d["pinch"]) / 2
+            root = w * 1.1  # a wide, curved shoulder where it leaves the bar
+            if length < 1.5 or d["lump"]:
+                continue  # just the swell in the bar
+            # One tapered outline: wide shoulder, curving in fast to a thin neck, leaning with the wobble.
+            span = max(0.5, by - top + 1)
+            left, right = [], []
+            for i in range(13):
+                t = i / 12
+                y = top - 1 + span * t
+                half = neck + (root - neck) * (1 - t) ** 3
+                cxp = x + (bx - x) * t * t
+                left.append(((cxp - half) * ss, y * ss))
+                right.append(((cxp + half) * ss, y * ss))
+            draw.polygon(left + right[::-1], fill=255)
             ry = r * (1 + 0.3 * d["pinch"])  # heavier bulbs pull long, like a teardrop
             if length > 1.5:
-                draw.ellipse(((bx - r) * ss, (by - ry * 0.6) * ss, (bx + r) * ss, (by + ry * 1.4) * ss), fill=255)
-                if r > 1.6 and not d["lump"]:
-                    glints.append((bx - r * 0.45, by - ry * 0.1))
+                draw.ellipse(((bx - r) * ss, (by - ry * 0.8) * ss, (bx + r) * ss, (by + ry * 1.2) * ss), fill=255)
         for drop in self.drops:
             r, x, y = drop["r"], drop["x"], drop["y"]
-            stretch = 1 + drop["vy"] * 0.18
+            stretch = 1 + drop["vy"] * 0.3
             draw.ellipse(((x - r / stretch ** 0.5) * ss, (y - r * stretch) * ss,
                           (x + r / stretch ** 0.5) * ss, (y + r) * ss), fill=255)
-            if r > 1.6:
-                glints.append((x - r * 0.4, y - r * 0.3))
             tail = r * 0.45
             draw.ellipse(((x - tail) * ss, (y - r * stretch - tail * 3) * ss, (x + tail) * ss, (y - r * stretch + tail) * ss), fill=255)
+        for sp in self.splats:  # flattened blob that squashes out, then melts into the puddle
+            a, r = sp["age"], sp["r"]
+            half, hh = r * (1.4 + a * 0.35), r * max(0.3, 0.9 - a * 0.1)
+            draw.ellipse(((sp["x"] - half) * ss, (rows - 1 - hh * 2) * ss, (sp["x"] + half) * ss, (rows + 0.5) * ss), fill=255)
         for p in self.puddles:
             h = max(0.4, p["h"])
             draw.ellipse(((p["x"] - p["w"] / 2) * ss, (rows - h * 1.2) * ss, (p["x"] + p["w"] / 2) * ss, (rows + h) * ss), fill=255)
-        # Cel highlight: a lit band across the top of the bar, glossy streaks and glints.
-        light = Image.new("L", (cols, rows), 0)
-        ImageDraw.Draw(light).polygon([(0, 0), (cols, 0)] + [(x, sf[x] * 0.42) for x in range(cols, -1, -3)], fill=255)
-        gloss = Image.new("L", (cols, rows), 0)
-        gd = ImageDraw.Draw(gloss)
-        for sx, sw in self.streaks:
-            gd.line(((sx, 2), (sx + sw, 2)), fill=255)
-        for gx, gy in glints:
-            gd.rectangle((round(gx), round(gy), round(gx), round(gy) + 1), fill=255)
-        frame = self.cel.shade(soft, self.backdrop, extra_light=light, extra_shine=gloss)
+        frame = self.cel.shade(soft, self.backdrop, blur=1.3 * res)
         fd = ImageDraw.Draw(frame)
         for s in self.specks:
-            fd.point((s["x"], s["y"]), fill=self.cel.pal["light"] if s["life"] > 4 else self.cel.pal["shadow"])
+            color = self.cel.pal["light"] if s["life"] > 4 else self.cel.pal["shadow"]
+            if s.get("big") and s["life"] > 4:  # splash bits: chunky 2x2 blobs with an outline
+                x, y = round(s["x"] * res), round(s["y"] * res)
+                fd.ellipse((x - res, y - res, x + 2 * res, y + 2 * res), fill=self.cel.pal["out"])
+                fd.ellipse((x - res + 1, y - res + 1, x + 2 * res - 1, y + 2 * res - 1), fill=self.cel.pal["base"])
+            else:
+                x, y = round(s["x"] * res), round(s["y"] * res)
+                fd.rectangle((x, y, x + res - 1, y + res - 1), fill=color)
         return frame
 
 
@@ -1021,6 +1087,51 @@ class GooButton(tkinter.Canvas):
                            fill=self._opts["text_color"] if self._enabled() else self._opts["text_color_disabled"])
 
 
+def goo_splatter(root, x, y, bg, accent, land_y=None, on_land=None, count=9, half_w=0, half_h=0):
+    """Little pixel blobs of goo burst out from (x, y) in root's coordinates, arc and fall.
+    Each is a tiny canvas placed on top, so it only works over a plain bg (the top bar);
+    half_w/half_h: the size of the button they fly off, so they start outside it.
+    A blob that reaches land_y calls on_land(x) and disappears (it joins the goo there)."""
+    rng = random.Random()
+    fill, edge = accent, _blend(accent, BLACK, 0.7)
+    blobs = []
+    for _ in range(count):
+        k = rng.choice((2, 3, 3, 4))  # blob size in 3 px pixels
+        c = tkinter.Canvas(root, width=(k + 2) * 3, height=(k + 2) * 3, bg=bg, highlightthickness=0, borderwidth=0)
+        c.create_rectangle(3, 0, (k + 1) * 3, (k + 2) * 3, fill=edge, width=0)
+        c.create_rectangle(0, 3, (k + 2) * 3, (k + 1) * 3, fill=edge, width=0)
+        c.create_rectangle(3, 3, (k + 1) * 3, (k + 1) * 3, fill=fill, width=0)
+        c.create_rectangle(3, 3, 6, 6, fill=_blend(accent, "#ffffff", 0.5), width=0)
+        side = rng.choice((-1, 1))  # flung off the left or right end, up and outward
+        a = rng.uniform(0.15, 1.0)
+        speed = rng.uniform(5, 10)
+        blobs.append({"c": c, "x": x + side * (half_w + 6), "y": y + rng.uniform(-half_h, half_h) * 0.6,
+                      "vx": side * math.cos(a) * speed * 1.2,
+                      "vy": -math.sin(a) * speed, "life": rng.randint(14, 22), "k": k})
+
+    def tick():
+        for b in blobs:
+            b["vy"] += 1.4
+            b["x"] += b["vx"]
+            b["y"] += b["vy"]
+            b["vx"] *= 0.93
+            b["life"] -= 1
+            landed = land_y is not None and b["vy"] > 0 and b["y"] >= land_y
+            if landed and on_land:
+                on_land(b["x"])
+            if landed or b["life"] <= 0:
+                b["c"].destroy()
+                b["done"] = True
+            else:
+                half = (b["k"] + 2) * 1.5
+                b["c"].place(x=round(b["x"] - half), y=round(b["y"] - half))
+                tkinter.Misc.lift(b["c"])  # Canvas.lift means tag_raise
+        blobs[:] = [b for b in blobs if not b.get("done")]
+        if blobs:
+            root.after(40, tick)
+    tick()
+
+
 class SlimeCeiling(tkinter.Canvas):
     """The slime bar under the top bar on every page but Play. It is the Play banner's
     slime (same bar, drips, bounce and drops), just cut short: drops fall out of view
@@ -1046,9 +1157,19 @@ class SlimeCeiling(tkinter.Canvas):
             self.CELL = cell
             self.configure(height=self.ROWS * cell)
         self._cols = cols
-        self._goo = SlimeBanner(cols, self.ROWS, ACCENT, BLACK, self._bg, seed=7, floor=False)
+        self._goo = SlimeBanner(cols, self.ROWS, ACCENT, BLACK, self._bg, seed=7, floor=False, res=_slime_res(cell))
         self._dirty = True
         self.render()
+
+    def splash(self, x_px):
+        """Splash the bar at a pixel x (e.g. under a button that was just pressed)."""
+        if self._goo is not None:
+            self._goo.splash(x_px / self.CELL)
+
+    def plop(self, x_px):
+        """A blob of goo dropped back into the bar at pixel x: a small ripple."""
+        if self._goo is not None:
+            self._goo.kick(x_px / self.CELL, 1.4)
 
     def step(self):
         """Advance one frame; returns True if anything changed."""
@@ -1063,7 +1184,7 @@ class SlimeCeiling(tkinter.Canvas):
             return
         self._dirty = False
         frame = self._goo.render()
-        _blit(self, self._image_item, frame, self.CELL)
+        _blit(self, self._image_item, frame, self.CELL // self._goo.res)
 
 
 class GooMarker(tkinter.Canvas):
@@ -1462,8 +1583,8 @@ class GooPal(tkinter.Canvas):
         _blit(self, self._image_item, frame, self.CELL)
 
     def _paint_body(self, w, h, cx, bottom, top, reach, floor, lean=0.0):
-        """The buddy without his face: a wobbly jelly cube with soft corners and a little
-        square shine, sitting in a darker puddle."""
+        """The buddy without his face: a round, wobbly gumdrop of jelly with a little
+        curved shine, sitting in a darker puddle."""
         ss, cols, rows = GooCel.SS, self._cols, self._rows
         pool_cel = getattr(self, "_pool_cel", None)
         if pool_cel is None:
@@ -1473,17 +1594,22 @@ class GooPal(tkinter.Canvas):
         pool_draw.ellipse(((cols / 2 - reach) * ss, (floor - 2.4) * ss, (cols / 2 + reach) * ss, (floor + 1.6) * ss),
                           fill=255)
         ground = pool_cel.shade(pool, self._backdrop, blur=0.5)
-        # His body: a cube whose top leans with the wobble; the blur in shade() rounds the corners.
+        # His body: a dome on a slightly flared base; its top leans with the wobble.
         soft, draw = self._cel.canvas((cols, rows))
-        wt, wb, top = w * 0.88, w * 0.96, top + h * 0.35
-        draw.polygon([((cx - wt + lean) * ss, top * ss), ((cx + wt + lean) * ss, top * ss),
-                      ((cx + wb) * ss, (bottom + 0.5) * ss), ((cx - wb) * ss, (bottom + 0.5) * ss)], fill=255)
+        top, wb, base = top + h * 0.35, w * 0.98, bottom + 0.5
+        pts = [(cx + wb * 1.04, base)]
+        for i in range(29):
+            a = math.pi * i / 28
+            pts.append((cx + wb * math.cos(a) + lean * math.sin(a) ** 2, base - (base - top) * math.sin(a) ** 0.6))
+        pts.append((cx - wb * 1.04, base))
+        draw.polygon([(x * ss, y * ss) for x, y in pts], fill=255)
         frame = self._cel.shade(soft, ground, blur=1.5)
         if w >= 6 and bottom - top >= 6:  # no shine on a puddle (blown up) or a half-formed blob
             shine = _mix_rgb(getattr(self, "_tint", ACCENT), "#ffffff", 0.7)
-            sx, sy = round(cx - wt + lean + 3), round(top + 2)
-            ImageDraw.Draw(frame).rectangle((sx, sy, sx + 1, sy + 2), fill=shine)
-            ImageDraw.Draw(frame).point((sx + 2, sy), fill=shine)
+            sx, sy = round(cx - wb * 0.6 + lean * 0.5), round(top + (bottom - top) * 0.3)
+            d = ImageDraw.Draw(frame)
+            d.rectangle((sx, sy, sx, sy + 2), fill=shine)
+            d.point([(sx + 1, sy - 1), (sx + 2, sy - 2)], fill=shine)
         return frame
 
     def _draw_face(self, draw, cx, top, h, w):

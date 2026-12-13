@@ -25,6 +25,7 @@ from goop_app.goo import (
     ANIM_DT,
     GooButton,
     SlimeBanner,
+    _slime_res,
     _blit,
     _slime_bar_cell,
 )
@@ -66,7 +67,7 @@ class PlayBanner:
             self._goo = None
             canvas.create_rectangle(0, 0, width, height, fill=HERO_BG, outline="")
         else:
-            self._goo = SlimeBanner(cols, rows, ACCENT, BLACK, HERO_BG)
+            self._goo = SlimeBanner(cols, rows, ACCENT, BLACK, HERO_BG, res=_slime_res(cell))
             self._goo_cell = cell
             self._hero_img_item = canvas.create_image(0, 0, anchor="nw")
         self._draw_banner_text()
@@ -109,7 +110,7 @@ class PlayBanner:
 
     def _render_hero_frame(self):
         frame = self._goo.render()
-        _blit(self.hero_art, self._hero_img_item, frame, self._goo_cell)
+        _blit(self.hero_art, self._hero_img_item, frame, self._goo_cell // self._goo.res)
 
     def _draw_banner_text(self):
         canvas = self.hero_art

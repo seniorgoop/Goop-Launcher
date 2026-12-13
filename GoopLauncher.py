@@ -68,6 +68,7 @@ from goop_app.common import (
 )
 from goop_app.goo import (
     SlimeCeiling,
+    goo_splatter,
     _goo_paint_progressbar,
     _install_auto_scrollbars,
     _install_goo_skin,
@@ -199,7 +200,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                 font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold"),
                 fg_color="transparent", text_color=TEXT_MUTED, hover_color=CARD_BG,
                 border_width=1, border_color=CARD_BORDER,
-                command=lambda name=view_name: self.switch_view(name)
+                command=lambda name=view_name: self._open_settings_with_splash(name)
             )
             btn.pack(side="left", padx=(8, 0))
             self.nav_buttons[view_name] = btn
@@ -716,6 +717,28 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
 
     CEILING_FRAME_MS = 50   # 20 fps; the physics step by ANIM_DT
 
+    def _open_settings_with_splash(self, name):
+        """Open Settings with a splat: goo bursts off the button and drips back into the slime bar."""
+        btn = self.nav_buttons.get(name)
+        self.switch_view(name)
+        if btn is None or Image is None:
+            return
+        try:
+            x = btn.winfo_rootx() - self.winfo_rootx() + btn.winfo_width() / 2
+            y = btn.winfo_rooty() - self.winfo_rooty() + btn.winfo_height() / 2
+            ceiling = getattr(self, "slime_ceiling", None)
+            land = None
+            if ceiling is not None:
+                land = self.topbar.winfo_rooty() - self.winfo_rooty() + self.topbar.winfo_height()
+
+            def plop(px):
+                if ceiling is not None and ceiling.winfo_ismapped():
+                    ceiling.plop(px - (ceiling.winfo_rootx() - self.winfo_rootx()))
+            goo_splatter(self, x, y, BLACK, ACCENT, land_y=land, on_land=plop,
+                         half_w=btn.winfo_width() / 2, half_h=btn.winfo_height() / 2)
+        except Exception:
+            _note_error()
+
     def _ceiling_shown(self):
         return (not self.closing and getattr(self, "_window_active", True)
                 and self._current_view not in (None, "🏠 Dashboard"))
@@ -734,6 +757,8 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                 for bar in self._flow_bars:
                     bar._goo_phase = (bar._goo_phase + 1) % 16
                     _goo_paint_progressbar(bar)
+            elif self._current_view == "📊 Performance" and self._ceiling_frames % 2 == 0 and getattr(self, "_perf_flow_rows", None):
+                self._perf_flow_meters(step=1)
         except Exception:
             _note_error()
             pass
