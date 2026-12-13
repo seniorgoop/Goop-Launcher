@@ -370,7 +370,10 @@ class SetupPage:
                 _note_error()
                 pass
         for name, section in self.setup_sections.items():
-            item = self.setup_nav[name]
+            item = self.setup_nav.get(name)
+            if item is None:  # built but not in the rail (Shaders on Windows)
+                section.grid_remove()
+                continue
             if name == key:
                 section.grid(row=0, column=0, sticky="nsew")
                 item["paint"]("active")
