@@ -60,6 +60,8 @@ class Controller:
                 and not token.get("failed") and not token.get("cancel_requested") and not self.closing):
             self.on_closing()  # started from Steam or a shortcut: close so Steam sees the game end
             return
+        if token is not None:
+            self._cli_launch = False  # --play was for that one start; later presses of Play are normal
         if getattr(self, "_minimized_for_game", False) and not self.closing:
             self._minimized_for_game = False
             self.deiconify()
