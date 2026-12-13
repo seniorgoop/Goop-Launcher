@@ -402,7 +402,8 @@ def _goo_paint_pill(w):
     drips = base is not None and _luma(base) > 0.42  # only the bright slime-colored buttons drip
     q = lambda value: round(value * 4) / 4  # quarter steps, so frames get reused from the cache
     sag, swell, squash = q(getattr(w, "_goo_sag", 0.0)), q(getattr(w, "_goo_swell", 0.0)), q(getattr(w, "_goo_squash", 0.0))
-    seed = zlib.crc32(str(getattr(w, "_text", "")).encode()) if drips else 0  # each button drips its own way
+    # Each button drips its own way, and a little differently every hover (see _goo_animate_pill).
+    seed = zlib.crc32(str(getattr(w, "_text", "")).encode()) + getattr(w, "_goo_variant", 0) if drips else 0
     _goo_place(canvas, _goo_cached(("pill", width, height, fill, outline, bg, sag, swell, squash, drips, seed),
                                    lambda: _goo_pill_pil(width, height, fill, bg, sag, swell, squash, outline, drips, seed=seed)))
     return True
@@ -417,6 +418,9 @@ def _goo_animate_pill(w):
         hovering = getattr(w, "_mouse_inside", False) and w._state == "normal"
         pressed = hovering and getattr(w, "_goo_pressed", False)
         moving = False
+        if hovering and getattr(w, "_goo_sag", 0.0) < 0.05:
+            # Drips are tucked in: pick a fresh pattern (one of a few, so frames stay cached).
+            w._goo_variant = random.choice([v for v in range(8) if v != getattr(w, "_goo_variant", 0)])
         sag_speed = 0.2 if hovering else 0.035  # drips run out quickly, then slowly pull back in (~1 s)
         for attr, target, speed in (("_goo_sag", 1.0 if hovering else 0.0, sag_speed),
                                     ("_goo_swell", 1.0 if hovering else 0.0, 0.34),
@@ -1018,7 +1022,23 @@ class GooButton(tkinter.Canvas):
         return self._opts["state"] != "disabled"
 
     def _set_hover(self, on):
+        if on and not self._hover:
+            self._shuffle_drips()
         self._hover = on and self._enabled()
+
+    def _shuffle_drips(self):
+        """New drip spots and sizes for this hover, but only for drips that are tucked in
+        (ones still hanging from the last hover keep their place)."""
+        if any(d["len"] > 0 for d in self._drips):
+            return
+        rng = random.Random()
+        spots, f = [], rng.uniform(0.1, 0.2)
+        while f < 0.9:
+            spots.append(f)
+            f += rng.uniform(0.13, 0.3)
+        self._drips = [{"x": f, "w": rng.uniform(2.2, 4.2), "len": -1.0, "vel": 0.0, "phase": rng.uniform(0, 6.3),
+                        "speed": rng.uniform(0.02, 0.04), "reach": rng.uniform(3.0, 7.5)}
+                       for f in spots]
 
     def _on_press(self, _event):
         if self._enabled():
