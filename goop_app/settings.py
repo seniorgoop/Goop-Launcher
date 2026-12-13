@@ -151,7 +151,7 @@ class SettingsAndLog:
 
         if IS_WINDOWS:
             card2.grid_remove()  # Proton and Wine prefixes are how Linux runs Windows games
-        tracking = self.create_card(view, "While you play", 5, "Goop can step aside and measure how the game runs. PresentMon is off by default." if IS_WINDOWS else
+        tracking = self.create_card(view, "While you play", 5, "Goop can step aside and measure how the game runs. High priority and PresentMon are off by default." if IS_WINDOWS else
                                     "Goop can step aside and measure how the game runs. GameMode and MangoHud are off by default.")
         tracking.grid_columnconfigure(1, weight=1)
         self.gamemode_var = ctk.BooleanVar(value=False)
@@ -166,11 +166,12 @@ class SettingsAndLog:
             font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w"
         ).grid(row=2, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
         ctk.CTkCheckBox(
-            tracking, text="Use GameMode while playing", variable=self.gamemode_var,
+            tracking, text="Run the game at high priority" if IS_WINDOWS else "Use GameMode while playing", variable=self.gamemode_var,
             command=self.save_config, fg_color=ACCENT, hover_color=ACCENT_HOVER
         ).grid(row=3, column=0, columnspan=3, padx=15, pady=(4, 0), sticky="w")
         ctk.CTkLabel(
-            tracking, text="Lets Linux prioritize the game while it runs. Needs the gamemode package.",
+            tracking, text=("Windows gives the game's work first turn on the processor while it runs." if IS_WINDOWS else
+                            "Lets Linux prioritize the game while it runs. Needs the gamemode package."),
             font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w"
         ).grid(row=4, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
         ctk.CTkCheckBox(
@@ -183,10 +184,6 @@ class SettingsAndLog:
                             "Shows an FPS overlay in-game and records every frame, which unlocks 1% lows and stutter insights. Needs the mangohud package."),
             font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w", wraplength=760, justify="left"
         ).grid(row=6, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
-        if IS_WINDOWS:
-            for widget in tracking.grid_slaves():
-                if 3 <= int(widget.grid_info().get("row", 0)) <= 4:
-                    widget.grid_remove()  # GameMode is a Linux program
         ctk.CTkLabel(tracking, text="Skip the first", text_color=TEXT_MUTED).grid(row=7, column=0, padx=(15, 8), pady=(4, 16), sticky="w")
         warmup_row = ctk.CTkFrame(tracking, fg_color="transparent")
         warmup_row.grid(row=7, column=1, columnspan=2, sticky="w", pady=(4, 16))

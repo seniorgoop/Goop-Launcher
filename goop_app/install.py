@@ -34,7 +34,7 @@ from goop_app.common import (
     WARNING,
     _parse_env_text,
 )
-from goop_app.system import IS_WINDOWS, windows_gpu_vendor
+from goop_app.system import IS_WINDOWS, windows_gpu_vendor, windows_raise_tree_priority
 from goop_app.system import OS_NAME
 from goop_app.system import IS_LINUX
 from goop_app.common import LARP_PRESET, TEST_CHANNEL
@@ -1181,10 +1181,11 @@ class Installing:
             self.log(f"❌ Unsupported launch method: {launch_mode}")
             return
 
-        # GameMode and MangoHud are Linux programs. On Windows, PresentMon records the frames instead.
-        gamemode_enabled = bool(self.gamemode_var.get()) and IS_LINUX
+        # GameMode and MangoHud are Linux programs. On Windows the game gets high priority instead,
+        # and PresentMon records the frames.
+        gamemode_enabled = bool(self.gamemode_var.get()) and (IS_LINUX or IS_WINDOWS)
         mangohud_enabled = bool(self.mangohud_var.get()) and (IS_LINUX or IS_WINDOWS)
-        if gamemode_enabled:
+        if gamemode_enabled and IS_LINUX:
             gamemoderun = shutil.which("gamemoderun")
             if not gamemoderun:
                 self.log("❌ GameMode is enabled but gamemoderun was not found. Install GameMode or turn the option off.")
@@ -1281,7 +1282,7 @@ class Installing:
         if launch_mode == "UMU / Proton":
             self.log(f"🧩 UMU GAMEID: {gameid} | Proton: {proton}")
         if gamemode_enabled:
-            self.log("⚡ GameMode enabled for this launch.")
+            self.log("⚡ The game gets high priority while it runs." if IS_WINDOWS else "⚡ GameMode enabled for this launch.")
         if mangohud_enabled:
             self.log(f"📈 PresentMon will record every frame. Session CSV folder: {mangohud_csv_dir}" if IS_WINDOWS else
                      f"📈 MangoHud overlay and per-frame CSV logging enabled. Session CSV folder: {mangohud_csv_dir}")
@@ -1328,9 +1329,13 @@ class Installing:
                     if runner_file.lower().endswith(".exe"):
                         names.add(os.path.basename(runner_file))
                     frame_recorder = self._start_presentmon(token, mangohud_csv_dir, names)
+                priority_stop = threading.Event()
+                if gamemode_enabled and IS_WINDOWS:
+                    threading.Thread(target=self._keep_game_high_priority, args=(token, priority_stop), daemon=True).start()
                 try:
                     code = self._run_tracked_command(token, command, cwd=working_dir, env=env)
                 finally:
+                    priority_stop.set()
                     self._stop_presentmon(frame_recorder)
                 if token["cancel_requested"]:
                     self.log("⏹ Launch process stopped.")
@@ -1352,6 +1357,16 @@ class Installing:
                 self._ui_call(lambda: self._restore_after_game(token))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _keep_game_high_priority(self, token, stop):
+        """Windows doesn't pass high priority on to the programs a program starts, so every few
+        seconds the port and the game it started are raised again. Worker thread."""
+        announced = False
+        while not stop.wait(3):
+            pid = token.get("pgid")
+            if pid and windows_raise_tree_priority(pid) and not announced:
+                announced = True
+                self.log("⚡ The game now runs at high priority.")
 
     def stop_runner(self):
         with self.operation_lock:

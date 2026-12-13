@@ -392,133 +392,110 @@ def _windows_memory():
     return (used, total, percent)
 
 
+def _kernel32():
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    return kernel32
+
+
+def _windows_tree_pids(root_pid):
+    """root_pid and every process it started (and those started, and so on), if still running."""
+    import ctypes
+    from ctypes import wintypes, byref, sizeof
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+
+    kernel32 = _kernel32()
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.Process32FirstW.restype = kernel32.Process32NextW.restype = wintypes.BOOL
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snapshot or snapshot == ctypes.c_void_p(-1).value:
+        return []
+    children, running = {}, set()
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = sizeof(PROCESSENTRY32W)
+        more = kernel32.Process32FirstW(snapshot, byref(entry))
+        while more:
+            running.add(entry.th32ProcessID)
+            children.setdefault(entry.th32ParentProcessID, []).append(entry.th32ProcessID)
+            more = kernel32.Process32NextW(snapshot, byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    found, to_visit = [], [root_pid]
+    while to_visit:
+        pid = to_visit.pop()
+        if pid in running and pid not in found:
+            found.append(pid)
+            to_visit.extend(children.get(pid, []))
+    return found
+
+
 def _windows_process_tree_metrics(root_pid):
     import ctypes
     from ctypes import wintypes, byref, sizeof
 
-    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
-
-    TH32CS_SNAPPROCESS = 0x00000002
-    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
-
-    class PROCESSENTRY32W(ctypes.Structure):
-        _fields_ = [
-            ('dwSize', wintypes.DWORD),
-            ('cntUsage', wintypes.DWORD),
-            ('th32ProcessID', wintypes.DWORD),
-            ('th32DefaultHeapID', ctypes.c_size_t),
-            ('th32ModuleID', wintypes.DWORD),
-            ('cntThreads', wintypes.DWORD),
-            ('th32ParentProcessID', wintypes.DWORD),
-            ('pcPriClassBase', ctypes.c_long),
-            ('dwFlags', wintypes.DWORD),
-            ('szExeFile', ctypes.c_wchar * 260),
-        ]
-
     class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
-        _fields_ = [
-            ('cb', wintypes.DWORD),
-            ('PageFaultCount', wintypes.DWORD),
-            ('PeakWorkingSetSize', ctypes.c_size_t),
-            ('WorkingSetSize', ctypes.c_size_t),
-            ('QuotaPeakPagedPoolUsage', ctypes.c_size_t),
-            ('QuotaPagedPoolUsage', ctypes.c_size_t),
-            ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
-            ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
-            ('PagefileUsage', ctypes.c_size_t),
-            ('PeakPagefileUsage', ctypes.c_size_t),
-        ]
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t) for name in (
+                "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
 
-    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
-    kernel32.Process32FirstW.restype = wintypes.BOOL
-    kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
-    kernel32.Process32NextW.restype = wintypes.BOOL
-    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE,
-                                         ctypes.POINTER(wintypes.FILETIME),
-                                         ctypes.POINTER(wintypes.FILETIME),
-                                         ctypes.POINTER(wintypes.FILETIME),
-                                         ctypes.POINTER(wintypes.FILETIME)]
+    kernel32 = _kernel32()
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
     kernel32.GetProcessTimes.restype = wintypes.BOOL
-    kernel32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE,
-                                                 ctypes.POINTER(PROCESS_MEMORY_COUNTERS),
-                                                 wintypes.DWORD]
+    kernel32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS), wintypes.DWORD]
     kernel32.K32GetProcessMemoryInfo.restype = wintypes.BOOL
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    kernel32.CloseHandle.restype = wintypes.BOOL
-
-    hSnap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-    if hSnap == INVALID_HANDLE_VALUE or hSnap == 0:
-        return (None, None)
-
-    try:
-        entry = PROCESSENTRY32W()
-        entry.dwSize = sizeof(PROCESSENTRY32W)
-        if not kernel32.Process32FirstW(hSnap, byref(entry)):
-            return (None, None)
-
-        parent_map = {}
-        all_pids = set()
-        while True:
-            pid = entry.th32ProcessID
-            ppid = entry.th32ParentProcessID
-            all_pids.add(pid)
-            parent_map.setdefault(ppid, []).append(pid)
-            if not kernel32.Process32NextW(hSnap, byref(entry)):
-                break
-
-        # Collect all descendant pids
-        to_visit = [root_pid]
-        seen = set()
-        descendant_pids = []
-        while to_visit:
-            cur = to_visit.pop()
-            if cur in seen:
+    total_cpu = total_memory = 0
+    found = False
+    for pid in _windows_tree_pids(root_pid):
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            continue
+        try:
+            times = [wintypes.FILETIME() for _ in range(4)]  # created, exited, kernel, user
+            if not kernel32.GetProcessTimes(handle, *[byref(t) for t in times]):
                 continue
-            seen.add(cur)
-            if cur in all_pids:
-                descendant_pids.append(cur)
-                children = parent_map.get(cur, [])
-                to_visit.extend(children)
+            found = True
+            total_cpu += _filetime(times[2]) + _filetime(times[3])
+            counters = PROCESS_MEMORY_COUNTERS()
+            counters.cb = sizeof(PROCESS_MEMORY_COUNTERS)
+            if kernel32.K32GetProcessMemoryInfo(handle, byref(counters), counters.cb):
+                total_memory += counters.WorkingSetSize
+        finally:
+            kernel32.CloseHandle(handle)
+    return (total_cpu, total_memory) if found else (None, None)
 
-        if not descendant_pids:
-            return (None, None)
 
-        total_cpu = 0
-        total_mem = 0
-        found = False
-
-        for pid in descendant_pids:
-            hProc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-            if not hProc or hProc == INVALID_HANDLE_VALUE:
-                continue
-            try:
-                creation = wintypes.FILETIME()
-                exited = wintypes.FILETIME()
-                kernel_ft = wintypes.FILETIME()
-                user_ft = wintypes.FILETIME()
-                if not kernel32.GetProcessTimes(hProc, byref(creation), byref(exited),
-                                                byref(kernel_ft), byref(user_ft)):
-                    continue
-                found = True
-                total_cpu += _filetime(kernel_ft) + _filetime(user_ft)
-
-                mem_counters = PROCESS_MEMORY_COUNTERS()
-                mem_counters.cb = sizeof(PROCESS_MEMORY_COUNTERS)
-                if kernel32.K32GetProcessMemoryInfo(hProc, byref(mem_counters), mem_counters.cb):
-                    total_mem += mem_counters.WorkingSetSize
-            finally:
-                kernel32.CloseHandle(hProc)
-
-        if not found:
-            return (None, None)
-        return (total_cpu, total_mem)
-    finally:
-        kernel32.CloseHandle(hSnap)
+def _windows_raise_tree_priority(root_pid):
+    from ctypes import wintypes
+    kernel32 = _kernel32()
+    kernel32.GetPriorityClass.argtypes = [wintypes.HANDLE]
+    kernel32.GetPriorityClass.restype = wintypes.DWORD
+    kernel32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.SetPriorityClass.restype = wintypes.BOOL
+    raised = 0
+    for pid in _windows_tree_pids(root_pid):
+        handle = kernel32.OpenProcess(0x1200, False, pid)  # PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            continue
+        try:
+            if kernel32.GetPriorityClass(handle) != HIGH_PRIORITY_CLASS and kernel32.SetPriorityClass(handle, HIGH_PRIORITY_CLASS):
+                raised += 1
+        finally:
+            kernel32.CloseHandle(handle)
+    return raised
 
 
 def windows_cpu_counters():
@@ -543,3 +520,14 @@ def windows_process_tree_metrics(root_pid):
         return _windows_process_tree_metrics(int(root_pid))
     except (OSError, AttributeError, ValueError, TypeError):
         return None, None
+
+
+HIGH_PRIORITY_CLASS = 0x80
+
+
+def windows_raise_tree_priority(root_pid):
+    """Give root_pid and everything it started Windows' high priority. Returns how many were raised now."""
+    try:
+        return _windows_raise_tree_priority(int(root_pid))
+    except (OSError, AttributeError, ValueError, TypeError):
+        return 0

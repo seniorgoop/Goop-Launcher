@@ -254,6 +254,7 @@ PRESETS = {
 LARP_PRESET = "LarpCity (Windows)" if IS_WINDOWS else "LarpCity (Linux)"
 TEST_CHANNEL = "Latest test (experimental)" if IS_WINDOWS else "Latest Linux test (experimental)"
 FRAME_RECORDER = "PresentMon" if IS_WINDOWS else "MangoHud"  # records every frame, for 1% lows and stutter
+GAME_BOOST = "High priority" if IS_WINDOWS else "GameMode"  # lets the system put the game first
 if IS_WINDOWS:
     PRESETS = {
         LARP_PRESET: "https://github.com/larpcity/larp.git",

@@ -16,6 +16,7 @@ try:
 except ImportError:  # the banner falls back to a still picture
     Image = None
 from goop_app.common import (
+    GAME_BOOST,
     FRAME_RECORDER,
     ACCENT,
     BLACK,
@@ -330,7 +331,7 @@ class PerformancePage:
         ("launch_configuration", "resolution", "Resolution"),
         ("launch_configuration", "proton", "Proton"),
         ("launch_configuration", "launch_mode", "Launch mode"),
-        ("launch_configuration", "gamemode_requested", "GameMode"),
+        ("launch_configuration", "gamemode_requested", GAME_BOOST),
         ("launch_configuration", "mangohud_requested", FRAME_RECORDER),
         (None, "port", "Port"),
         (None, "port_version", "Port version"),
