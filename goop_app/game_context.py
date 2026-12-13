@@ -145,6 +145,8 @@ class GameContext:
             self.refresh_mods()
         if hasattr(self, "saves_list"):
             self.refresh_saves()
+        if getattr(self, "_diag_has_run", False):
+            self.run_compatibility_check()  # Troubleshoot shows the picked game's checks
 
     def _backup_dir_for(self, game_id):
         if game_id == self.GTA_ID:

@@ -39,6 +39,7 @@ from goop_app.common import (
 )
 from goop_app.system import IS_LINUX, IS_WINDOWS
 from goop_app.system import OS_NAME
+from goop_app import library
 
 
 
@@ -62,7 +63,8 @@ def _last_output_lines(lines, count=4, width=90):
 class Troubleshoot:
     def build_compatibility_view(self, view):
         """Setup > Troubleshoot: system checks and the plain-English error explainer."""
-        actions = self.section_header(view, "Troubleshoot", f"Checks what GTA VI needs on {OS_NAME}.")
+        actions = self.section_header(view, "Troubleshoot", f"Checks what the picked game needs on {OS_NAME}.")
+        self.game_picker(actions).pack(side="left", padx=(0, 12))
         ctk.CTkButton(actions, text="Export report", width=120, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=self.export_diagnostic_report).pack(side="left", padx=(0, 8))
         self.diag_run_btn = ctk.CTkButton(actions, text="↻  Run checks", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
@@ -218,7 +220,9 @@ class Troubleshoot:
 
     def _gather_compat_inputs(self):
         """Read widget values on the UI thread; the checks themselves run in a worker."""
+        game = self._active_library_game()
         return {
+            "library_game": dict(game) if game else None,
             "game_dir": os.path.expanduser(self.game_folder_entry.get().strip()),
             "game_exe": os.path.expanduser(self.game_exe_entry.get().strip() or self.detected_exe),
             "runner_file": os.path.expanduser(self.launch_file_entry.get().strip()),
@@ -306,8 +310,120 @@ class Troubleshoot:
                     self.last_diagnostic_report = report
                 self._apply_diag_results(items)
                 self.log("🛠 Diagnostics completed.")
+                if (inputs["library_game"] or {}).get("id", self.GTA_ID) != self.active_game_id:
+                    self.run_compatibility_check()  # the game was switched while checking
             self._ui_call(done)
         threading.Thread(target=worker, daemon=True).start()
+
+    def _library_game_checks(self, game, add):
+        """
+        Adds troubleshooting check rows for one game from the user's game library
+        and returns the game's folder (str, "" if unknown).
+        """
+        # 1. Steam check
+        if game.get("run_with") == "Steam":
+            if IS_WINDOWS:
+                steam = "Steam starts it"
+                add("ok", "Steam", steam)
+            else:
+                steam = shutil.which("steam")
+                if steam:
+                    add("ok", "Steam", steam)
+                else:
+                    add(
+                        "warn",
+                        "Steam",
+                        "steam is not on PATH",
+                        "Install Steam, or start the game from Steam itself.",
+                    )
+            return ""
+
+        # 2. Game program
+        exe = os.path.expanduser(game.get("exe") or "")
+        if os.path.isfile(exe):
+            add("ok", "Game program", os.path.basename(exe))
+        else:
+            detail = f"Not found: {exe}" if exe else "Not chosen"
+            add(
+                "fail",
+                "Game program",
+                detail,
+                "Edit the game in the Library and choose its program with Browse.",
+            )
+
+        # 3. Run with
+        run_with = game.get("run_with")
+        if not IS_WINDOWS and run_with == "Native" and exe.lower().endswith(".exe"):
+            add(
+                "fail",
+                "Run with",
+                "Native, but this is a Windows program",
+                "Edit the game in the Library and pick Proton or Wine.",
+            )
+        else:
+            add("ok", "Run with", run_with)
+
+        # 4. Proton specific checks
+        if not IS_WINDOWS and run_with == "Proton":
+            # UMU launcher
+            umu = shutil.which("umu-run")
+            if umu:
+                add("ok", "UMU launcher", umu)
+            else:
+                add(
+                    "fail",
+                    "UMU launcher",
+                    "umu-run is not on PATH",
+                    "Install umu-launcher (sudo dnf install umu-launcher), then restart Goop.",
+                )
+            # Proton version
+            proton = game.get("proton") or ""
+            if not proton:
+                add("ok", "Proton", "Newest (automatic)")
+            elif os.path.isdir(proton):
+                add("ok", "Proton", os.path.basename(proton.rstrip("/")))
+            else:
+                add(
+                    "fail",
+                    "Proton",
+                    f"{os.path.basename(proton.rstrip('/'))} (folder missing)",
+                    "Edit the game in the Library and pick another Proton version.",
+                )
+
+        # 5. Wine specific checks
+        if not IS_WINDOWS and run_with == "Wine":
+            wine = shutil.which("wine")
+            if wine:
+                add("ok", "Wine", wine)
+            else:
+                add(
+                    "fail",
+                    "Wine",
+                    "Wine isn't installed",
+                    "Install Wine (sudo dnf install wine) or pick Proton.",
+                )
+
+        # 6. Wine prefix
+        if not IS_WINDOWS and run_with in ("Proton", "Wine"):
+            prefix = library.prefix_for(game)
+            detail = (
+                f"{prefix} · created"
+                if os.path.isdir(prefix)
+                else f"{prefix} · will be created on first launch"
+            )
+            add("ok", "Wine prefix", detail)
+
+        # 7. Launch command
+        _, _, _, error = library.build_command(game)
+        if error:
+            add("fail", "Launch", error, "Edit the game in the Library to fix this.")
+        else:
+            add("ok", "Launch", "Ready to start")
+
+        # Return folder
+        return game.get("install_dir") or (
+            os.path.dirname(exe) if os.path.isfile(exe) else ""
+        )
 
     def _compute_compatibility_checks(self, inputs):
         """Return (items, report). Touches no widgets, so it is safe in a thread.
@@ -330,26 +446,30 @@ class Troubleshoot:
                 return
             items.append({"status": status, "title": title, "detail": _scrub_home(str(detail)), "fix": fix if status != "ok" else ""})
 
-        game_ok = bool(game_dir and os.path.isdir(game_dir))
-        add("ok" if game_ok else "fail", "Game folder", game_dir or "Not selected", "Open Settings → Game and click Find automatically, or Browse to your GTA VI folder.")
-        exe_ok = bool(game_exe and os.path.isfile(game_exe) and os.path.basename(game_exe).lower() == "game_scarlett_master.exe")
-        add("ok" if exe_ok else "fail", "Game executable",
-            os.path.basename(game_exe) if exe_ok else (f"{os.path.basename(game_exe)} is not game_scarlett_master.exe" if game_exe else "Not selected"),
-            "Open Settings → Game and click Find automatically, or browse to game_scarlett_master.exe (not a launcher EXE).")
-        runner_ok = bool(runner_file and os.path.isfile(runner_file))
-        add("ok" if runner_ok else "fail", "Port launch file",
-            f"{inputs.get('port', 'Port')} · {os.path.basename(runner_file)}" if runner_ok else (runner_file and "File not found") or "Not set up",
-            "Open Settings → Port and click the setup button.")
-        umu = shutil.which("umu-run")
-        add("ok" if umu else "warn", "UMU launcher", umu or "umu-run is not on PATH",
-            "Install umu-launcher, then restart Goop. LarpCity's Linux script needs it.")
-        proton_ok = proton == "UMU default" or (bool(proton) and (not os.path.isabs(proton) or os.path.isdir(proton)))
-        add("ok" if proton_ok else "fail", "Proton",
-            "UMU picks its own Proton" if proton == "UMU default" else os.path.basename(proton.rstrip("/")) + ("" if proton_ok else " (folder missing)"),
-            "Pick another Proton version in Settings → Launch, or click Rescan.")
-        prefix_ok = bool(prefix and os.path.abspath(prefix) not in {"/", os.path.abspath(os.path.expanduser("~"))})
-        prefix_detail = (prefix + (" · created" if os.path.isdir(prefix) else " · will be created on first launch")) if prefix else "Not set"
-        add("ok" if prefix_ok else "fail", "Wine prefix", prefix_detail, "Set a dedicated WINEPREFIX folder in Settings → Launch.")
+        if inputs.get("library_game"):
+            game_dir = self._library_game_checks(inputs["library_game"], add)
+            game_ok = bool(game_dir and os.path.isdir(game_dir))
+        else:
+            game_ok = bool(game_dir and os.path.isdir(game_dir))
+            add("ok" if game_ok else "fail", "Game folder", game_dir or "Not selected", "Open Settings → Game and click Find automatically, or Browse to your GTA VI folder.")
+            exe_ok = bool(game_exe and os.path.isfile(game_exe) and os.path.basename(game_exe).lower() == "game_scarlett_master.exe")
+            add("ok" if exe_ok else "fail", "Game executable",
+                os.path.basename(game_exe) if exe_ok else (f"{os.path.basename(game_exe)} is not game_scarlett_master.exe" if game_exe else "Not selected"),
+                "Open Settings → Game and click Find automatically, or browse to game_scarlett_master.exe (not a launcher EXE).")
+            runner_ok = bool(runner_file and os.path.isfile(runner_file))
+            add("ok" if runner_ok else "fail", "Port launch file",
+                f"{inputs.get('port', 'Port')} · {os.path.basename(runner_file)}" if runner_ok else (runner_file and "File not found") or "Not set up",
+                "Open Settings → Port and click the setup button.")
+            umu = shutil.which("umu-run")
+            add("ok" if umu else "warn", "UMU launcher", umu or "umu-run is not on PATH",
+                "Install umu-launcher, then restart Goop. LarpCity's Linux script needs it.")
+            proton_ok = proton == "UMU default" or (bool(proton) and (not os.path.isabs(proton) or os.path.isdir(proton)))
+            add("ok" if proton_ok else "fail", "Proton",
+                "UMU picks its own Proton" if proton == "UMU default" else os.path.basename(proton.rstrip("/")) + ("" if proton_ok else " (folder missing)"),
+                "Pick another Proton version in Settings → Launch, or click Rescan.")
+            prefix_ok = bool(prefix and os.path.abspath(prefix) not in {"/", os.path.abspath(os.path.expanduser("~"))})
+            prefix_detail = (prefix + (" · created" if os.path.isdir(prefix) else " · will be created on first launch")) if prefix else "Not set"
+            add("ok" if prefix_ok else "fail", "Wine prefix", prefix_detail, "Set a dedicated WINEPREFIX folder in Settings → Launch.")
         gpu = self._read_gpu_metrics(blocking=False)
         add("ok" if gpu else "warn", "Graphics card",
             f"{gpu.get('name', 'GPU')} · {gpu.get('driver') or gpu.get('vendor', '')}".strip(" ·") if gpu else "Not detected through the driver",
@@ -390,7 +510,7 @@ class Troubleshoot:
                 lowest = (free, path)
         if lowest:
             free_gb = lowest[0] / (1024 ** 3)
-            add("ok" if free_gb >= 10 else "warn", "Free disk space", f"{free_gb:.0f} GB free on the drive with {('the game' if lowest[1] == game_dir else 'your home folder')}",
+            add("ok" if free_gb >= 10 else "warn", "Free disk space", f"{free_gb:.0f} GB free on the drive with {('the game' if game_ok and lowest[1] == game_dir else 'your home folder')}",
                 "Free up space: shader caches and saves need room, and a full disk crashes games.")
         audio = shutil.which("wpctl") or shutil.which("pactl")
         add("ok" if audio else "info", "Audio", "PipeWire / PulseAudio tools found" if audio else "wpctl and pactl not found",
@@ -406,15 +526,17 @@ class Troubleshoot:
         if inputs.get("mangohud"):
             add("ok" if shutil.which("mangohud") else "fail", "MangoHud", "mangohud found" if shutil.which("mangohud") else "Turned on, but mangohud is missing",
                 "Install it (sudo dnf install mangohud) or turn it off in Settings → Playing.")
-        if IS_LINUX:
+        lib_game = inputs.get("library_game")
+        if IS_LINUX and (not lib_game or lib_game.get("run_with") in ("Proton", "Wine")):
             ntsync_status, ntsync_detail, ntsync_fix = self._ntsync_check(inputs)
             add(ntsync_status, "Faster thread syncing (NTSYNC)", ntsync_detail, ntsync_fix)
         identity = self._collect_system_identity()
         replay, layer = self._find_fossilize_replay(), self._find_fossilize_layer()
-        add("ok" if replay and layer else "info", "Shader pre-compiler",
-            "Fossilize layer and fossilize-replay found" if replay and layer else
-            "Fossilize isn't installed, so shaders can't be precompiled yet (the dedicated cache still works)",
-            "Install Valve's Fossilize (layer + fossilize-replay) to enable precompiling.")
+        if not lib_game:  # Goop's shader tools are for GTA VI only
+            add("ok" if replay and layer else "info", "Shader pre-compiler",
+                "Fossilize layer and fossilize-replay found" if replay and layer else
+                "Fossilize isn't installed, so shaders can't be precompiled yet (the dedicated cache still works)",
+                "Install Valve's Fossilize (layer + fossilize-replay) to enable precompiling.")
         if IS_WINDOWS:
             add("info", "System", f"Windows {platform.release()} · {platform.version()}")
         else:
