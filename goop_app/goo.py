@@ -338,10 +338,8 @@ def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=N
         inset_x = 2.0 + 0.8 * (1 - swell)
         inset_y = 2.0 + 0.5 * (1 - swell) + 0.5 * squash
         body_bottom = rows - 2.0 - 0.5 * (1 - swell)
-    if drips:
-        inset_y += 1.0  # headroom for the lumps on top
     draw.rounded_rectangle((inset_x * ss, inset_y * ss, (cols - inset_x) * ss, body_bottom * ss),
-                           radius=max(0.5, min(3.0, (body_bottom - inset_y) / 2 - 1)) * ss, fill=255)
+                           radius=max(0.5, (body_bottom - inset_y) / 2) * ss, fill=255)
     # The body stays even on every side at every hover step: mirror it (plain pills both ways).
     soft = ImageChops.lighter(soft, soft.transpose(Image.FLIP_LEFT_RIGHT))
     if not drips:
@@ -353,13 +351,6 @@ def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=N
     while drips and x < cols - 4:
         spots.append(x)
         x += rng.uniform(8, 20)
-    # A few low, wide lumps along the top so it reads as a blob, not a flat pill.
-    x = rng.uniform(8, 12)
-    while drips and x < cols - 8:
-        w = rng.uniform(10, 16)
-        rise = rng.uniform(0.6, 1.0)
-        draw.ellipse(((x - w / 2) * ss, (inset_y - rise) * ss, (x + w / 2) * ss, (inset_y + 4) * ss), fill=255)
-        x += rng.uniform(12, 20)
     for x in spots:
         w = rng.uniform(2.8, 4.8)
         length = min(rows - 1.5 - body_bottom, -1.0 + rng.uniform(2.2, 3.4) * sag)  # tucked in at rest
@@ -1126,10 +1117,6 @@ class GooButton(tkinter.Canvas):
         self._drips = [{"x": f, "w": rng.uniform(2.2, 4.2), "len": 0.0, "vel": 0.0, "phase": rng.uniform(0, 6.3),
                         "speed": rng.uniform(0.02, 0.04), "reach": rng.uniform(3.0, 7.5)}
                        for f in spots]
-        self._lumps, f = [], rng.uniform(0.15, 0.25)
-        while f < 0.85:
-            self._lumps.append((f, rng.uniform(10, 16), rng.uniform(0.6, 1.0)))
-            f += rng.uniform(0.18, 0.32)
         self._swell = self._swell_v = self._squash = self._squash_v = 0.0
         self._hover = self._pressed = False
         self._t = rng.uniform(0, 100)
@@ -1251,10 +1238,6 @@ class GooButton(tkinter.Canvas):
         right, bottom = cols - 3.0 + grow + squash * 0.6, self._body_rows - 0.5 + grow * 0.5
         radius = (bottom - top) / 2
         draw.rounded_rectangle((left * ss, top * ss, right * ss, bottom * ss), radius=radius * ss, fill=255)
-        # Low lumps along the top so it isn't a flat pill.
-        for f, w, rise in self._lumps:
-            x, rise = left + (right - left) * f, min(rise, max(0.0, top - 0.6))  # stays inside the canvas
-            draw.ellipse(((x - w / 2) * ss, (top - rise) * ss, (x + w / 2) * ss, (top + 4) * ss), fill=255)
         for d in self._drips:
             x, w = left + (right - left) * d["x"], d["w"]
             base = bottom - 1.2
