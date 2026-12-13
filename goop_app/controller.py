@@ -81,7 +81,7 @@ class Controller:
             self._cli_launch = True
             self.switch_view("📚 Library")
             self.play_library_game(game_id)
-            if game.get("run_with") == "Steam":
+            if game.get("run_with") in library.STORE_RUNS:
                 self._cli_launch = False
                 if LAUNCH_OPTIONS["exit_on_close"] and not self.closing:
                     self.after(3000, self.on_closing)

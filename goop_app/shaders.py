@@ -383,7 +383,7 @@ class Shaders:
 
     def _apply_library_shader_cache(self, game, env):
         """Give a non-Steam Library game its own shader cache folder on Linux."""
-        if IS_WINDOWS or game.get("run_with") == "Steam" or not self.shader_cache_var.get():
+        if IS_WINDOWS or game.get("run_with") in library.STORE_RUNS or not self.shader_cache_var.get():
             return {}
 
         steam_cache = library.steam_shader_cache(game.get("steam_appid"))

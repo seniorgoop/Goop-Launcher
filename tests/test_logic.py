@@ -766,6 +766,86 @@ class TestGameContext(unittest.TestCase):
         self.assertEqual(app.save_path_entry.get(), "/gta/new-saves")
 
 
+class EpicLibraryTests(unittest.TestCase):
+    def test_scan_epic_reads_heroic_installed_json(self):
+        import json
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as tmpdir:
+            game_folder = os.path.join(tmpdir, 'Game')
+            os.makedirs(game_folder, exist_ok=True)
+            installed = {
+                'abc': {
+                    'app_name': 'abc',
+                    'title': 'Bread',
+                    'install_path': game_folder
+                },
+                'dlc1': {
+                    'app_name': 'dlc1',
+                    'title': 'DLC',
+                    'install_path': game_folder,
+                    'is_dlc': True
+                },
+                'gone': {
+                    'app_name': 'gone',
+                    'title': 'Gone',
+                    'install_path': os.path.join(tmpdir, 'missing')
+                }
+            }
+            installed_path = os.path.join(tmpdir, 'installed.json')
+            with open(installed_path, 'w', encoding='utf-8') as f:
+                json.dump(installed, f)
+
+            with unittest.mock.patch.object(
+                library, 'epic_manifest_sources', return_value=[('heroic', installed_path)]
+            ):
+                result = library.scan_epic()
+                expected = [{
+                    'app': 'abc',
+                    'name': 'Bread',
+                    'install_dir': game_folder,
+                    'source': 'heroic'
+                }]
+                self.assertEqual(result, expected)
+
+    def test_build_command_epic(self):
+        import unittest.mock
+        game = {
+            'run_with': 'Epic',
+            'epic_app': 'a b',
+            'epic_source': 'heroic',
+            'args': '',
+            'env': ''
+        }
+        with unittest.mock.patch.object(library, 'IS_WINDOWS', False):
+            command, _, cwd, err = library.build_command(game)
+            self.assertIsNone(err)
+            self.assertIsNone(cwd)
+            self.assertEqual(
+                command,
+                ['xdg-open', 'heroic://launch?appName=a%20b&runner=legendary']
+            )
+
+        # Test legendary source with missing which
+        game['epic_source'] = 'legendary'
+        with unittest.mock.patch('goop_app.library.shutil.which', return_value=None):
+            command, _, cwd, err = library.build_command(game)
+            self.assertIsNotNone(err)
+            self.assertEqual(command, [])
+
+    def test_build_command_epic_needs_app(self):
+        import unittest.mock
+        game = {
+            'run_with': 'Epic',
+            'epic_app': '',
+            'epic_source': 'heroic',
+            'args': '',
+            'env': ''
+        }
+        with unittest.mock.patch.object(library, 'IS_WINDOWS', False):
+            _, _, _, err = library.build_command(game)
+            self.assertIn('app name', err)
+
+
 if __name__ == "__main__":
     try:
         unittest.main()

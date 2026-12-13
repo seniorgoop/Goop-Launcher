@@ -91,6 +91,10 @@ class LibraryPage:
             command=self.find_steam_games,
         )
         find_steam_btn.pack(side="left", padx=(0, 8))
+        find_epic_btn = ctk.CTkButton(
+            actions_frame, text="Find Epic games", width=140, height=40, fg_color=SURFACE_2,
+            text_color=TEXT, hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"), command=self.find_epic_games)
+        find_epic_btn.pack(side="left", padx=(0, 8))
         # Shown once Goop knows there's a newer version (see updates.py).
         self.library_update_btn = ctk.CTkButton(
             actions_frame, text="Update Goop", width=130, height=40, fg_color="transparent",
@@ -176,7 +180,7 @@ class LibraryPage:
         if not self.library_games:
             no_games_lbl = ctk.CTkLabel(
                 self.library_grid,
-                text="Add a game with + Add game, or bring in your Steam games with Find Steam games.",
+                text="Add a game with + Add game, or bring in your Steam and Epic games with Find Steam games or Find Epic games.",
                 font=(UI_FONT, 13),
                 text_color=TEXT_MUTED,
             )
@@ -245,8 +249,8 @@ class LibraryPage:
             info_text = "Ports: LarpCity, VIctory-xmem"
         else:
             info_text = library.format_play_time(game["play_seconds"])
-            if game["run_with"] == "Steam":
-                info_text += " · Steam"
+            if game["run_with"] in library.STORE_RUNS:
+                info_text += " · " + game["run_with"]
         info_label = ctk.CTkLabel(
             frame,
             text=info_text,
@@ -399,7 +403,7 @@ class LibraryPage:
             )
             return
 
-        if game["run_with"] == "Steam":
+        if game["run_with"] in library.STORE_RUNS:
             try:
                 subprocess.Popen(
                     command,
@@ -416,7 +420,7 @@ class LibraryPage:
                 return
             game["last_played"] = datetime.now().isoformat(timespec="seconds")
             self._save_library()
-            self.log(f"🚀 Asked Steam to start {game['name']}.")
+            self.log(f"🚀 Asked {library.store_name(game)} to start {game['name']}.")
             self.refresh_library()
             return
 
@@ -607,7 +611,9 @@ class LibraryPage:
         program_label = add_row("Program", program_frame)
 
         run_var = ctk.StringVar(value=game["run_with"] if editing else "Native")
-        run_options = list(library.RUN_WITH) if editing and game["run_with"] == "Steam" else ["Native", "Proton", "Wine"]
+        run_options = ["Native", "Proton", "Wine"]
+        if editing and game["run_with"] in library.STORE_RUNS:
+            run_options.insert(0, game["run_with"])
         run_menu = ctk.CTkOptionMenu(body, variable=run_var, values=run_options,
                                      fg_color=INPUT_BG, button_color=SURFACE_2,
                                      button_hover_color=HOVER_BG, text_color=TEXT,
@@ -633,7 +639,7 @@ class LibraryPage:
 
         def update_proton_row():
             for widget in (program_label, program_frame):
-                widget.grid_remove() if run_var.get() == "Steam" else widget.grid()
+                widget.grid_remove() if run_var.get() in library.STORE_RUNS else widget.grid()
             if run_var.get() == "Proton":
                 proton_label_widget.grid(row=proton_row, column=0, sticky="w", padx=(0, 12), pady=5)
                 proton_menu.grid(row=proton_row, column=1, sticky="ew", pady=5)
@@ -656,7 +662,7 @@ class LibraryPage:
                                    font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w")
         env_caption.grid(row=row, column=1, sticky="w", pady=(0, 8))
         row += 1
-        if editing and game["run_with"] != "Steam":
+        if editing and game["run_with"] not in library.STORE_RUNS:
             options = f"--game {game['id']} --exit-on-close"
             shortcut_frame = ctk.CTkFrame(body, fg_color="transparent")
             label = ctk.CTkLabel(
@@ -746,7 +752,7 @@ class LibraryPage:
                 exe = os.path.expanduser(program_entry.get().strip())
                 run_with = run_var.get()
                 problem = ("Give the game a name." if not name else
-                           "Choose the game's program with Browse." if run_with != "Steam" and not os.path.isfile(exe) else "")
+                           "Choose the game's program with Browse." if run_with not in library.STORE_RUNS and not os.path.isfile(exe) else "")
                 if problem:
                     if error_label is None:
                         error_label = ctk.CTkLabel(frame, text="", text_color="#FF5C6C", font=(UI_FONT, 12), anchor="w")
@@ -812,5 +818,47 @@ class LibraryPage:
             else:
                 self._goop_dialog("No Steam games found",
                                   "Goop couldn't find Steam or any installed Steam games on this computer.",
+                                  ("OK",))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def find_epic_games(self):
+        """Add every installed Epic game that isn't in the library yet (they start through Epic)."""
+        self.log("🔎 Looking for Epic games…")
+        def worker():
+            found = library.scan_epic()
+            self._ui_call(lambda: done(found))
+        def done(found):
+            known = {g.get("epic_app") for g in self.library_games}
+            added = 0
+            for f in found:
+                if f["app"] not in known:
+                    game = library.new_game(f["name"], "", "Epic")
+                    game["epic_app"] = f["app"]
+                    game["epic_source"] = f["source"]
+                    game["install_dir"] = f["install_dir"]
+                    self.library_games.append(game)
+                    added += 1
+            # refresh install_dir and epic_source of known Epic games
+            found_map = {f["app"]: f for f in found}
+            for g in self.library_games:
+                if g.get("epic_app") in found_map:
+                    g["install_dir"] = found_map[g["epic_app"]]["install_dir"]
+                    g["epic_source"] = found_map[g["epic_app"]]["source"]
+            if found:
+                self._save_library()
+            if added:
+                self.refresh_library()
+                games = f"{added} game" + ("s" if added != 1 else "")
+                self.log(f"📚 Added {games} from Epic.")
+                self._goop_dialog("Epic games added",
+                                  f"Added {games} from Epic. They start through " + ("the Epic Games Launcher" if IS_WINDOWS else "Heroic or Legendary") + ", which must be installed.",
+                                  ("OK",))
+            elif found:
+                self._goop_dialog("Nothing new",
+                                  "All your installed Epic games are already in the library.",
+                                  ("OK",))
+            else:
+                self._goop_dialog("No Epic games found",
+                                  ("Goop couldn't find any games installed with the Epic Games Launcher." if IS_WINDOWS else "Goop couldn't find any Epic games installed with Heroic or Legendary. Install them there first."),
                                   ("OK",))
         threading.Thread(target=worker, daemon=True).start()

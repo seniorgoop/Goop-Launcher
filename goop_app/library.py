@@ -1,4 +1,4 @@
-"""The game library: the games Goop launches, saved in library.json, plus finding Steam games."""
+"""The game library: the games Goop launches, saved in library.json, plus finding Steam and Epic games."""
 import os
 import json
 import re
@@ -14,7 +14,8 @@ from goop_app.common import APP_ROOT, _note_error, _parse_env_text
 
 LIBRARY_FILE = os.path.join(APP_ROOT, "library.json")
 PREFIXES_DIR = os.path.expanduser("~/.local/share/GoopLauncher/prefixes")
-RUN_WITH = ("Native", "Proton", "Wine", "Steam")
+RUN_WITH = ("Native", "Proton", "Wine", "Steam", "Epic")
+STORE_RUNS = ("Steam", "Epic")  # games another launcher starts (no program path of their own)
 
 
 def new_game(name, exe="", run_with=None) -> dict:
@@ -29,6 +30,8 @@ def new_game(name, exe="", run_with=None) -> dict:
         "prefix": "",
         "env": "",
         "steam_appid": "",
+        "epic_app": "",  # Epic games: the store's app name
+        "epic_source": "",  # "epic" (Epic launcher), "heroic" or "legendary"
         "cover": "",
         "install_dir": "",  # Steam games: the game's folder (they have no program path)
         "mods_dir": "",
@@ -37,6 +40,13 @@ def new_game(name, exe="", run_with=None) -> dict:
         "last_played": "",
         "added": time.time(),
     }
+
+
+def store_name(game) -> str:
+    """Name of the launcher that starts a Steam/Epic game, for messages."""
+    if game.get("run_with") != "Epic":
+        return "Steam"
+    return {"heroic": "Heroic", "legendary": "Legendary"}.get(game.get("epic_source"), "the Epic Games Launcher")
 
 
 def guess_run_with(exe) -> str:
@@ -234,6 +244,132 @@ def scan_steam() -> list:
     return sorted(games.values(), key=lambda g: g["name"].lower())
 
 
+def epic_manifest_sources() -> list:
+    """
+    Return a list of (source, path) tuples pointing to Epic Games manifest locations.
+    Only existing directories or files are included.
+    """
+    sources = []
+
+    if IS_WINDOWS:
+        program_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+        epic_folder = os.path.join(
+            program_data,
+            "Epic",
+            "EpicGamesLauncher",
+            "Data",
+            "Manifests",
+        )
+        if os.path.isdir(epic_folder):
+            sources.append(("epic", epic_folder))
+    else:
+        # Non‑Windows paths
+        paths = [
+            "~/.config/heroic/legendaryConfig/legendary/installed.json",
+            "~/.var/app/com.heroicgameslauncher.hgl/config/heroic/legendaryConfig/legendary/installed.json",
+            "~/.config/legendary/installed.json",
+        ]
+        for p in paths:
+            expanded = os.path.expanduser(p)
+            if os.path.isfile(expanded):
+                # Determine source based on path
+                if "heroic" in expanded:
+                    source = "heroic"
+                else:
+                    source = "legendary"
+                sources.append((source, expanded))
+
+    return sources
+
+
+def scan_epic() -> list:
+    """
+    Scan Epic Games and Heroic/Legendary manifest files for installed games.
+    Returns a list of dictionaries with keys:
+        app, name, install_dir, source
+    The list is sorted alphabetically by the game name (case‑insensitive).
+    """
+    results = {}
+    for source, path in epic_manifest_sources():
+        try:
+            if source == "epic":
+                # Epic manifest files are *.item in the directory
+                for file_path in glob.glob(os.path.join(path, "*.item")):
+                    try:
+                        with open(file_path, encoding="utf-8", errors="replace") as f:
+                            data = json.load(f)
+                    except Exception:
+                        continue
+
+                    if data.get("bIsIncompleteInstall"):
+                        continue
+
+                    app = data.get("AppName")
+                    name = data.get("DisplayName")
+                    folder = data.get("InstallLocation")
+                    if not (app and name and folder):
+                        continue
+
+                    categories = data.get("AppCategories", ["games"])
+                    if "games" not in categories:
+                        continue
+
+                    main_game = data.get("MainGameAppName")
+                    if main_game and main_game != app:
+                        continue
+
+                    if not os.path.isdir(folder):
+                        continue
+
+                    if app not in results:
+                        results[app] = {
+                            "app": app,
+                            "name": name,
+                            "install_dir": folder,
+                            "source": source,
+                        }
+
+            else:  # heroic or legendary
+                try:
+                    with open(path, encoding="utf-8", errors="replace") as f:
+                        data = json.load(f)
+                except Exception:
+                    continue
+
+                if not isinstance(data, dict):
+                    continue
+
+                for key, info in data.items():
+                    try:
+                        if info.get("is_dlc"):
+                            continue
+
+                        app = info.get("app_name") or key
+                        name = info.get("title")
+                        folder = info.get("install_path")
+
+                        if not (app and name and folder):
+                            continue
+
+                        if not os.path.isdir(folder):
+                            continue
+
+                        if app not in results:
+                            results[app] = {
+                                "app": app,
+                                "name": name,
+                                "install_dir": folder,
+                                "source": source,
+                            }
+                    except Exception:
+                        continue
+        except Exception:
+            continue
+
+    # Return sorted list by name (case‑insensitive)
+    return sorted(results.values(), key=lambda d: d["name"].lower())
+
+
 def steam_cover(appid) -> str:
     """Return the path to a Steam cover image for the given appid."""
     for root in steam_roots():
@@ -306,6 +442,34 @@ def build_command(game, umu=None, wine=None):
             steam_bin = shutil.which("steam")
             if steam_bin:
                 command = [steam_bin, url]
+            else:
+                command = ["xdg-open", url]
+        return command, user_env, None, None
+
+    if run_with == "Epic":
+        app = game.get("epic_app")
+        if not app:
+            return [], {}, None, "This Epic game has no app name."
+        source = game.get("epic_source") or ("epic" if IS_WINDOWS else "heroic")
+        if source == "legendary":
+            legendary = shutil.which("legendary")
+            if legendary:
+                command = [legendary, "launch", app]
+            else:
+                return [], {}, None, ("Legendary isn't installed (it started this Epic game before). "
+                                       "Install it, or add the game again with Find Epic games.")
+        elif source == "heroic":
+            from urllib.parse import quote
+            url = f"heroic://launch?appName={quote(app)}&runner=legendary"
+            if IS_WINDOWS:
+                command = ["rundll32", "url.dll,FileProtocolHandler", url]
+            else:
+                command = ["xdg-open", url]
+        else:
+            from urllib.parse import quote
+            url = f"com.epicgames.launcher://apps/{quote(app)}?action=launch&silent=true"
+            if IS_WINDOWS:
+                command = ["rundll32", "url.dll,FileProtocolHandler", url]
             else:
                 command = ["xdg-open", url]
         return command, user_env, None, None
