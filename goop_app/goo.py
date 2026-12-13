@@ -334,11 +334,15 @@ def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=N
     inset_y = 0.6 + 0.6 * (1 - swell) + 1.4 * squash
     if not drips:
         # Keep the whole outline inside the widget: puff and squish within a margin.
-        inset_x = 1.5 + 0.8 * (1 - swell)
-        inset_y = 1.5 + 0.5 * (1 - swell) + 0.5 * squash
-        body_bottom = rows - 1.5 - 0.5 * (1 - swell)
+        inset_x = 2.0 + 0.8 * (1 - swell)
+        inset_y = 2.0 + 0.5 * (1 - swell) + 0.5 * squash
+        body_bottom = rows - 2.0 - 0.5 * (1 - swell)
     draw.rounded_rectangle((inset_x * ss, inset_y * ss, (cols - inset_x) * ss, body_bottom * ss),
-                           radius=min(3.5, rows / 3) * ss, fill=255)
+                           radius=min(3.5, rows / 3) if drips else max(0.5, min(3.0, (body_bottom - inset_y) / 2 - 1)) * ss, fill=255)
+    if not drips:
+        # Plain pills stay even on every side at every hover step: mirror both ways.
+        soft = ImageChops.lighter(soft, soft.transpose(Image.FLIP_LEFT_RIGHT))
+        soft = ImageChops.lighter(soft, soft.transpose(Image.FLIP_TOP_BOTTOM))
     # Drips at uneven spots, each its own size; every button (seed) gets its own pattern.
     rng = random.Random(seed * 7919 + cols * 31 + rows)
     spots, x = [], rng.uniform(4, 10)
