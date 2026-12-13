@@ -330,19 +330,21 @@ def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=N
     # Plain buttons (no drips) use the whole height; slime buttons leave room for drips.
     body_bottom = (rows - 2.4 + 0.3 * (1 - swell) if drips else rows - 0.6 - 0.6 * (1 - swell)) + 0.6 * squash
     swell = max(swell, squash)  # a squished blob spreads out
-    inset_x = max(0.5, 0.5 + 1.4 * (1 - swell) - 0.8 * squash)
-    inset_y = 0.6 + 0.6 * (1 - swell) + 1.4 * squash
+    # Keep the outline inside the widget (no clipped edges) at full puff too.
+    inset_x = max(1.5, 1.5 + 1.0 * (1 - swell) - 0.6 * squash)
+    inset_y = 1.5 + 0.4 * (1 - swell) + 1.2 * squash
     if not drips:
         # Keep the whole outline inside the widget: puff and squish within a margin.
         inset_x = 2.0 + 0.8 * (1 - swell)
         inset_y = 2.0 + 0.5 * (1 - swell) + 0.5 * squash
         body_bottom = rows - 2.0 - 0.5 * (1 - swell)
     draw.rounded_rectangle((inset_x * ss, inset_y * ss, (cols - inset_x) * ss, body_bottom * ss),
-                           radius=min(3.5, rows / 3) if drips else max(0.5, min(3.0, (body_bottom - inset_y) / 2 - 1)) * ss, fill=255)
+                           radius=max(0.5, min(3.0, (body_bottom - inset_y) / 2 - 1)) * ss, fill=255)
+    # The body stays even on every side at every hover step: mirror it (plain pills both ways).
+    soft = ImageChops.lighter(soft, soft.transpose(Image.FLIP_LEFT_RIGHT))
     if not drips:
-        # Plain pills stay even on every side at every hover step: mirror both ways.
-        soft = ImageChops.lighter(soft, soft.transpose(Image.FLIP_LEFT_RIGHT))
         soft = ImageChops.lighter(soft, soft.transpose(Image.FLIP_TOP_BOTTOM))
+    draw = ImageDraw.Draw(soft)
     # Drips at uneven spots, each its own size; every button (seed) gets its own pattern.
     rng = random.Random(seed * 7919 + cols * 31 + rows)
     spots, x = [], rng.uniform(4, 10)
@@ -351,7 +353,7 @@ def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=N
         x += rng.uniform(8, 20)
     for x in spots:
         w = rng.uniform(2.8, 4.8)
-        length = min(rows - 0.3 - body_bottom, -1.0 + rng.uniform(2.2, 3.4) * sag)  # tucked in at rest
+        length = min(rows - 1.5 - body_bottom, -1.0 + rng.uniform(2.2, 3.4) * sag)  # tucked in at rest
         draw.ellipse(((x - w / 2) * ss, (body_bottom - 2.5) * ss, (x + w / 2) * ss, (body_bottom + length) * ss), fill=255)
     light = Image.new("L", (cols, rows), 0)
     ImageDraw.Draw(light).rectangle((2, 1, round(cols * 0.55), 1), fill=255)
