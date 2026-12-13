@@ -497,6 +497,8 @@ class LibraryPage:
                     self.log(
                         f"⏹ {game['name']} closed with exit code {code}."
                     )
+                    if not token["cancel_requested"]:
+                        self._log_auto_diagnosis(self.last_command_tail, game["name"])
             except Exception as exc:
                 token["failed"] = True
                 self.log(f"❌ Couldn't start {game['name']}: {exc}")

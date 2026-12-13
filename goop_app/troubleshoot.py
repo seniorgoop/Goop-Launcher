@@ -597,7 +597,7 @@ class Troubleshoot:
         self._toggle_explainer(True)
         self.diagnose_log_excerpt()
 
-    def _log_auto_diagnosis(self, lines):
+    def _log_auto_diagnosis(self, lines, game_name="GTA VI"):
         """After a failed run, point out known error signatures found in its output."""
         findings = [
             item for item in _match_known_messages("\n".join(lines or []))
@@ -612,12 +612,12 @@ class Troubleshoot:
             self.log("🔎 No known error signature matched that run. Click Diagnose to review the output, and look for the first error before the failure.")
         if not (getattr(self, "_cli_launch", False) and LAUNCH_OPTIONS["exit_on_close"]):  # Goop is about to close then
             tail = _last_output_lines(lines)
-            self._ui_call(lambda: self._show_crash_help(findings, tail=tail))
+            self._ui_call(lambda: self._show_crash_help(findings, tail=tail, game_name=game_name))
 
-    def _show_crash_help(self, findings, waited=0, tail=None):
+    def _show_crash_help(self, findings, waited=0, tail=None, game_name="GTA VI"):
         """Right after a crash: what went wrong and what to try, in plain words."""
         if waited == 0:  # Goop may be hidden or behind the game's window: say so outside Goop too
-            self._notify_if_away("GTA VI closed unexpectedly",
+            self._notify_if_away(f"{game_name} closed unexpectedly",
                                  (f"Probably: {findings[0]['title']}. " if findings else "") + "Open Goop for crash help.")
         try:
             hidden = self.state() == "iconic" or not self.winfo_viewable()
@@ -625,7 +625,7 @@ class Troubleshoot:
             return
         if hidden or self._pad_overlay_open():
             if waited < 600 and not self.closing:  # wait until Goop is back on screen
-                self.after(1000, lambda: self._show_crash_help(findings, waited + 1, tail))
+                self.after(1000, lambda: self._show_crash_help(findings, waited + 1, tail, game_name))
             return
         if findings:
             tips = "\n\n".join(f"• {item['title']}\n   {item['actions'][0]}" for item in findings[:2])
@@ -635,7 +635,7 @@ class Troubleshoot:
                        "and the activity log has the game's last messages.")
             if tail:
                 message += "\n\nThe last thing the game said:\n\n" + "\n".join(tail)
-        choice = self._goop_dialog("The game crashed", message, ("See details", "Run checks", "Close"), default=0, cancel=2)
+        choice = self._goop_dialog(f"{game_name} crashed", message, ("See details", "Run checks", "Close"), default=0, cancel=2)
         if choice == 0:
             self.diagnose_console_log()
         elif choice == 1:
