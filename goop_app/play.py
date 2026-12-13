@@ -43,6 +43,7 @@ from goop_app.common import (
 )
 from goop_app.goo_pal import GooPal
 from goop_app.goo import (
+    _goo_hex,
     GooButton,
     GooMarker,
     SpeechBubble,
@@ -320,6 +321,7 @@ class PlayPage:
                                          border=ACCENT, fg=TEXT, width_px=190)
             self.pal_says.on_show = self._place_pal_bubble
             self.pal_says.on_hide = self.pal_says.place_forget
+            self.pal_says.top_bg = self._pal_bubble_top_bg
             self._pal_line = None
             self._pal_quip_until = 0
             self._pal_quip_index = random.randrange(len(self.PAL_POKE_LINES))
@@ -350,6 +352,48 @@ class PlayPage:
             self.pal_says.hide_after(9000)
             self._refresh_dashboard_hero()
         self._ui_call(show)
+
+    def _pal_bubble_top_bg(self, width, height):
+        """The colors behind the bubble's top corners (it can poke up over the card above him)."""
+        pal = self.goo_pal
+        x = pal.winfo_rootx() + (pal.winfo_width() - width) // 2
+        y = pal.winfo_rooty() + 40 - height + 1  # matches the place() call below
+        skip = (self._pal_spot, self.pal_says)
+        return (self._color_behind(x + 1, y, skip, BLACK), self._color_behind(x + width - 2, y, skip, BLACK))
+
+    def _color_behind(self, root_x, root_y, skip, fallback):
+        """The solid color of the page widget at a screen point, ignoring the widgets in skip."""
+        best_widget, best_depth = None, -1
+
+        def traverse(widget, depth):
+            nonlocal best_widget, best_depth
+            for child in widget.winfo_children():
+                # CTk's own drawing canvas carries its parent's corner color, not the widget's.
+                if child in skip or isinstance(child, ctk.CTkCanvas) or not child.winfo_ismapped():
+                    continue
+                x, y = child.winfo_rootx(), child.winfo_rooty()
+                if x <= root_x < x + child.winfo_width() and y <= root_y < y + child.winfo_height():
+                    if depth > best_depth:
+                        best_widget, best_depth = child, depth
+                    traverse(child, depth + 1)
+
+        traverse(self.content_area, 0)
+        widget = best_widget
+        while widget is not None:
+            try:
+                if hasattr(widget, "_apply_appearance_mode"):
+                    color = _goo_hex(widget, widget.cget("fg_color"))
+                else:
+                    color = widget.cget("bg")
+                    color = color if isinstance(color, str) and len(color) == 7 and color.startswith("#") else None
+                if color:
+                    return color
+            except (tkinter.TclError, ValueError):
+                pass
+            if widget is self.content_area:
+                break
+            widget = widget.master
+        return fallback
 
     def _place_pal_bubble(self):
         """Show the dialog box over the buddy's head (only on Play, only with something to say)."""

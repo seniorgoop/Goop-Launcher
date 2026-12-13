@@ -1280,6 +1280,9 @@ class SpeechBubble(tkinter.Canvas):
         self._box_item = None
         self._typing = self._hide_job = None
         self.on_show = self.on_hide = None
+        # Optional: (width, height) -> (left, right) colors behind the box's top corners, when they
+        # differ from bg (the box pokes up over a card), so the round corners blend in.
+        self.top_bg = None
         self._text_item = self.create_text(2, 1, anchor="nw", font=font, fill=fg, width=width_px, justify="center")
 
     def configure(self, cnf=None, text=None, text_color=None, **kw):
@@ -1308,6 +1311,11 @@ class SpeechBubble(tkinter.Canvas):
         height = box_h + tail
         img = Image.new("RGB", (width, height), _rgb_tuple(self._bg))
         img.paste(_goo_skin_pil(width, box_h, self._fill, self._fill, self._bg, 8, rims=False), (0, 0))
+        for side, top_bg in enumerate(self.top_bg(width, height) if self.top_bg else ()):
+            if top_bg and top_bg != self._bg:
+                top = _goo_skin_pil(width, box_h, self._fill, self._fill, top_bg, 8, rims=False)
+                left = side * (width // 2)
+                img.paste(top.crop((left, 0, left + width // 2 + side, box_h // 2)), (left, 0))
         draw, c, mid = ImageDraw.Draw(img), 3, width // 2
         for row, half in enumerate((3, 2, 1)):  # stepped pixel tail
             y = box_h - 3 + row * c
