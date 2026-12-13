@@ -6,6 +6,7 @@ screenshot of each, checks the Windows parts of goop_app/system.py, picks a Larp
 build for each graphics card maker, installs LarpCity for real, and starts two fake
 ports (an .exe and a PowerShell script) through Play. Results go to OUT_FOLDER.
 """
+import faulthandler
 import importlib.util
 import json
 import os
@@ -18,6 +19,7 @@ import traceback
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "windows-check")
+faulthandler.dump_traceback_later(1200, exit=True)  # if something hangs, show where
 os.makedirs(OUT, exist_ok=True)
 
 # A copy of Goop and a fake user folder, so nothing real is touched.
@@ -77,7 +79,9 @@ errors = []
 App.report_callback_exception = lambda self, et, ev, tb: errors.append("".join(traceback.format_exception(et, ev, tb)))
 App._goop_dialog = lambda self, *a, **k: 0
 App._ask_text = lambda self, *a, **k: "test"
+print("starting Goop...", flush=True)
 app = App()
+print("Goop's window is up", flush=True)
 check("pixel fonts loaded through Windows (GDI)", common.PIXEL_FONTS)
 check("Windows port list", list(common.PRESETS) == [common.LARP_PRESET, "Vodka", "FoxHound", "Custom URL"], list(common.PRESETS))
 
@@ -108,6 +112,7 @@ def run_all():
     app.geometry("1280x800+0+0")
     for index, view in enumerate(app.views):
         try:
+            print(f"page {view}", flush=True)
             app.switch_view(view)
             app.update()
             time.sleep(0.5)

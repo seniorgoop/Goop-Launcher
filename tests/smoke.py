@@ -31,7 +31,8 @@ def fake_session(started, duration, proton, upscaler):
 
 # The part below runs inside the copied Goop, in a child process.
 CHILD = r'''
-import importlib.util, json, os, sys, traceback
+import faulthandler, importlib.util, json, os, sys, traceback
+faulthandler.dump_traceback_later(240, exit=True)  # if Goop hangs, show where, before the 300 s timeout
 root = sys.argv[1]
 spec = importlib.util.spec_from_file_location("goop", os.path.join(root, "GoopLauncher.py"))
 goop = importlib.util.module_from_spec(spec); sys.modules["goop"] = goop; spec.loader.exec_module(goop)
