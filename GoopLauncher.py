@@ -857,6 +857,8 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         with self.operation_lock:
             if self.active_operation is not token:
                 return False
+            if token.get("cancel_requested"):
+                return True  # Stop pressed again: the first request is already being handled
             token["cancel_requested"] = True
             pgid = token.get("pgid")
             kind = token.get("kind", "operation")
