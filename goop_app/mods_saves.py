@@ -1,6 +1,7 @@
 """The Mods page and save backups. Part of the GoopLauncher window class."""
 import customtkinter as ctk
 import glob
+import json
 import os
 import shutil
 import stat
@@ -32,7 +33,7 @@ from goop_app.common import (
     UI_FONT,
     WARNING,
 )
-from goop_app.system import IS_WINDOWS
+from goop_app.system import IS_WINDOWS, user_data_dir
 
 
 class ModsAndSaves:
@@ -122,6 +123,13 @@ class ModsAndSaves:
         self.mods_search_entry = ctk.CTkEntry(list_card, placeholder_text="Search mods…", width=260, height=34,
                                               fg_color=INPUT_BG, border_color=BORDER_COLOR)
         self.mods_search_entry.grid(row=0, column=0, sticky="e", padx=18, pady=(14, 6))
+        # Mod sets: which mods are on, saved under a name and switched to in one pick.
+        self.mod_set_var = ctk.StringVar(value=self.MOD_SET_PROMPT)
+        self.mod_set_menu = ctk.CTkOptionMenu(list_card, variable=self.mod_set_var, width=190, height=34, values=[self.MOD_SET_PROMPT],
+                                              fg_color=INPUT_BG, button_color=SURFACE_2, button_hover_color=HOVER_BG,
+                                              text_color=TEXT, font=(UI_FONT, 12), command=self._on_mod_set_pick)
+        self.mod_set_menu.grid(row=0, column=0, sticky="e", padx=(18, 18 + 260 + 10), pady=(14, 6))  # left of the search box
+        self._refresh_mod_set_menu()
         self.mods_search_entry.bind("<KeyRelease>", lambda _event: self._render_mods())
         self.mods_list = ctk.CTkFrame(list_card, fg_color="transparent", height=1)
         self.mods_list.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 14))
@@ -129,6 +137,122 @@ class ModsAndSaves:
         self._mods_items = []
         self._mods_scanning = False
         self._mods_busy = False
+
+    MOD_SETS_FILE = os.path.join(user_data_dir(), "mod_sets.json")
+    MOD_SET_PROMPT = "Mod sets"
+    MOD_SET_SAVE = "Save as a new set…"
+    MOD_SET_DELETE = "Delete a set…"
+
+    def _load_mod_sets(self):
+        """{set name: [mod names switched on]} from MOD_SETS_FILE; {} when missing or unreadable."""
+        try:
+            with open(self.MOD_SETS_FILE, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        return {str(name): [str(mod) for mod in mods] for name, mods in data.items() if isinstance(mods, list)}
+
+    def _save_mod_sets(self, sets):
+        try:
+            os.makedirs(os.path.dirname(self.MOD_SETS_FILE), exist_ok=True)
+            temp = self.MOD_SETS_FILE + ".tmp"
+            with open(temp, "w", encoding="utf-8") as handle:
+                json.dump(sets, handle, indent=2)
+            os.replace(temp, self.MOD_SETS_FILE)
+        except OSError as exc:
+            messagebox.showerror("Mod sets", f"Couldn't save your mod sets: {exc}")
+
+    def _refresh_mod_set_menu(self):
+        sets = sorted(self._load_mod_sets(), key=str.casefold)
+        self.mod_set_menu.configure(values=sets + [self.MOD_SET_SAVE] + ([self.MOD_SET_DELETE] if sets else []))
+        self.mod_set_var.set(self.MOD_SET_PROMPT)
+
+    def _on_mod_set_pick(self, choice):
+        sets = self._load_mod_sets()
+        try:
+            if choice == self.MOD_SET_SAVE:
+                self._save_current_mod_set(sets)
+            elif choice == self.MOD_SET_DELETE:
+                self._delete_mod_set(sets)
+            elif choice in sets:
+                self._switch_to_mod_set(choice, sets[choice])
+        finally:
+            self._refresh_mod_set_menu()
+
+    def _save_current_mod_set(self, sets):
+        on = sorted(item["name"] for item in self._mods_items if item["enabled"])
+        name = self._ask_text("Save mod set", f"A name for the {len(on)} mod{'' if len(on) == 1 else 's'} switched on now, like “Story”.")
+        name = " ".join((name or "").split())[:40]
+        if not name or name in (self.MOD_SET_PROMPT, self.MOD_SET_SAVE, self.MOD_SET_DELETE):
+            return
+        if name in sets and self._goop_dialog("Mod sets", f"Replace your set “{name}”?", ("Replace", "Cancel"), default=0, cancel=1) != 0:
+            return
+        sets[name] = on
+        self._save_mod_sets(sets)
+        self.log(f"🧩 Saved mod set “{name}” ({len(on)} switched on).")
+
+    def _delete_mod_set(self, sets):
+        names = sorted(sets, key=str.casefold)
+        if not names:
+            return
+        choice = self._goop_dialog("Delete a mod set", "Which set? Your mods stay as they are.", tuple(names[:5]) + ("Cancel",),
+                                   default=len(names[:5]), cancel=len(names[:5]))
+        if choice < len(names[:5]):
+            del sets[names[choice]]
+            self._save_mod_sets(sets)
+            self.log(f"🗑 Deleted mod set “{names[choice]}”.")
+
+    def _switch_to_mod_set(self, name, mods):
+        if self._mods_busy:
+            return
+        on, off, missing, problems = self._apply_mod_set(set(mods))
+        self.log(f"🧩 Switched to mod set “{name}”: {on} switched on, {off} switched off.")
+        if missing:
+            self.log(f"   Not installed anymore: {', '.join(missing[:8])}{' …' if len(missing) > 8 else ''}")
+        if problems:
+            messagebox.showwarning("Mod sets", "Some mods couldn't be switched:\n\n" + "\n".join(problems[:8]))
+        self.refresh_mods()
+
+    def _apply_mod_set(self, wanted):
+        """Switch on exactly the mods named in wanted. Returns (switched on, switched off, missing names, problems)."""
+        folder, disabled = self._mods_dirs()
+        if folder is None:
+            return 0, 0, [], [disabled]
+
+        def names_in(directory):
+            if not os.path.isdir(directory):
+                return set()
+            try:
+                listed = os.listdir(directory)
+            except OSError:
+                return set()
+            skip_readme = os.path.abspath(directory) == os.path.abspath(GOOP_MODS_DIR)
+            return {name for name in listed if not name.startswith(".") and not (skip_readme and name == "README.txt")}
+
+        on_names, off_names = names_in(folder), names_in(disabled)
+        switched_on = switched_off = 0
+        problems = []
+        moves = [(name, folder, disabled, False) for name in on_names - wanted]
+        moves += [(name, disabled, folder, True) for name in off_names & wanted]
+        for name, source_dir, target_dir, turning_on in sorted(moves):
+            target = os.path.join(target_dir, name)
+            if os.path.lexists(target):
+                problems.append(f"{name}: another item with that name is already there")
+                continue
+            try:
+                os.makedirs(target_dir, exist_ok=True)
+                os.replace(os.path.join(source_dir, name), target)
+            except OSError as exc:
+                problems.append(f"{name}: {exc}")
+                continue
+            if turning_on:
+                switched_on += 1
+            else:
+                switched_off += 1
+        missing = sorted(wanted - on_names - off_names)
+        return switched_on, switched_off, missing, problems
 
     def _browse_mods_folder(self):
         self._browse_game_folder_into(self.mods_path_entry, "Choose your GTA VI mods folder")
@@ -413,6 +537,7 @@ class ModsAndSaves:
     # ==================== VIEW: SAVES ====================
     SAVE_BACKUP_DIR = os.path.join(GOOP_SAVES_DIR, "Backups")
     AUTO_BACKUPS_KEPT = 10
+    PLAY_BACKUPS_KEPT = 3  # made every half hour while the game runs
     SAVE_BACKUP_MAX_BYTES = 2 * 1024 * 1024 * 1024
 
     def build_saves_view(self, view):
@@ -596,9 +721,15 @@ class ModsAndSaves:
         finally:
             if os.path.exists(temp):
                 os.remove(temp)
-        if kind == "auto":
-            autos = sorted(glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "auto-*.zip")))
-            for old in autos[:-self.AUTO_BACKUPS_KEPT]:
+        kept = {"auto": self.AUTO_BACKUPS_KEPT, "playing": self.PLAY_BACKUPS_KEPT}.get(kind)
+        if kept:
+            def age(path):  # oldest first; names alone misorder "-2" copies made in the same second
+                try:
+                    return os.path.getmtime(path), path
+                except OSError:
+                    return 0.0, path
+            autos = sorted(glob.glob(os.path.join(self.SAVE_BACKUP_DIR, f"{kind}-*.zip")), key=age)
+            for old in autos[:-kept]:
                 try:
                     os.remove(old)
                 except OSError:
@@ -698,13 +829,13 @@ class ModsAndSaves:
                         break
             saves.sort(key=lambda item: item["modified"], reverse=True)
             backups = []
-            labels = {"auto": "Automatic", "manual": "Manual", "before-restore": "Before restore"}
+            labels = {"auto": "Automatic", "playing": "While playing", "manual": "Manual", "before-restore": "Before restore"}
             for path in glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "*.zip")):
                 try:
                     info = os.stat(path)
                 except OSError:
                     continue
-                kind = next((key for key in ("before-restore", "manual", "auto") if os.path.basename(path).startswith(key + "-")), "manual")
+                kind = next((key for key in ("before-restore", "manual", "auto", "playing") if os.path.basename(path).startswith(key + "-")), "manual")
                 when = datetime.fromtimestamp(info.st_mtime)
                 try:
                     with zipfile.ZipFile(path) as archive:

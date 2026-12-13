@@ -1,6 +1,8 @@
 """Fast checks of Goop's number crunching and parsing. Run: python3 tests/test_logic.py"""
 import os
+import shutil
 import sys
+import tempfile
 import types
 import unittest
 
@@ -11,6 +13,9 @@ from goop_app.updates import Updates  # noqa: E402
 from goop_app.controller import Controller  # noqa: E402
 from goop_app.settings import SettingsAndLog as Settings  # noqa: E402
 from goop_app.performance import PerformancePage  # noqa: E402
+from goop_app.install import Installing  # noqa: E402
+from goop_app.mods_saves import ModsAndSaves  # noqa: E402
+from goop_app.setup import SetupPage  # noqa: E402
 
 
 class TestMangohudNumber(unittest.TestCase):
@@ -81,6 +86,55 @@ class TestPerformanceExtras(unittest.TestCase):
         new, old = self.session("b", 68.0, "1440p"), self.session("a", 60.0, "1440p")
         page = self.page([new, old])
         self.assertEqual(page._perf_compare_line(self.view(page, new)), "")
+
+
+class TestSecondFeatureRound(unittest.TestCase):
+    """Game update notice, free space, mod sets, starting preset and the copied session text."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def test_game_update_is_noticed_once(self):
+        exe = os.path.join(self.dir, "game_scarlett_master.exe")
+        with open(exe, "wb") as handle:
+            handle.write(b"a")
+        state = types.SimpleNamespace(GAME_STATE_FILE=os.path.join(self.dir, "state", "game_version.json"))
+        check = lambda: Installing._game_was_updated(state, exe)
+        self.assertEqual((check(), check()), (False, False))  # first Play just remembers it
+        with open(exe, "ab") as handle:
+            handle.write(b"b")
+        self.assertEqual((check(), check()), (True, False))
+
+    def test_free_space(self):
+        common.require_free_space(self.dir, 1024, "a small file")
+        with self.assertRaisesRegex(RuntimeError, "Not enough free space for a huge file"):
+            common.require_free_space(os.path.join(self.dir, "not", "made"), 10 ** 18, "a huge file")
+
+    def test_mod_set_switches_exactly_those_mods(self):
+        on, off = os.path.join(self.dir, "mods"), os.path.join(self.dir, "mods (disabled)")
+        for folder, names in ((on, ("A.asi", "B.asi")), (off, ("C.asi",))):
+            os.makedirs(folder)
+            for name in names:
+                open(os.path.join(folder, name), "w").close()
+        page = types.SimpleNamespace(_mods_dirs=lambda: (on, off))
+        self.assertEqual(ModsAndSaves._apply_mod_set(page, {"A.asi", "C.asi", "Gone.asi"}), (1, 1, ["Gone.asi"], []))
+        self.assertEqual(sorted(os.listdir(on)), ["A.asi", "C.asi"])
+
+    def test_preset_for_graphics_memory(self):
+        gib = 1024 ** 3
+        self.assertEqual([SetupPage._preset_for_vram(v) for v in (None, 4 * gib, 8 * gib, 16 * gib)],
+                         [None, "Performance", "Balanced", "Quality"])
+
+    def test_copied_session_text(self):
+        page = PerformancePage.__new__(PerformancePage)
+        page._safe_number = Metrics._safe_number
+        page._short_duration = lambda seconds: "5m"
+        summary = {"started_at": "2026-12-10T02:54:00", "one_percent_low_fps": 20.4, "session": None,
+                   "hardware_identity": {"gpu_model": "Radeon RX 6800", "gpu_vram_bytes": 16 * 1024 ** 3}}
+        text = page._session_summary_text({"summary": summary, "avg": 35.2, "hitches": 2, "duration": 300, "fps": [(0, 35)]})
+        self.assertEqual(text.splitlines(), ["GTA VI session · Dec 10, 2026 at 02:54 · 5m", "FPS: avg 35 · 1% low 20 · 2 stutters",
+                                             "PC: Radeon RX 6800 (16 GB)", "Made with Goop Launcher"])
 
 
 class TestPercentileNearestRank(unittest.TestCase):

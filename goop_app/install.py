@@ -19,6 +19,7 @@ import zipfile
 from datetime import datetime
 from tkinter import filedialog, messagebox
 from goop_app.common import (
+    require_free_space,
     APP_ROOT,
     DANGER,
     DOWNLOADS_DIR,
@@ -35,7 +36,7 @@ from goop_app.common import (
 )
 from goop_app.system import IS_WINDOWS, windows_gpu_vendor, windows_raise_tree_priority
 from goop_app.system import OS_NAME
-from goop_app.system import IS_LINUX
+from goop_app.system import IS_LINUX, user_data_dir
 from goop_app.common import LARP_PRESET, TEST_CHANNEL
 
 
@@ -238,6 +239,7 @@ class Installing:
             infos = archive.infolist()
             if len(infos) > 50000:
                 raise RuntimeError("The release archive contains an unexpectedly large number of files.")
+            require_free_space(destination, sum(info.file_size for info in infos), "unpacking " + os.path.basename(archive_path))
             for info in infos:
                 name = info.filename.replace("\\", "/")
                 if not name or name.startswith("/") or re.match(r"^[A-Za-z]:", name):
@@ -915,6 +917,53 @@ class Installing:
         else:
             self.runner_status.configure(text="❌ Build failed. See the activity log.", text_color=DANGER)
 
+    GAME_STATE_FILE = os.path.join(user_data_dir(), "game_version.json")
+
+    def _game_was_updated(self, game_exe):
+        """True once after game_scarlett_master.exe changed since the last Play (a game update).
+        The first Play, or a different copy of the game, just remembers it."""
+        try:
+            info = os.stat(game_exe)
+        except OSError:
+            return False
+        signature = [info.st_size, info.st_mtime_ns]
+        try:
+            with open(self.GAME_STATE_FILE, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        stored = data.get("signature")
+        known = (isinstance(stored, list) and len(stored) == 2 and all(isinstance(v, int) for v in stored)
+                 and os.path.normcase(str(data.get("path", ""))) == os.path.normcase(game_exe))
+        if known and stored == signature:
+            return False
+        try:
+            os.makedirs(os.path.dirname(self.GAME_STATE_FILE), exist_ok=True)
+            temp = self.GAME_STATE_FILE + ".tmp"
+            with open(temp, "w", encoding="utf-8") as handle:
+                json.dump({"signature": signature, "path": game_exe}, handle, indent=2)
+            os.replace(temp, self.GAME_STATE_FILE)
+        except OSError:
+            pass
+        return known
+
+    PLAY_BACKUP_SECONDS = 30 * 60
+
+    def _backup_while_playing(self, token, folder):
+        """Back the saves up every PLAY_BACKUP_SECONDS while the game runs, so a long session
+        isn't lost to one bad save. Runs in its own thread and ends with the game."""
+        while not token["done"].wait(self.PLAY_BACKUP_SECONDS):
+            if token.get("cancel_requested") or self.closing:
+                return
+            try:
+                backup = self.backup_saves("playing", folder)
+                if backup:
+                    self.log(f"💾 Saves backed up while playing: {os.path.basename(backup)}")
+            except Exception as exc:
+                self.log(f"⚠️ Save backup while playing skipped: {exc}")
+
     def run_runner(self):
         """Validate the GTA VI setup and start the selected port in a managed process group."""
         runner_file = os.path.expanduser(self.launch_file_entry.get().strip())
@@ -946,6 +995,19 @@ class Installing:
         if os.path.basename(game_exe).lower() != "game_scarlett_master.exe":
             self.log("❌ The selected file is not game_scarlett_master.exe. Goop will not pass a launcher EXE to a GTA VI port.")
             return
+        if self._game_was_updated(game_exe):
+            # Ports often break right after a game update, so say so before it fails in a confusing way.
+            self.log("ℹ️ GTA VI was updated since you last played. If it won't start, check Ports for a port update.")
+            if not getattr(self, "_cli_launch", False):
+                choice = self._goop_dialog(
+                    "GTA VI was updated",
+                    "The game changed since you last played. Ports often need an update after a game update, "
+                    "so if it won't start, check the Ports page.",
+                    ("Play anyway", "Check Ports", "Cancel"), default=0, cancel=2)
+                if choice == 1:
+                    self.switch_view("🌐 Port Status")
+                if choice != 0:
+                    return
         try:
             if os.path.commonpath([game_dir, game_exe]) != game_dir:
                 self.log("❌ The selected game executable is outside the selected GTA VI folder. Select the correct folder or EXE.")
@@ -1287,6 +1349,7 @@ class Installing:
                             self.log(f"💾 Saves backed up before launch: {os.path.basename(backup)}")
                     except Exception as exc:
                         self.log(f"⚠️ Automatic save backup skipped: {exc}")
+                    threading.Thread(target=self._backup_while_playing, args=(token, auto_backup_folder), daemon=True).start()
                 if os.path.exists(self.NTSYNC_DEVICE):
                     probe = threading.Timer(self.NTSYNC_PROBE_SECONDS, self._record_ntsync_use, args=(token,))
                     probe.daemon = True

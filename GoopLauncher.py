@@ -295,6 +295,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         self._apply_setup_mode()
         if not self.setup_complete:
             self.switch_view("🧰 Setup", section="game")
+            self._suggest_graphics_preset()
         self._install_mouse_wheel()
         self._install_shortcuts()
         self._track_window_activity()

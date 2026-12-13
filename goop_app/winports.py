@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from goop_app.common import DOWNLOADS_DIR, GOOP_VERSION, PORTS_DIR
+from goop_app.common import DOWNLOADS_DIR, GOOP_VERSION, PORTS_DIR, require_free_space
 from goop_app.common import SUCCESS
 
 
@@ -63,6 +63,8 @@ class WindowsPorts:
                             start = 0
                         length = int(response.headers.get("Content-Length") or 0)
                         total = (start + length if length else 0) or expected_size
+                        if attempt == 1:
+                            require_free_space(os.path.dirname(path), total, label or "this download")
                         done, last = start, -step
                         with open(part, "ab" if resumed else "wb") as output:
                             while True:

@@ -421,6 +421,36 @@ class SetupPage:
         else:
             self.setup_welcome.grid()
 
+    @staticmethod
+    def _preset_for_vram(vram_bytes):
+        """A starting graphics preset for a graphics card with this much memory, or None when unknown."""
+        if not vram_bytes or vram_bytes <= 0:
+            return None
+        gib = vram_bytes / 1024 ** 3
+        return "Quality" if gib >= 11.5 else "Balanced" if gib >= 7.5 else "Performance"
+
+    def _suggest_graphics_preset(self):
+        """First run only: start from a preset that suits the graphics card, unless one was already picked."""
+        def worker():
+            try:
+                gpu = self._read_gpu_metrics(blocking=True) or {}
+            except Exception:
+                _note_error()
+                return
+            vram = self._safe_number(gpu.get("vram_total"))
+            preset = self._preset_for_vram(vram)
+
+            def apply():
+                if not preset or self.setup_complete or self.graphics_preset_var.get() != DEFAULT_GRAPHICS_PRESET:
+                    return
+                if preset != DEFAULT_GRAPHICS_PRESET:
+                    self.graphics_preset_var.set(preset)
+                    self._update_graphics_preset_hint()
+                self.log(f"🎨 Picked the {preset} graphics preset for your graphics card ({vram / 1024 ** 3:.0f} GB of video memory). "
+                         "You can change it under Settings → Launch.")
+            self._ui_call(apply)
+        threading.Thread(target=worker, daemon=True).start()
+
     def _finish_setup(self, open_play=True):
         if not self.setup_complete:
             self.setup_complete = True

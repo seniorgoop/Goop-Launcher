@@ -2,6 +2,7 @@
 import customtkinter as ctk
 import os
 import json
+import shutil
 import sys
 import time
 from goop_app.system import IS_LINUX, IS_WINDOWS, cache_dir, load_private_fonts
@@ -178,6 +179,29 @@ def _install_pixel_text():
     apply_font_scaling._goop_pixel = True
     CTkScalingBaseClass._apply_font_scaling = apply_font_scaling
     ctk.CTkFont.create_scaled_tuple = create_scaled_tuple
+
+
+FREE_SPACE_MARGIN = 200 * 1024 * 1024  # room left over for the system and logs
+
+
+def _size_text(size):
+    """'1.4 GB' or '230 MB'."""
+    return f"{size / 1024 ** 3:.1f} GB" if size >= 1024 ** 3 else f"{max(1, round(size / 1024 ** 2))} MB"
+
+
+def require_free_space(folder, needed, what):
+    """Raise a plain-language RuntimeError when the drive holding folder can't fit needed bytes.
+    Goes up to the nearest folder that exists; does nothing if the drive can't be read."""
+    path = os.path.abspath(folder)
+    while not os.path.isdir(path) and os.path.dirname(path) != path:
+        path = os.path.dirname(path)
+    try:
+        free = shutil.disk_usage(path).free
+    except OSError:
+        return
+    if needed and free < needed + FREE_SPACE_MARGIN:
+        raise RuntimeError(f"Not enough free space for {what}: it needs about {_size_text(needed + FREE_SPACE_MARGIN)}, "
+                           f"but the drive with {path} has only {_size_text(free)} free. Free up some space, then try again.")
 
 
 def _blend(color_a, color_b, amount):
