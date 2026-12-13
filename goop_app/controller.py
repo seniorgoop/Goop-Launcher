@@ -27,6 +27,7 @@ from goop_app.common import (
     WARNING,
 )
 from goop_app.system import IS_LINUX, IS_WINDOWS
+from goop_app import library
 
 
 class Controller:
@@ -69,7 +70,28 @@ class Controller:
 
     # ---------- Starting from Steam or a shortcut (--play) ----------
     def _cli_play(self):
-        """GoopLauncher.py --play: press Play right away, like a Steam or desktop shortcut expects."""
+        """GoopLauncher.py --play or --game ID: press Play right away, like a Steam or desktop shortcut expects."""
+        game_id = LAUNCH_OPTIONS.get("game")
+        if game_id and game_id != "gta":
+            game = library.find_game(self.library_games, game_id)
+            if game is None:
+                self.log(f"⚠️ Goop was started with --game {game_id}, but that game isn't in your library.")
+                return
+            self.log(f"▶ Started with --game: launching {game['name']}.")
+            self._cli_launch = True
+            self.switch_view("📚 Library")
+            self.play_library_game(game_id)
+            if game.get("run_with") == "Steam":
+                self._cli_launch = False
+                if LAUNCH_OPTIONS["exit_on_close"] and not self.closing:
+                    self.after(3000, self.on_closing)
+                return
+            if self._library_running is None or self._library_running[0] != game_id:
+                self.log("⚠️ The game couldn't start from --game. Check the messages above, or Edit the game in the Library.")
+                self._cli_launch = False
+                self._restore_after_game()
+                return
+            return
         if not self.setup_complete:
             self.log("⚠️ Goop was started with --play, but setup isn't finished yet. Finish it here first.")
             return

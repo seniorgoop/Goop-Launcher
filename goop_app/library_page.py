@@ -25,6 +25,7 @@ from goop_app.common import (
     TEXT,
     TEXT_FAINT,
     TEXT_MUTED,
+    MONO_FONT,
     UI_FONT,
     Image,
     _note_error,
@@ -650,6 +651,45 @@ class LibraryPage:
                                    font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w")
         env_caption.grid(row=row, column=1, sticky="w", pady=(0, 8))
         row += 1
+        if editing and game["run_with"] != "Steam":
+            options = f"--game {game['id']} --exit-on-close"
+            shortcut_frame = ctk.CTkFrame(body, fg_color="transparent")
+            label = ctk.CTkLabel(
+                shortcut_frame,
+                text=options,
+                font=(MONO_FONT, 12),
+                text_color=TEXT,
+                anchor="w",
+            )
+            label.pack(side="left", fill="x", expand=True)
+            copy_btn = ctk.CTkButton(
+                shortcut_frame,
+                text="Copy",
+                width=70,
+                height=30,
+                fg_color=SURFACE_2,
+                text_color=TEXT,
+                hover_color=HOVER_BG,
+                command=lambda: (
+                    self.clipboard_clear(),
+                    self.clipboard_append(options),
+                    self.log(
+                        f"📋 Copied the Steam launch options for {game['name']}. "
+                        "Paste them into the Launch Options of a Goop shortcut in Steam."
+                    ),
+                ),
+            )
+            copy_btn.pack(side="right", padx=(8, 0))
+            add_row("Steam shortcut", shortcut_frame)
+            caption = ctk.CTkLabel(
+                body,
+                text="Paste into a Goop shortcut's Launch Options in Steam to start this game from Steam.",
+                font=(UI_FONT, 11),
+                text_color=TEXT_FAINT,
+                anchor="w",
+            )
+            caption.grid(row=row, column=1, sticky="w", pady=(0, 8))
+            row += 1
 
         buttons_frame = ctk.CTkFrame(frame, fg_color="transparent")
         buttons_frame.grid(row=2, sticky="ew", padx=18, pady=(8, 18))

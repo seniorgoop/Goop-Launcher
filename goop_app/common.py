@@ -765,7 +765,7 @@ def _match_known_messages(text):
     ]
 
 
-LAUNCH_OPTIONS = {"play": False, "console": None, "exit_on_close": False}
+LAUNCH_OPTIONS = {"play": False, "game": None, "console": None, "exit_on_close": False}
 
 
 def _parse_launch_options(argv):
@@ -773,8 +773,9 @@ def _parse_launch_options(argv):
     import argparse
     parser = argparse.ArgumentParser(prog="GoopLauncher.py", description="Goop Launcher")
     parser.add_argument("--play", action="store_true", help="press Play as soon as Goop opens")
+    parser.add_argument("--game", metavar="ID", help="start this Library game as soon as Goop opens")
     parser.add_argument("--console", choices=("s", "x"), help="Series S or X for this start only")
     parser.add_argument("--exit-on-close", action="store_true", help="close Goop when the game closes")
     args, _unknown = parser.parse_known_args(argv)
-    return {"play": args.play, "console": {"s": "Series S", "x": "Series X"}.get(args.console),
+    return {"play": args.play, "game": args.game, "console": {"s": "Series S", "x": "Series X"}.get(args.console),
             "exit_on_close": args.exit_on_close}

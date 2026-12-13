@@ -313,7 +313,7 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
         self._schedule_performance_refresh()
         self.after(1000, self._start_gamepad_watch)
         self._install_goop_dialogs()
-        if LAUNCH_OPTIONS["play"]:
+        if LAUNCH_OPTIONS["play"] or LAUNCH_OPTIONS["game"]:
             self.after(1500, self._cli_play)
         else:
             self.after(5000, self._start_update_check)
