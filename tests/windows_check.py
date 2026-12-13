@@ -184,6 +184,18 @@ def run_checks():
               f"exit={recorder and recorder.poll()} exe={os.path.isfile(app.PRESENTMON_EXE)}")
     except Exception:
         errors.append("PresentMon\n" + traceback.format_exc())
+    # Notifications: a Windows toast goes out through PowerShell without an error.
+    try:
+        import winreg
+        from goop_app.system import notify
+        sender = notify("Goop check", "Notifications work", os.path.join(REPO, "assets", "goop_logo_256.png"))
+        code = sender.wait(60) if sender else None
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\AppUserModelId\GoopLauncher") as key:
+            name = winreg.QueryValueEx(key, "DisplayName")[0]
+        check("notifications: toast sent as Goop Launcher", code == 0 and name == "Goop Launcher",
+              f"exit={code} name={name}")
+    except Exception:
+        errors.append("notifications\n" + traceback.format_exc())
     for key in ("port", "launch", "saves", "look", "troubleshoot"):
         try:
             app.switch_view("🧰 Setup", key)

@@ -26,7 +26,7 @@ from goop_app.common import (
     UI_FONT,
     WARNING,
 )
-from goop_app.system import IS_WINDOWS, OS_NAME
+from goop_app.system import IS_WINDOWS, OS_NAME, notify
 
 
 class Shaders:
@@ -148,17 +148,7 @@ class Shaders:
                 return  # Goop is in front: the log and the buddy already say it
         except (tkinter.TclError, KeyError):
             pass
-        sender = shutil.which("notify-send")
-        if not sender:
-            return
-        icon = os.path.join(APP_ROOT, "assets", "goop_logo_256.png")
-        command = [sender, "--app-name=Goop Launcher", title, body]
-        if os.path.isfile(icon):
-            command.insert(1, f"--icon={icon}")
-        try:
-            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError:
-            pass
+        notify(title, body, os.path.join(APP_ROOT, "assets", "goop_logo_256.png"))
 
     def _run_precompile(self, token, files):
         """Replay recordings into the shader cache. Runs in a worker thread.

@@ -155,21 +155,61 @@ def load_private_fonts(paths):
         return False
 
 
-def notify(title, body):
-    """Send a desktop notification if possible."""
+def notify(title, body, icon=None):
+    """Send a desktop notification if possible. Returns the sender process, or None."""
+    has_icon = bool(icon) and os.path.isfile(icon)
     if IS_LINUX:
         sender = shutil.which("notify-send")
         if sender:
+            args = [sender, "--app-name=Goop Launcher"]
+            if has_icon:
+                args.append(f"--icon={icon}")
             try:
-                subprocess.Popen(
-                    [sender, "--app-name=Goop", title, body],
+                return subprocess.Popen(
+                    args + [title, body],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     **new_group_kwargs(),
                 )
             except OSError:
                 pass
-    # Windows: do nothing
+    elif IS_WINDOWS:
+        import winreg
+        from xml.sax.saxutils import escape
+        # Name and icon the toasts show, for an app that is not installed from the Store
+        try:
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\AppUserModelId\GoopLauncher") as key:
+                winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "Goop Launcher")
+                if has_icon:
+                    winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, icon)
+        except OSError:
+            pass
+        toast_xml = (
+            '<toast><visual><binding template="ToastGeneric">'
+            f"<text>{escape(title)}</text><text>{escape(body)}</text>"
+            "</binding></visual></toast>"
+        )
+        script = (
+            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;"
+            "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;"
+            "$x = New-Object Windows.Data.Xml.Dom.XmlDocument;"
+            "$x.LoadXml($env:GOOP_TOAST_XML);"
+            "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('GoopLauncher')"
+            ".Show([Windows.UI.Notifications.ToastNotification]::new($x))"
+        )
+        env = dict(os.environ, GOOP_TOAST_XML=toast_xml)
+        powershell = shutil.which("powershell") or "powershell.exe"
+        try:
+            return subprocess.Popen(
+                [powershell, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=env,
+                **new_group_kwargs(),
+            )
+        except OSError:
+            pass
+    return None
 
 
 def windows_game_search_roots(app_root):
