@@ -78,7 +78,8 @@ time.sleep(2)
 cpu_after, tree_after = system.windows_cpu_counters(), system.windows_process_tree_metrics(parent.pid)
 raised, raised_again = system.windows_raise_tree_priority(parent.pid), system.windows_raise_tree_priority(parent.pid)
 system.signal_group(parent.pid, "kill")
-check("high priority reaches a program and what it starts", raised == 2 and raised_again == 0,
+# Two Pythons, plus the hidden console host Windows gives each console program.
+check("high priority reaches a program and what it starts", raised >= 2 and raised_again == 0,
       f"raised {raised}, then {raised_again}")
 check("CPU time can be read", cpu_before and cpu_after and cpu_after[0] > cpu_before[0] >= cpu_before[1] >= 0,
       f"{cpu_before} -> {cpu_after}")

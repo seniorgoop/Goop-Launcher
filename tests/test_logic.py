@@ -67,7 +67,7 @@ class TestOnePercentLow(unittest.TestCase):
         mango = {"confidence_eligible": True, "one_percent_low_fps": 55}
         fps, src = Metrics._one_percent_low([], [], mango)
         self.assertAlmostEqual(fps, 55)
-        self.assertEqual(src, "MangoHud")
+        self.assertEqual(src, common.FRAME_RECORDER)  # PresentMon on Windows
 
     def test_p99_source(self):
         p99_ms = [10, 20, 30]
