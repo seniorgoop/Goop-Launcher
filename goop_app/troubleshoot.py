@@ -38,12 +38,13 @@ from goop_app.common import (
     _scrub_home,
 )
 from goop_app.system import IS_LINUX, IS_WINDOWS
+from goop_app.system import OS_NAME
 
 
 class Troubleshoot:
     def build_compatibility_view(self, view):
         """Setup > Troubleshoot: system checks and the plain-English error explainer."""
-        actions = self.section_header(view, "Troubleshoot", "Checks what GTA VI needs on Linux.")
+        actions = self.section_header(view, "Troubleshoot", f"Checks what GTA VI needs on {OS_NAME}.")
         ctk.CTkButton(actions, text="Export report", width=120, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=self.export_diagnostic_report).pack(side="left", padx=(0, 8))
         self.diag_run_btn = ctk.CTkButton(actions, text="↻  Run checks", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
@@ -334,6 +335,7 @@ class Troubleshoot:
         gpu = self._read_gpu_metrics(blocking=False)
         add("ok" if gpu else "warn", "Graphics card",
             f"{gpu.get('name', 'GPU')} · {gpu.get('driver') or gpu.get('vendor', '')}".strip(" ·") if gpu else "Not detected through the driver",
+            "Install the latest driver from your graphics card maker's website." if IS_WINDOWS else
             "Make sure your GPU driver is installed and loaded (check `lspci -k`).")
         vulkan = shutil.which("vulkaninfo")
         if vulkan:

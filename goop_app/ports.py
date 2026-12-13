@@ -29,6 +29,7 @@ from goop_app.common import (
     _blend,
     _natural_key,
 )
+from goop_app.system import OS_NAME
 
 
 class PortsPage:
@@ -65,7 +66,7 @@ class PortsPage:
             hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.fetch_portwatch_data
         ).pack(side="left")
 
-        self._pw_filter_var = ctk.StringVar(value="Tested on Linux")
+        self._pw_filter_var = ctk.StringVar(value=f"Tested on {OS_NAME}")
         self._portwatch_data = None
         self.port_scroll = ctk.CTkScrollableFrame(view, fg_color="transparent", corner_radius=0)
         self.port_scroll.grid(row=1, column=0, sticky="nsew")
@@ -124,7 +125,7 @@ class PortsPage:
                     continue
                 if works is None or works < cls.PORTWATCH_MIN_WORKS_SHARE:
                     continue
-                linux = (mode.get("byOs") or {}).get("Linux") if isinstance(mode.get("byOs"), dict) else None
+                linux = (mode.get("byOs") or {}).get(OS_NAME) if isinstance(mode.get("byOs"), dict) else None
                 linux = linux if isinstance(linux, dict) else {}
                 linux_reports = int(num(linux.get("reports")) or 0)
                 gta = mode.get("gta") if isinstance(mode.get("gta"), dict) else {}
@@ -202,7 +203,7 @@ class PortsPage:
         for widget in self.port_scroll.winfo_children():
             widget.destroy()
         good, active = self._portwatch_good_builds(data)
-        linux_only = self._pw_filter_var.get() == "Tested on Linux"
+        linux_only = self._pw_filter_var.get() == f"Tested on {OS_NAME}"
         shown = [item for item in good if item["linux_fps"] is not None] if linux_only else good
 
         bar = ctk.CTkFrame(self.port_scroll, fg_color="transparent")
@@ -216,7 +217,7 @@ class PortsPage:
         ctk.CTkLabel(bar, text=f"{len(good)} working ports  ·  out of {active} in testing  ·  updated {updated_text}",
                      text_color=TEXT_MUTED, font=(UI_FONT, 13), anchor="w").grid(row=0, column=0, sticky="w")
         ctk.CTkSegmentedButton(
-            bar, values=["Working ports", "Tested on Linux"], variable=self._pw_filter_var, height=32,
+            bar, values=["Working ports", f"Tested on {OS_NAME}"], variable=self._pw_filter_var, height=32,
             fg_color=CARD_BG, selected_color=HOVER_BG, selected_hover_color=HOVER_BG,
             unselected_color=CARD_BG, unselected_hover_color=SURFACE_2, text_color=TEXT,
             font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold"),
@@ -228,7 +229,7 @@ class PortsPage:
             empty.grid(row=1, column=0, sticky="ew")
             ctk.CTkLabel(empty, text="No ports match right now" if good else "No ports meet the bar right now", text_color=TEXT,
                          font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).pack(pady=(30, 4))
-            ctk.CTkLabel(empty, text="None of the working ports have enough Linux reports yet." if good else "Check back later; PortWatch updates as testers report in.",
+            ctk.CTkLabel(empty, text=f"None of the working ports have enough {OS_NAME} reports yet." if good else "Check back later; PortWatch updates as testers report in.",
                          text_color=TEXT_MUTED, font=(UI_FONT, 13)).pack(pady=(0, 30))
         for rank, item in enumerate(shown, start=1):
             card = ctk.CTkFrame(self.port_scroll, fg_color=CARD_BG, corner_radius=22, border_width=1, border_color=CARD_BORDER)
@@ -242,7 +243,7 @@ class PortsPage:
             chips = [("Ray tracing on" if item["rt"] == "on" else "Ray tracing off", TEXT_MUTED)]
             if item["linux_fps"] is not None:
                 other_mode = item.get("linux_rt") and item["linux_rt"] != item["rt"]
-                chips.append((f"Linux · {item['linux_fps']:.0f} FPS" + (f" (RT {item['linux_rt']})" if other_mode else ""), SUCCESS))
+                chips.append((f"{OS_NAME} · {item['linux_fps']:.0f} FPS" + (f" (RT {item['linux_rt']})" if other_mode else ""), SUCCESS))
             for text, color in chips:
                 ctk.CTkLabel(title_row, text=f"  {text}  ", height=24, corner_radius=12, fg_color=SURFACE_2, text_color=color,
                              font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")).pack(side="left", padx=(10, 0))

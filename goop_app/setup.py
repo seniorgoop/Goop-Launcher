@@ -96,7 +96,7 @@ class SetupPage:
         welcome.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(welcome, text="Welcome to Goop", text_color=TEXT, anchor="w",
                      font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold")).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 0))
-        ctk.CTkLabel(welcome, text="Goop has already looked for GTA VI and a Linux port. When Game and Port both show a green dot, you're ready to play.",
+        ctk.CTkLabel(welcome, text=f"Goop has already looked for GTA VI and a {OS_NAME} port. When Game and Port both show a green dot, you're ready to play.",
                      text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=560, font=(UI_FONT, 12)).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
         self.finish_setup_btn = ctk.CTkButton(welcome, text="Skip for now", width=150, height=40, fg_color=SURFACE_2, text_color=TEXT,
                                               hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"), command=self._finish_setup)
@@ -463,7 +463,8 @@ class SetupPage:
         self.game_status.grid(row=3, column=0, columnspan=3, padx=18, pady=(2, 16), sticky="w")
 
     def _build_setup_port(self, view):
-        actions = self.section_header(view, "Port", "GTA VI is a Windows game. A port is a community project that runs it on Linux. Pick one and Goop installs it for you.")
+        actions = self.section_header(view, "Port", "A port is a community project that runs GTA VI on PC. Pick one and Goop installs it for you." if IS_WINDOWS else
+                                     "GTA VI is a Windows game. A port is a community project that runs it on Linux. Pick one and Goop installs it for you.")
         self.auto_setup_btn = ctk.CTkButton(actions, text="Set up", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
                                             font=(UI_FONT, 13, "bold"), hover_color=ACCENT_HOVER, command=self.auto_setup_selected_port)
         self.auto_setup_btn.pack(side="left")

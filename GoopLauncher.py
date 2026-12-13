@@ -72,6 +72,7 @@ from goop_app.goo import (
 )
 from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
 from goop_app.system import link_folder
+from goop_app.system import OS_NAME
 
 
 class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Controller, Updates, WindowsPorts, ctk.CTk):
@@ -82,7 +83,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         _resolve_fonts(self)
         _install_pixel_text()
 
-        self.title(f"Goop Launcher V{GOOP_VERSION} - GTA VI Linux Hub")
+        self.title(f"Goop Launcher V{GOOP_VERSION} - GTA VI {OS_NAME} Hub")
         self.geometry("1240x860")
         self.minsize(980, 660)
         self.configure(fg_color=BLACK)

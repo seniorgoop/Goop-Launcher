@@ -2,6 +2,7 @@
 import customtkinter as ctk
 import json
 import os
+import platform
 import re
 import shutil
 import sys
@@ -412,6 +413,8 @@ class SettingsAndLog:
 
     @staticmethod
     def _os_pretty_name():
+        if IS_WINDOWS:
+            return f"Windows {platform.release()}"
         try:
             with open("/etc/os-release", encoding="utf-8") as handle:
                 for line in handle:
