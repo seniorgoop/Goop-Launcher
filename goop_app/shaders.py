@@ -26,6 +26,7 @@ from goop_app.common import (
     UI_FONT,
     WARNING,
 )
+from goop_app.system import IS_WINDOWS, OS_NAME
 
 
 class Shaders:
@@ -390,8 +391,8 @@ class Shaders:
     SETUP_SECTIONS = (
         # Ordered from what everyone needs to what few people touch.
         ("game", "GAME", "Game", "Where GTA VI is installed"),
-        ("port", "GAME", "Port", "The Linux version that runs it"),
-        ("launch", "GAME", "Launch", "Console, Proton, Steam"),
+        ("port", "GAME", "Port", f"The {OS_NAME} version that runs it"),
+        ("launch", "GAME", "Launch", "Console, graphics, Steam" if IS_WINDOWS else "Console, Proton, Steam"),
         ("shaders", "GAME", "Shaders", "Less stutter while you play"),
         ("saves", "FILES", "Saves", "Save folder and backups"),
         ("folders", "FILES", "Folders", "Open any Goop or game folder"),

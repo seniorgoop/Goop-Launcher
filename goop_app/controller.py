@@ -26,11 +26,14 @@ from goop_app.common import (
     UI_FONT,
     WARNING,
 )
+from goop_app.system import IS_LINUX
 
 
 class Controller:
     def _record_ntsync_use(self, token):
         """Runs in a timer thread a little after the game starts."""
+        if not IS_LINUX:
+            return  # NTSYNC is part of Linux
         with self.operation_lock:
             if self.active_operation is not token or token.get("cancel_requested"):
                 return

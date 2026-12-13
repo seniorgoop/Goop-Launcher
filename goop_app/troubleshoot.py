@@ -37,6 +37,7 @@ from goop_app.common import (
     _match_known_messages,
     _scrub_home,
 )
+from goop_app.system import IS_LINUX, IS_WINDOWS
 
 
 class Troubleshoot:
@@ -301,7 +302,13 @@ class Troubleshoot:
         proton = inputs["proton"]
         items = []
 
+        # Checks for Linux-only parts (Proton, Wine, GameMode...) don't apply on Windows.
+        linux_only = {"UMU launcher", "Proton", "Wine prefix", "Vulkan", "Audio", "GameMode", "MangoHud",
+                      "Faster thread syncing (NTSYNC)", "Shader pre-compiler"}
+
         def add(status, title, detail, fix=""):
+            if IS_WINDOWS and title in linux_only:
+                return
             items.append({"status": status, "title": title, "detail": _scrub_home(str(detail)), "fix": fix if status != "ok" else ""})
 
         game_ok = bool(game_dir and os.path.isdir(game_dir))
@@ -369,15 +376,19 @@ class Troubleshoot:
         if inputs.get("mangohud"):
             add("ok" if shutil.which("mangohud") else "fail", "MangoHud", "mangohud found" if shutil.which("mangohud") else "Turned on, but mangohud is missing",
                 "Install it (sudo dnf install mangohud) or turn it off in Settings → Launch.")
-        ntsync_status, ntsync_detail, ntsync_fix = self._ntsync_check(inputs)
-        add(ntsync_status, "Faster thread syncing (NTSYNC)", ntsync_detail, ntsync_fix)
+        if IS_LINUX:
+            ntsync_status, ntsync_detail, ntsync_fix = self._ntsync_check(inputs)
+            add(ntsync_status, "Faster thread syncing (NTSYNC)", ntsync_detail, ntsync_fix)
         identity = self._collect_system_identity()
         replay, layer = self._find_fossilize_replay(), self._find_fossilize_layer()
         add("ok" if replay and layer else "info", "Shader pre-compiler",
             "Fossilize layer and fossilize-replay found" if replay and layer else
             "Fossilize isn't installed, so shaders can't be precompiled yet (the dedicated cache still works)",
             "Install Valve's Fossilize (layer + fossilize-replay) to enable precompiling.")
-        add("info", "System", f"{identity.get('os_name', 'Linux')} · kernel {identity.get('kernel', 'unknown')}")
+        if IS_WINDOWS:
+            add("info", "System", f"Windows {platform.release()} · {platform.version()}")
+        else:
+            add("info", "System", f"{identity.get('os_name', 'Linux')} · kernel {identity.get('kernel', 'unknown')}")
         marker = {"ok": "OK", "warn": "CHECK", "fail": "CHECK", "info": "INFO"}
         report = {
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

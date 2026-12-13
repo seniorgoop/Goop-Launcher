@@ -4,6 +4,7 @@ import os
 import json
 import sys
 import time
+from goop_app.system import IS_LINUX, IS_WINDOWS, cache_dir, load_private_fonts
 import re
 try:
     from PIL import Image
@@ -129,20 +130,14 @@ PIXEL_FONTS = False
 
 
 def _load_pixel_fonts(enabled):
-    """Hand the bundled fonts to fontconfig, which Tk uses to find fonts. Must run
+    """Load the bundled fonts for this process (fontconfig on Linux, GDI on Windows). Must run
     before the first window is created."""
     global PIXEL_FONTS
-    if not enabled or not sys.platform.startswith("linux"):
+    if not enabled:
         return
-    try:
-        import ctypes
-        import ctypes.util
-        fontconfig = ctypes.CDLL(ctypes.util.find_library("fontconfig") or "libfontconfig.so.1")
-        folder = os.path.join(APP_ROOT, "assets", "fonts")
-        PIXEL_FONTS = all(fontconfig.FcConfigAppFontAddFile(None, os.path.join(folder, name).encode())
-                          for name in ("PixelifySans.ttf", "Jersey10-Regular.ttf", "VT323-Regular.ttf"))
-    except (OSError, AttributeError):
-        PIXEL_FONTS = False
+    folder = os.path.join(APP_ROOT, "assets", "fonts")
+    PIXEL_FONTS = load_private_fonts([os.path.join(folder, name) for name in
+                                      ("PixelifySans.ttf", "Jersey10-Regular.ttf", "VT323-Regular.ttf")])
 
 
 def _pixel_font(font, display=False):
@@ -242,7 +237,7 @@ CONFIG_FILE = os.path.join(APP_ROOT, "config.json")
 RUNNERS_DIR = os.path.join(APP_ROOT, "runners")
 PORTS_DIR = os.path.join(APP_ROOT, "ports")
 SESSIONS_DIR = os.path.join(APP_ROOT, "performance", "sessions")
-DOWNLOADS_DIR = os.path.expanduser("~/.cache/GoopLauncher/downloads")
+DOWNLOADS_DIR = os.path.join(cache_dir(), "downloads")
 
 # Require at least 3,000 post-warm-up frame times (roughly 50 seconds at 60 FPS)
 # before using MangoHud results for public submissions or automatic winners.
@@ -254,21 +249,33 @@ PRESETS = {
     "VIctory-xmem": "https://github.com/lobomfz/VIctory-xmem.git",
     "Custom URL": "CUSTOM"
 }
+# The ports Goop offers depend on the system: VIctory-xmem is Linux-only, and Vodka and
+# FoxHound are Windows-only (Vodka crashed under Proton on Linux, FoxHound is untested there).
+LARP_PRESET = "LarpCity (Windows)" if IS_WINDOWS else "LarpCity (Linux)"
+TEST_CHANNEL = "Latest test (experimental)" if IS_WINDOWS else "Latest Linux test (experimental)"
+if IS_WINDOWS:
+    PRESETS = {
+        LARP_PRESET: "https://github.com/larpcity/larp.git",
+        "Vodka": "https://github.com/skuza-oss/vodka.git",
+        "FoxHound": "https://github.com/readmet3xt-lab/foxhound.git",
+        "Custom URL": "CUSTOM",
+    }
 
 # --- GLOBAL ENVIRONMENT SETUP ---
 local_bin = os.path.expanduser("~/.local/bin")
 cargo_bin = os.path.expanduser("~/.cargo/bin")
 
 # Build PATH from non-empty entries only (an empty entry means "current directory"),
-# and compare whole entries rather than substrings.
-_path_parts = [part for part in os.environ.get("PATH", "").split(":") if part]
-for _extra in (local_bin, cargo_bin):
-    if _extra not in _path_parts:
-        _path_parts.insert(0, _extra)
-os.environ["PATH"] = ":".join(_path_parts)
+# and compare whole entries rather than substrings. Linux only: Windows uses its own PATH as is.
+if IS_LINUX:
+    _path_parts = [part for part in os.environ.get("PATH", "").split(":") if part]
+    for _extra in (local_bin, cargo_bin):
+        if _extra not in _path_parts:
+            _path_parts.insert(0, _extra)
+    os.environ["PATH"] = ":".join(_path_parts)
 
 dxc_root = os.path.expanduser("~/.local/share/dxc")
-if os.path.exists(os.path.join(dxc_root, "bin/dxc")):
+if IS_LINUX and os.path.exists(os.path.join(dxc_root, "bin/dxc")):
     os.environ["DXC"] = os.path.join(dxc_root, "bin/dxc")
     lib_path = os.path.join(dxc_root, "lib")
     # Never leave an empty LD_LIBRARY_PATH entry: "lib:" makes the loader also

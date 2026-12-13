@@ -16,6 +16,7 @@ from goop_app.common import (
     MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS,
     SESSIONS_DIR,
 )
+from goop_app.system import open_path
 
 
 class Metrics:
@@ -877,16 +878,10 @@ class Metrics:
         self._schedule_performance_refresh()
 
     def _open_with_desktop(self, path):
-        """Open a file or folder with the desktop's default app (xdg-open)."""
-        opener = shutil.which("xdg-open")
-        if not opener:
-            self.log(f"❌ xdg-open is not installed. Open this path manually: {path}")
-            return
-        try:
-            subprocess.Popen([opener, path], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError as exc:
-            self.log(f"❌ Could not open {path}: {exc}")
+        """Open a file or folder with the desktop's default app."""
+        problem = open_path(path)
+        if problem:
+            self.log(f"❌ Could not open {path}: {problem}")
 
     # ==================== BENCHMARK HISTORY & COMPARISON ====================
     @staticmethod

@@ -1,0 +1,200 @@
+"""Windows-only checks, run on GitHub's Windows machines (see .github/workflows/windows-test.yml).
+
+Run:  python tests/windows_check.py OUT_FOLDER
+It works on a copy of Goop with a fake user folder, opens every page and saves a
+screenshot of each, checks the Windows parts of goop_app/system.py, picks a LarpCity
+build for each graphics card maker, installs LarpCity for real, and starts two fake
+ports (an .exe and a PowerShell script) through Play. Results go to OUT_FOLDER.
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "windows-check")
+os.makedirs(OUT, exist_ok=True)
+
+# A copy of Goop and a fake user folder, so nothing real is touched.
+work = tempfile.mkdtemp(prefix="goop-win-")
+root, home = os.path.join(work, "Goop"), os.path.join(work, "home")
+os.makedirs(root)
+for name in ("GoopLauncher.py",):
+    shutil.copy(os.path.join(REPO, name), root)
+for name in ("goop_app", "assets"):
+    shutil.copytree(os.path.join(REPO, name), os.path.join(root, name), ignore=shutil.ignore_patterns("__pycache__"))
+os.environ.update(HOME=home, USERPROFILE=home, APPDATA=os.path.join(home, "AppData", "Roaming"),
+                  LOCALAPPDATA=os.path.join(home, "AppData", "Local"))
+for folder in (os.environ["APPDATA"], os.environ["LOCALAPPDATA"]):
+    os.makedirs(folder, exist_ok=True)
+
+results = []
+
+
+def check(what, ok, detail=""):
+    results.append({"check": what, "ok": bool(ok), "detail": str(detail)[:500]})
+    print(("ok    " if ok else "FAIL  ") + what + (f"  ({detail})" if detail else ""), flush=True)
+
+
+spec = importlib.util.spec_from_file_location("goop", os.path.join(root, "GoopLauncher.py"))
+goop = importlib.util.module_from_spec(spec)
+sys.modules["goop"] = goop
+spec.loader.exec_module(goop)
+from goop_app import common, system  # noqa: E402  (goop put its folder on sys.path)
+
+# ---- the platform layer on its own ----
+check("running on Windows", system.IS_WINDOWS, sys.platform)
+lock_path = os.path.join(work, "test.lock")
+first, second = system.lock_single_instance(lock_path), system.lock_single_instance(lock_path)
+check("single-instance lock blocks a second copy", first is not None and second is None)
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], **system.new_group_kwargs())
+time.sleep(1)
+alive = system.signal_group(child.pid, "check")
+system.signal_group(child.pid, "kill")
+try:
+    child.wait(15)
+    stopped = True
+except subprocess.TimeoutExpired:
+    stopped = False
+check("process groups: see and stop a running program", alive and stopped, f"alive={alive} stopped={stopped}")
+link = os.path.join(work, "shortcut test", "Goop Launcher.lnk")
+problem = system.create_windows_shortcut(link, sys.executable, '"x.py"', root, os.path.join(root, "assets", "goop_logo_256.png"))
+check("Start menu shortcut can be made", not problem and os.path.isfile(link), problem)
+vendor = system.windows_gpu_vendor()
+check("graphics card maker can be read", isinstance(vendor, str), vendor or "(none on this machine)")
+roots = system.windows_game_search_roots(root)
+check("game search folders", isinstance(roots, list) and all(os.path.isdir(p) for p, _d in roots), roots[:6])
+check("data folders are under LOCALAPPDATA", system.user_data_dir().startswith(os.environ["LOCALAPPDATA"]), system.user_data_dir())
+
+# ---- the window ----
+App = goop.GoopLauncher
+errors = []
+App.report_callback_exception = lambda self, et, ev, tb: errors.append("".join(traceback.format_exception(et, ev, tb)))
+App._goop_dialog = lambda self, *a, **k: 0
+App._ask_text = lambda self, *a, **k: "test"
+app = App()
+check("pixel fonts loaded through Windows (GDI)", common.PIXEL_FONTS)
+check("Windows port list", list(common.PRESETS) == [common.LARP_PRESET, "Vodka", "FoxHound", "Custom URL"], list(common.PRESETS))
+
+
+def screenshot(name):
+    try:
+        from PIL import ImageGrab
+        app.update()
+        x, y = app.winfo_rootx(), app.winfo_rooty()
+        ImageGrab.grab((x, y, x + app.winfo_width(), y + app.winfo_height())).save(os.path.join(OUT, f"{name}.png"))
+    except Exception as exc:  # a missing screenshot shouldn't hide the real results
+        check(f"screenshot {name}", False, exc)
+
+
+def wait_for_operation(seconds):
+    """Keep the window running until the current install/launch finishes."""
+    end = time.time() + seconds
+    while time.time() < end:
+        app.update()
+        if app.active_operation is None:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def run_all():
+    app.state("normal")
+    app.geometry("1280x800+0+0")
+    for index, view in enumerate(app.views):
+        try:
+            app.switch_view(view)
+            app.update()
+            time.sleep(0.5)
+            screenshot(f"page-{index}")
+        except Exception:
+            errors.append(f"page {view}\n" + traceback.format_exc())
+    for key in ("port", "launch", "saves", "look", "troubleshoot"):
+        try:
+            app.switch_view("🧰 Setup", key)
+            app.update()
+            time.sleep(0.4)
+            screenshot(f"setup-{key}")
+        except Exception:
+            errors.append(f"setup {key}\n" + traceback.format_exc())
+
+    # LarpCity: the right build for each maker's cards, from the real release list.
+    try:
+        releases = app._http_json(common.LARP_RELEASES_API)
+        picks = {}
+        for maker in ("nvidia", "amd", "intel-arc"):
+            app._gpu_vendor = maker
+            _release, asset = app._select_larp_release(releases, "Stable (recommended)")
+            picks[maker] = (asset or {}).get("name", "")
+        check("LarpCity build for NVIDIA is the default Windows one",
+              "windows" in picks["nvidia"] and "amd" not in picks["nvidia"] and "arc" not in picks["nvidia"], picks["nvidia"])
+        check("LarpCity build for AMD is the AMD one", "-amd-" in picks["amd"], picks["amd"])
+        check("LarpCity build for Intel Arc is the Arc one", "-arc-" in picks["intel-arc"], picks["intel-arc"])
+        del app._gpu_vendor
+    except Exception:
+        check("LarpCity release choice", False, traceback.format_exc())
+
+    # Install LarpCity for real, through the same button a user presses.
+    try:
+        game_dir = os.path.join(work, "GTA VI")
+        os.makedirs(game_dir)
+        open(os.path.join(game_dir, "game_scarlett_master.exe"), "wb").close()
+        app.game_folder_entry.delete(0, "end")
+        app.game_folder_entry.insert(0, game_dir)
+        app.game_exe_entry.delete(0, "end")
+        app.game_exe_entry.insert(0, os.path.join(game_dir, "game_scarlett_master.exe"))
+        app.preset_var.set(common.LARP_PRESET)
+        app.auto_setup_selected_port()
+        finished = wait_for_operation(600)
+        entry = app.launch_file_entry.get()
+        args = app.runner_args_entry.get()
+        check("LarpCity installs", finished and entry.lower().endswith(os.path.join("bin", "larp.exe")), entry)
+        check("LarpCity starts as larp.exe run ... --execute", args.startswith('run "{game_exe}" --execute --console'), args)
+        check("LarpCity launches natively", app.launch_mode_var.get() == "Native", app.launch_mode_var.get())
+        screenshot("after-larpcity-install")
+    except Exception:
+        check("LarpCity install", False, traceback.format_exc())
+
+    # Play with two stand-in ports: a PowerShell script and a real .exe (Python itself).
+    for label, launch_file, args in (
+        ("PowerShell port", os.path.join(work, "fake_port.ps1"), ""),
+        ("native .exe port", sys.executable, '-c "print(\'hello from a fake port\')"'),
+    ):
+        try:
+            if launch_file.endswith(".ps1"):
+                with open(launch_file, "w", encoding="utf-8") as handle:
+                    handle.write("Write-Output 'hello from a fake port'\nexit 0\n")
+            app.launch_file_entry.delete(0, "end")
+            app.launch_file_entry.insert(0, launch_file)
+            app.runner_args_entry.delete(0, "end")
+            app.runner_args_entry.insert(0, args)
+            app.launch_mode_var.set("Auto")
+            before = len(open(common.LOG_FILE, encoding="utf-8", errors="replace").read()) if os.path.isfile(common.LOG_FILE) else 0
+            app.run_runner()
+            finished = wait_for_operation(120)
+            log = open(common.LOG_FILE, encoding="utf-8", errors="replace").read()[before:] if os.path.isfile(common.LOG_FILE) else ""
+            check(f"Play runs a {label}", finished and "hello from a fake port" in log, log[-400:])
+        except Exception:
+            check(f"Play with a {label}", False, traceback.format_exc())
+
+    check("no errors in the window", not errors, "\n".join(errors)[-1500:])
+    app.after(200, app.destroy)
+
+
+app.after(1500, run_all)
+app.mainloop()
+
+for name in ("hidden-errors.log", "goop.log"):
+    path = os.path.join(root, "logs", name)
+    if os.path.isfile(path):
+        shutil.copy(path, OUT)
+with open(os.path.join(OUT, "results.json"), "w", encoding="utf-8") as handle:
+    json.dump(results, handle, indent=2)
+failed = [r["check"] for r in results if not r["ok"]]
+print(f"\n{len(results) - len(failed)} of {len(results)} checks passed." + (f" Failed: {', '.join(failed)}" if failed else ""))
+sys.exit(1 if failed else 0)

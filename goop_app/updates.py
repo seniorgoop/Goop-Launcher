@@ -13,6 +13,7 @@ from goop_app.common import (
     PORTS_DIR,
     PRESETS,
 )
+from goop_app.common import LARP_PRESET
 
 
 class Updates:
@@ -22,7 +23,7 @@ class Updates:
         choice = self.preset_var.get()
         port_path = self.path_entry.get().strip()
         channel = self.release_channel_var.get()
-        if choice == "LarpCity (Linux)":
+        if choice == LARP_PRESET:
             parent = os.path.join(PORTS_DIR, "LarpCity")
             relative = os.path.relpath(port_path, parent) if port_path else ".."
             if relative.startswith(".."):

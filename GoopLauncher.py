@@ -17,11 +17,11 @@ from goop_app.settings import SettingsAndLog  # noqa: E402
 from goop_app.install import Installing  # noqa: E402
 from goop_app.controller import Controller  # noqa: E402
 from goop_app.updates import Updates  # noqa: E402
+from goop_app.winports import WindowsPorts  # noqa: E402
 
 import customtkinter as ctk
 import shlex
 import shutil
-import signal
 import subprocess
 import threading
 import time
@@ -70,9 +70,10 @@ from goop_app.goo import (
     _install_auto_scrollbars,
     _install_goo_skin,
 )
+from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
 
 
-class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Controller, Updates, ctk.CTk):
+class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Controller, Updates, WindowsPorts, ctk.CTk):
     def __init__(self):
         _install_goo_skin()
         _install_auto_scrollbars()
@@ -622,7 +623,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         if not done and elapsed >= 4.0 and not self._exit_killed:
             # Wine/Proton children can ignore SIGTERM. The daemon escalator thread
             # would die with the app, so force-kill the group here before exiting.
-            self._signal_process_group(token.get("pgid"), signal.SIGKILL)
+            self._signal_process_group(token.get("pgid"), "kill")
             self._exit_killed = True
         if done or elapsed >= 12.0:
             self._final_destroy()
@@ -650,7 +651,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         if getattr(self, "_restart_after_exit", False):
             # Start a fresh Goop so every widget picks up the new theme.
             try:
-                subprocess.Popen([sys.executable, os.path.abspath(__file__)], start_new_session=True,
+                subprocess.Popen([sys.executable, os.path.abspath(__file__)], **new_group_kwargs(),
                                  cwd=os.path.dirname(os.path.abspath(__file__)), stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError as exc:
@@ -793,20 +794,13 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                 if self.perf_session and self.perf_session.get("active"):
                     self.perf_session["pgid"] = proc.pid
         if cancelled:
-            self._signal_process_group(proc.pid, signal.SIGTERM)
+            self._signal_process_group(proc.pid, "stop")
             self._start_stop_escalator(token)
 
     @staticmethod
-    def _signal_process_group(pgid, sig):
-        if not pgid:
-            return False
-        try:
-            os.killpg(pgid, sig)
-            return True
-        except ProcessLookupError:
-            return False
-        except (PermissionError, OSError):
-            return False
+    def _signal_process_group(pgid, mode):
+        """mode is "check", "stop" or "kill"; see goop_app.system.signal_group."""
+        return signal_group(pgid, mode)
 
     def _start_stop_escalator(self, token):
         with self.operation_lock:
@@ -820,8 +814,8 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                 cancelled = token.get("cancel_requested")
             # The parent may exit before a detached child. Check the process group
             # itself, not just the operation slot, so those children are also cleaned up.
-            if cancelled and pgid and self._signal_process_group(pgid, 0):
-                if self._signal_process_group(pgid, signal.SIGKILL):
+            if cancelled and pgid and self._signal_process_group(pgid, "check"):
+                if self._signal_process_group(pgid, "kill"):
                     self.log("⚠️ Process group did not exit after 4 seconds; force-stopped remaining children.")
         threading.Thread(target=escalate, daemon=True).start()
 
@@ -835,7 +829,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         if announce:
             self.log(f"⏹ Cancellation requested: {kind}.")
         if pgid:
-            self._signal_process_group(pgid, signal.SIGTERM)
+            self._signal_process_group(pgid, "stop")
             self._start_stop_escalator(token)
         return True
 
@@ -875,7 +869,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
             encoding="utf-8",
             errors="replace",
             bufsize=1,
-            start_new_session=True,
+            **new_group_kwargs(),
         )
         self._register_operation_process(token, proc)
         if proc.stdout:
@@ -953,14 +947,11 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
 def _claim_single_instance():
     """Allow one Goop at a time: two would fight over settings and could both start
     the game. A theme restart briefly overlaps the old copy, so wait a few seconds."""
-    import fcntl
-    handle = open(os.path.join(APP_ROOT, ".goop.lock"), "w")
     for _attempt in range(25):
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        handle = lock_single_instance(os.path.join(APP_ROOT, ".goop.lock"))
+        if handle is not None:
             return handle  # keep it open for as long as Goop runs
-        except OSError:
-            time.sleep(0.2)
+        time.sleep(0.2)
     root = tkinter.Tk()
     root.withdraw()
     messagebox.showinfo("Goop is already open", "Goop is already running. Look for its window in your taskbar.")

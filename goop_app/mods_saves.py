@@ -32,6 +32,7 @@ from goop_app.common import (
     UI_FONT,
     WARNING,
 )
+from goop_app.system import IS_WINDOWS
 
 
 class ModsAndSaves:
@@ -496,6 +497,10 @@ class ModsAndSaves:
         """Save folders ports keep outside the Wine prefix, e.g. LarpCity's
         ~/.local/share/larp/data/<title id>/saves (or $LARP_HOME/data/...)."""
         homes = [os.environ.get("LARP_HOME", ""), "~/.local/share/larp", os.path.join(PORTS_DIR, "VIctory-xmem", "local")]
+        if IS_WINDOWS:
+            # LarpCity keeps data in its own Larp folder; Vodka in %LOCALAPPDATA%\\vodka.
+            homes += glob.glob(os.path.join(PORTS_DIR, "LarpCity", "*", "**", "Larp"), recursive=True)
+            homes.append(os.path.join(os.environ.get("LOCALAPPDATA") or "~", "vodka"))
         found = []
         for home in homes:
             if not home:
@@ -510,9 +515,10 @@ class ModsAndSaves:
         if not candidates:
             messagebox.showinfo(
                 "No save folder found yet",
-                "Goop looked in the port's data folder (~/.local/share/larp/data) and inside your Wine prefixes "
-                "(under Documents, Saved Games and AppData) and didn't find a GTA VI save folder.\n\n"
-                "The game usually creates it the first time it saves. Play once, then try again, or use Browse.",
+                ("Goop looked in the port's data folder (Larp\\data) and didn't find a GTA VI save folder.\n\n" if IS_WINDOWS else
+                 "Goop looked in the port's data folder (~/.local/share/larp/data) and inside your Wine prefixes "
+                 "(under Documents, Saved Games and AppData) and didn't find a GTA VI save folder.\n\n")
+                + "The game usually creates it the first time it saves. Play once, then try again, or use Browse.",
             )
             return
         self.save_path_entry.delete(0, "end")

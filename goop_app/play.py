@@ -48,6 +48,7 @@ from goop_app.goo import (
     _mix_rgb,
     _rgb_tuple,
 )
+from goop_app.system import IS_LINUX
 
 
 class PlayPage:
@@ -238,7 +239,7 @@ class PlayPage:
         tiles = (("update", "update", "Update Goop", self.update_goop),
                  ("portupdate", "port", "Update port", self._play_port_update),
                  ("check", "troubleshoot", "Finish setup", self._play_check),
-                 ("shaders", "shaders", "Shaders", self._play_shaders),
+                 *((("shaders", "shaders", "Shaders", self._play_shaders),) if IS_LINUX else ()),
                  ("tip", "launch", "Last session", lambda: self.switch_view("📊 Performance")),
                  ("backup", "saves", "Back up saves", self._play_backup))
         for index, (key, icon, title, action) in enumerate(tiles):
@@ -564,7 +565,7 @@ class PlayPage:
 
         if precompiling:
             todos.append(("shaders", "Compiling shaders…", "The game starts right after"))
-        elif shader_info.get("pending") and shader_info.get("replay"):
+        elif shader_info.get("pending") and shader_info.get("replay") and IS_LINUX:
             n = len(shader_info["pending"])
             todos.append(("shaders", f"Precompile {n} new shaders", "Less stutter the first time you see a place"))
 

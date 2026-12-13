@@ -38,6 +38,9 @@ from goop_app.common import (
     _pixel_font,
     _rgb,
 )
+from goop_app.system import IS_WINDOWS, windows_game_search_roots
+from goop_app.common import LARP_PRESET, TEST_CHANNEL
+from goop_app.system import OS_NAME
 
 
 class SetupPage:
@@ -70,6 +73,8 @@ class SetupPage:
         self._icon_zoom = 3 if scale >= 1.5 else 2
         row, group = 0, None
         for key, group_name, title, caption in self.SETUP_SECTIONS:
+            if key == "shaders" and IS_WINDOWS:
+                continue  # Goop's shader tools are for Linux (Mesa / DXVK / Fossilize)
             if group is not None and group_name != group:
                 ctk.CTkFrame(rail, height=2, width=28, corner_radius=1, fg_color=BORDER_COLOR).grid(row=row, column=0, pady=8)
                 row += 1
@@ -463,7 +468,7 @@ class SetupPage:
         card2 = self.create_card(view, None, 2)
         card2.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(card2, text="Port", text_color=TEXT_MUTED).grid(row=1, column=0, padx=(18, 12), pady=(18, 8), sticky="w")
-        self.preset_var = ctk.StringVar(value="LarpCity (Linux)")
+        self.preset_var = ctk.StringVar(value=LARP_PRESET)
         self.preset_menu = ctk.CTkOptionMenu(card2, values=list(PRESETS.keys()), variable=self.preset_var, command=self.on_preset_change, fg_color=INPUT_BG, button_color=SURFACE_2, height=38)
         self.preset_menu.grid(row=1, column=1, padx=(0, 18), pady=(18, 8), sticky="ew")
 
@@ -471,7 +476,7 @@ class SetupPage:
         self.release_channel_label.grid(row=2, column=0, padx=(18, 12), pady=8, sticky="w")
         self.release_channel_var = ctk.StringVar(value="Stable (recommended)")
         self.release_channel_menu = ctk.CTkOptionMenu(
-            card2, values=["Stable (recommended)", "Latest Linux test (experimental)"],
+            card2, values=["Stable (recommended)", TEST_CHANNEL],
             variable=self.release_channel_var, fg_color=INPUT_BG, button_color=SURFACE_2, height=38
         )
         self.release_channel_menu.grid(row=2, column=1, padx=(0, 18), pady=8, sticky="ew")
@@ -525,11 +530,16 @@ class SetupPage:
     GAME_SCAN_SKIP_DIRS = frozenset({
         "node_modules", ".git", "__pycache__", "shadercache", "proc", "sys", "dev", ".cache", ".Trash",
         "Trash", "snap", "flatpak", "lost+found", "dosdevices",
+        # Windows system folders
+        "Windows", "$Recycle.Bin", "System Volume Information", "ProgramData", "AppData", "$WinREAgent",
+        "Recovery", "PerfLogs", "WindowsApps",
     })
 
     @classmethod
     def _game_search_roots(cls):
         """Likely places first: game libraries, Wine/Proton prefixes, then other drives."""
+        if IS_WINDOWS:
+            return windows_game_search_roots(APP_ROOT)
         home = os.path.expanduser("~")
         user = os.path.basename(home)
         roots = [
@@ -699,7 +709,7 @@ class SetupPage:
             else:
                 self.find_game_install(auto=True)
         launch = os.path.expanduser(self.launch_file_entry.get().strip())
-        if self.preset_var.get() == "LarpCity (Linux)" and not (launch and os.path.isfile(launch)):
+        if self.preset_var.get() == LARP_PRESET and not (launch and os.path.isfile(launch)):
             installs = [path for path in glob.glob(os.path.join(PORTS_DIR, "LarpCity", "*")) if os.path.isdir(path) and not os.path.basename(path).startswith(".")]
             installs.sort(key=lambda path: _natural_key(os.path.basename(path)), reverse=True)
             for install in installs:
@@ -736,10 +746,12 @@ class SetupPage:
     @staticmethod
     def _auto_setup_label(choice):
         """Text of the main setup button for each port (kept in one place)."""
-        if choice in {"LarpCity (Linux)", "LarpCity (source)"}:
+        if choice in {LARP_PRESET, "LarpCity (source)"}:
             return "Install / Update"
         if choice == "VIctory-xmem":
             return "Install & build"
+        if choice in {"Vodka", "FoxHound"}:
+            return "Install / Update"
         return "Set up"
 
     # How each port uses the Console / Resolution settings (must match launch_runner).
@@ -747,6 +759,9 @@ class SetupPage:
         "LarpCity": ("LarpCity uses the Console and Resolution settings and the graphics preset below on every launch.", True),
         "VIctory-xmem": ("VIctory-xmem uses the Console and Resolution settings and the graphics preset below on every launch. "
                          "It needs an AMD RX 6000 or newer graphics card.", True),
+        "Vodka": ("Vodka uses the Console and Resolution settings on every launch (Resolution is sent as "
+                  "LARP_RESOLUTION).", True),
+        "FoxHound": ("FoxHound has its own launcher with its own settings, so Goop's Console and Resolution aren't used.", False),
         "Custom URL": ("Console and Resolution are passed to Victory/FoxHound-style runners (victory.exe, foxhound.exe), and "
                        "Console also updates --console in your launch arguments. Other ports may ignore them.", True),
     }
@@ -755,7 +770,7 @@ class SetupPage:
         """Make the Settings page describe the port that's actually selected."""
         if not hasattr(self, "console_res_hint"):
             return
-        key = "LarpCity" if choice in {"LarpCity (Linux)", "LarpCity (source)"} else choice
+        key = "LarpCity" if choice in {LARP_PRESET, "LarpCity (source)"} else choice
         text, uses_resolution = self.PORT_SETTINGS_HINTS.get(key, self.PORT_SETTINGS_HINTS["Custom URL"])
         self.console_res_hint.configure(text=text)
         self.res_menu.configure(state="normal" if uses_resolution else "disabled")
@@ -808,13 +823,24 @@ class SetupPage:
 
     def on_preset_change(self, choice):
         is_custom = choice == "Custom URL"
-        is_larp = choice in {"LarpCity (Linux)", "LarpCity (source)"}
+        is_larp = choice in {LARP_PRESET, "LarpCity (source)"}
         self._update_port_settings_hints(choice)
         if is_custom:
             self.custom_url_entry.grid()
         else:
             self.custom_url_entry.grid_remove()
-        if choice == "VIctory-xmem":
+        if choice in {"Vodka", "FoxHound"}:
+            for widget in (self.release_channel_label, self.release_channel_menu, self.install_runner_btn,
+                           self.build_runner_btn, self.manual_steps_label, self.manual_steps_frame):
+                widget.grid_remove()
+            self.auto_setup_btn.configure(text="Install / Update")
+            self.runner_status.configure(
+                text="Downloads Vodka's latest release plus the runtimes it needs, and checks every file."
+                if choice == "Vodka" else
+                "Downloads FoxHound's latest release. Play opens FoxHound's own launcher.",
+                text_color=TEXT_MUTED,
+            )
+        elif choice == "VIctory-xmem":
             self.release_channel_label.grid_remove()
             self.release_channel_menu.grid_remove()
             self.install_runner_btn.grid_remove()
@@ -836,7 +862,7 @@ class SetupPage:
             self.manual_steps_frame.grid_remove()
             self.auto_setup_btn.configure(text="Install / Update")
             self.runner_status.configure(
-                text="Recommended. Downloads the official Linux release and sets everything up for you.",
+                text=f"Recommended. Downloads the official {OS_NAME} release and sets everything up for you.",
                 text_color=TEXT_MUTED,
             )
         else:

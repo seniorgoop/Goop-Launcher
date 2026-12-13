@@ -34,6 +34,10 @@ from goop_app.common import (
     WARNING,
     _parse_env_text,
 )
+from goop_app.system import IS_WINDOWS, windows_gpu_vendor
+from goop_app.system import OS_NAME
+from goop_app.system import IS_LINUX
+from goop_app.common import LARP_PRESET, TEST_CHANNEL
 
 
 class Installing:
@@ -148,10 +152,10 @@ class Installing:
     def auto_setup_selected_port(self):
         """Install a supported Linux package or configure a documented port recipe."""
         choice = self.preset_var.get()
-        if choice in {"LarpCity (Linux)", "LarpCity (source)"} and self.release_channel_var.get() == "Latest Linux test (experimental)":
+        if choice in {LARP_PRESET, "LarpCity (source)"} and self.release_channel_var.get() == TEST_CHANNEL:
             confirmed = messagebox.askyesno(
                 "Install experimental LarpCity build?",
-                "This channel installs a pre-release Linux test build. It may be less stable than the recommended stable release.\n\nContinue?",
+                f"This channel installs a pre-release {OS_NAME} test build. It may be less stable than the recommended stable release.\n\nContinue?",
             )
             if not confirmed:
                 return
@@ -178,13 +182,17 @@ class Installing:
             return
 
         self.auto_setup_btn.configure(state="disabled", text="Setting up...")
-        self.runner_status.configure(text=f"⏳ Preparing {choice} for Linux...", text_color=WARNING)
+        self.runner_status.configure(text=f"⏳ Preparing {choice} for {OS_NAME}...", text_color=WARNING)
         self.log(f"🧰 Starting automatic setup for {choice}...")
 
         def worker():
             try:
-                if choice in {"LarpCity (Linux)", "LarpCity (source)"}:
+                if choice in {LARP_PRESET, "LarpCity (source)"}:
                     self._auto_setup_larp(token)
+                elif choice == "Vodka":
+                    self._auto_setup_vodka(token)
+                elif choice == "FoxHound":
+                    self._auto_setup_foxhound(token)
                 elif choice == "VIctory-xmem":
                     self._auto_setup_xmem(token)
                 elif choice == "Custom URL":
@@ -264,6 +272,19 @@ class Installing:
                 digest.update(chunk)
         return digest.hexdigest()
 
+    @classmethod
+    def _find_larp_entry(cls, root):
+        """LarpCity's start file: bin\\larp.exe on Windows, the run.sh wrapper on Linux."""
+        if not IS_WINDOWS:
+            return cls._find_larp_linux_entry(root)
+        found = []
+        for current, dirs, files in os.walk(root):
+            if os.path.relpath(current, root).count(os.sep) >= 6:
+                dirs[:] = []
+            if "larp.exe" in files and os.path.basename(current).lower() == "bin":
+                found.append(os.path.join(current, "larp.exe"))
+        return min(found, key=len) if found else ""
+
     @staticmethod
     def _find_larp_linux_entry(root):
         candidates = []
@@ -325,8 +346,23 @@ class Installing:
         marker = " ".join(str(release.get(key) or "") for key in ("name", "tag_name")).lower()
         return bool(re.search(r"\btest\b|\bexperimental\b|\bpre[- ]?release\b|(?:^|[.\-_])rc(?:[.\-_]|$)|(?:^|[.\-_])beta(?:[.\-_]|$)", marker))
 
+    def _larp_windows_asset_score(self, tokens):
+        """How well a Windows LarpCity build suits this PC's graphics card (0 = not for it).
+        LarpCity ships a default build (NVIDIA and others) plus AMD and Intel Arc builds."""
+        if "windows" not in tokens or "linux" in tokens:
+            return 0
+        if not hasattr(self, "_gpu_vendor"):
+            self._gpu_vendor = windows_gpu_vendor()
+        mine = {"amd": "amd", "intel-arc": "arc", "nvidia": "nvidia"}.get(self._gpu_vendor, "")
+        variant = next((name for name in ("amd", "arc", "nvidia") if name in tokens), "")
+        if variant == mine and variant:
+            return 12  # built for this card
+        if not variant:
+            return 10 if mine != "amd" and mine != "arc" else 5  # the default build, fine as a fallback
+        return 0  # built for another maker's cards
+
     def _select_larp_release(self, releases, channel):
-        testing = channel == "Latest Linux test (experimental)"
+        testing = channel == TEST_CHANNEL
         matches = []
         for release in releases:
             if not isinstance(release, dict) or release.get("draft"):
@@ -352,6 +388,11 @@ class Installing:
                 is_full = "full" in tokens
                 is_update = "update" in tokens
                 is_zip = raw_name.lower().endswith(".zip")
+                if IS_WINDOWS:
+                    score = self._larp_windows_asset_score(tokens)
+                    if score and is_full and not is_update and is_zip and asset.get("browser_download_url"):
+                        matches.append((score, release, asset))
+                    continue
                 if is_linux and is_full and not is_update and is_zip and asset.get("browser_download_url"):
                     # Prefer the most explicit Linux/Proton naming if a release
                     # happens to attach multiple matching archives.
@@ -386,7 +427,7 @@ class Installing:
 
     def _auto_setup_larp(self, token):
         channel = getattr(self, "_setup_release_channel", "Stable (recommended)")
-        self.log(f"🔎 Checking official LarpCity Linux releases ({channel})...")
+        self.log(f"🔎 Checking official LarpCity {OS_NAME} releases ({channel})...")
         releases = self._http_json(LARP_RELEASES_API)
         if not isinstance(releases, list):
             raise RuntimeError("GitHub returned an unexpected release-feed response. Check the Activity Log and try again.")
@@ -395,7 +436,7 @@ class Installing:
         # GitHub's /releases endpoint and /releases/latest can briefly disagree
         # during publishing. For Stable only, consult the canonical latest tag
         # as a second source; it still has to contain a Linux FULL ZIP asset.
-        if (not release or not asset) and channel != "Latest Linux test (experimental)":
+        if (not release or not asset) and channel != TEST_CHANNEL:
             try:
                 latest = self._http_json("https://api.github.com/repos/larpcity/larp/releases/latest")
                 if isinstance(latest, dict):
@@ -404,17 +445,17 @@ class Installing:
                 self.log(f"ℹ️ GitHub latest-release fallback unavailable: {fallback_error}")
 
         if not release or not asset:
-            self.log(f"⚠️ GitHub returned {len(releases)} release entries, but none matched the selected channel and Linux FULL ZIP rules.")
+            self.log(f"⚠️ GitHub returned {len(releases)} release entries, but none matched the selected channel and {OS_NAME} FULL ZIP rules.")
             for diagnostic in self._describe_larp_releases(releases):
                 self.log(f"   • {diagnostic}")
-            raise RuntimeError("No matching official Linux FULL ZIP was found. The release feed may have changed; the Activity Log now lists the Linux assets Goop could see. No files were downloaded or changed.")
+            raise RuntimeError(f"No matching official {OS_NAME} FULL ZIP was found. The release feed may have changed; the Activity Log now lists the assets Goop could see. No files were downloaded or changed.")
 
         tag = release.get("tag_name") or release.get("name") or "unknown"
         asset_name = os.path.basename(asset.get("name") or "larp-linux-FULL.zip")
         safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", tag)
         install_parent = os.path.join(PORTS_DIR, "LarpCity")
         install_dir = os.path.join(install_parent, safe_tag)
-        existing_entry = self._find_larp_linux_entry(install_dir) if os.path.isdir(install_dir) else ""
+        existing_entry = self._find_larp_entry(install_dir) if os.path.isdir(install_dir) else ""
         if existing_entry:
             self.log(f"✅ LarpCity {tag} is already installed; reusing it without overwriting your files.")
         else:
@@ -422,7 +463,7 @@ class Installing:
             os.makedirs(DOWNLOADS_DIR, exist_ok=True)
             archive_path = os.path.join(DOWNLOADS_DIR, asset_name)
             part_path = archive_path + ".part"
-            self.log(f"⬇ Downloading official LarpCity {tag} Linux package ({asset.get('size', 0) / (1024 * 1024):.1f} MiB)...")
+            self.log(f"⬇ Downloading official LarpCity {tag} {OS_NAME} package ({asset.get('size', 0) / (1024 * 1024):.1f} MiB)...")
             request = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": f"GoopLauncher/{GOOP_VERSION}"})
             try:
                 with urllib.request.urlopen(request, timeout=60) as response, open(part_path, "wb") as output:
@@ -475,11 +516,11 @@ class Installing:
 
             staging = tempfile.mkdtemp(prefix=".install-", dir=install_parent)
             try:
-                self.log("📦 Extracting the LarpCity Linux package safely...")
+                self.log(f"📦 Extracting the LarpCity {OS_NAME} package safely...")
                 self._safe_extract_zip(archive_path, staging)
-                staged_entry = self._find_larp_linux_entry(staging)
+                staged_entry = self._find_larp_entry(staging)
                 if not staged_entry:
-                    raise RuntimeError("The downloaded release did not contain a recognizable Linux run.sh script. Nothing was installed.")
+                    raise RuntimeError("The downloaded release did not contain LarpCity's start file (run.sh or bin\\larp.exe). Nothing was installed.")
                 if os.path.exists(install_dir):
                     raise RuntimeError(f"The install folder already exists: {install_dir}. It was not overwritten.")
                 os.replace(staging, install_dir)
@@ -494,11 +535,22 @@ class Installing:
             except OSError:
                 pass
 
-        entry = self._find_larp_linux_entry(install_dir)
+        entry = self._find_larp_entry(install_dir)
         if not entry:
-            raise RuntimeError("Install completed, but the Linux run.sh entry point could not be found.")
+            raise RuntimeError("Install completed, but LarpCity's start file (run.sh or larp.exe) could not be found.")
         self.log(f"✅ LarpCity {tag} is ready at {install_dir}")
         console_arg = "series-x" if getattr(self, "_setup_console", "Series X") == "Series X" else "series-s"
+        if IS_WINDOWS:
+            # Run larp.exe directly, not series-x.cmd: those launchers clear every LARP_* variable,
+            # which would throw away Goop's graphics settings.
+            self._apply_port_configuration(
+                install_dir, entry, f'run "{{game_exe}}" --execute --console {console_arg}',
+                "Native", f"LarpCity {tag} installed and configured",
+            )
+            self._auto_detect_game_exe_for_setup()
+            self._ui_call(lambda: self.runner_status.configure(text=f"✅ {tag} is installed and ready. Press Play to start.", text_color=SUCCESS))
+            self._ui_call(lambda: self._notify_if_away("Port installed", f"{tag} is ready. Press Play in Goop to start GTA VI."))
+            return
         # LarpCity's Linux wrapper takes the game EXE first, then `--` before
         # arguments forwarded to its Windows-side larp executable.
         launch_args = f'"{{game_exe}}" -- --console {console_arg}'
@@ -1006,7 +1058,10 @@ class Installing:
             elif extension == ".ps1":
                 launch_mode = "PowerShell"
             elif extension == ".exe":
-                launch_mode = "UMU / Proton" if shutil.which("umu-run") else "Wine"
+                if IS_WINDOWS:
+                    launch_mode = "Native"
+                else:
+                    launch_mode = "UMU / Proton" if shutil.which("umu-run") else "Wine"
             else:
                 launch_mode = "Native"
 
@@ -1021,6 +1076,8 @@ class Installing:
         env.update(user_env)
 
         runner_name = os.path.basename(runner_file).lower()
+        if runner_name == "vodka.exe":
+            self._apply_vodka_env(runner_file, user_env, env)
         if runner_name in {"victory.exe", "victory", "foxhound.exe", "foxhound"}:
             env["XCL_DEVICE_TYPE"] = "anaconda" if self.console_var.get() == "Series X" else "lockhart"
             env["VICTORY_RESOLUTION"] = {
@@ -1074,15 +1131,17 @@ class Installing:
                 return
             command = [shutil.which("bash"), runner_file, *args]
         elif launch_mode == "PowerShell":
-            powershell = shutil.which("pwsh")
+            powershell = shutil.which("pwsh") or (shutil.which("powershell") if IS_WINDOWS else None)
             if not powershell:
                 self.log("❌ PowerShell 7 (pwsh) was not found. Install it or choose another launch method.")
                 return
-            command = [powershell, "-NoProfile", "-File", runner_file, *args]
+            # Windows blocks unsigned scripts by default; this lifts that for this one script only.
+            policy = ["-ExecutionPolicy", "Bypass"] if IS_WINDOWS else []
+            command = [powershell, "-NoProfile", *policy, "-File", runner_file, *args]
         elif launch_mode == "Python":
             command = [sys.executable, runner_file, *args]
         elif launch_mode == "Native":
-            if extension == ".exe":
+            if extension == ".exe" and not IS_WINDOWS:
                 self.log("❌ A Windows .exe can't run directly on Linux. Set Launch method to UMU / Proton or Wine (Settings → Launch).")
                 return
             if not os.access(runner_file, os.X_OK):
@@ -1121,8 +1180,9 @@ class Installing:
             self.log(f"❌ Unsupported launch method: {launch_mode}")
             return
 
-        gamemode_enabled = bool(self.gamemode_var.get())
-        mangohud_enabled = bool(self.mangohud_var.get())
+        # GameMode and MangoHud are Linux programs.
+        gamemode_enabled = bool(self.gamemode_var.get()) and IS_LINUX
+        mangohud_enabled = bool(self.mangohud_var.get()) and IS_LINUX
         if gamemode_enabled:
             gamemoderun = shutil.which("gamemoderun")
             if not gamemoderun:

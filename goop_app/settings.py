@@ -48,6 +48,9 @@ from goop_app.common import (
     UI_SIZE_SETTING,
     WARNING,
 )
+from goop_app.common import LARP_PRESET
+from goop_app.system import IS_WINDOWS
+from goop_app.system import create_windows_shortcut, start_menu_shortcut, windowless_python
 
 
 class SettingsAndLog:
@@ -144,7 +147,10 @@ class SettingsAndLog:
         self.wineprefix_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
         ctk.CTkButton(f1, text="Create prefix", width=90, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG, command=self.init_wineprefix).pack(side="right")
 
-        tracking = self.create_card(view, "While you play", 5, "Goop can step aside and measure how the game runs. GameMode and MangoHud are off by default.")
+        if IS_WINDOWS:
+            card2.grid_remove()  # Proton and Wine prefixes are how Linux runs Windows games
+        tracking = self.create_card(view, "While you play", 5, "Goop can step aside while you play." if IS_WINDOWS else
+                                    "Goop can step aside and measure how the game runs. GameMode and MangoHud are off by default.")
         tracking.grid_columnconfigure(1, weight=1)
         self.gamemode_var = ctk.BooleanVar(value=False)
         self.mangohud_var = ctk.BooleanVar(value=False)
@@ -173,6 +179,10 @@ class SettingsAndLog:
             tracking, text="Shows an FPS overlay in-game and records every frame, which unlocks 1% lows and stutter insights. Needs the mangohud package.",
             font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w", wraplength=760, justify="left"
         ).grid(row=6, column=0, columnspan=3, padx=(47, 15), pady=(0, 8), sticky="w")
+        if IS_WINDOWS:
+            for widget in tracking.grid_slaves():
+                if 3 <= int(widget.grid_info().get("row", 0)) <= 6:
+                    widget.grid_remove()  # GameMode and MangoHud are Linux programs
         ctk.CTkLabel(tracking, text="Skip the first", text_color=TEXT_MUTED).grid(row=7, column=0, padx=(15, 8), pady=(4, 16), sticky="w")
         warmup_row = ctk.CTkFrame(tracking, fg_color="transparent")
         warmup_row.grid(row=7, column=1, columnspan=2, sticky="w", pady=(4, 16))
@@ -251,10 +261,12 @@ class SettingsAndLog:
                      text_color=TEXT_FAINT).pack(side="left", padx=(12, 0))
         self._on_theme_pick(ACTIVE_THEME)
 
-    DESKTOP_ENTRY = os.path.expanduser("~/.local/share/applications/goop-launcher.desktop")
+    DESKTOP_ENTRY = start_menu_shortcut() if IS_WINDOWS else os.path.expanduser("~/.local/share/applications/goop-launcher.desktop")
 
     def build_app_menu_card(self, view, row):
-        card = self.create_card(view, "App menu", row, "Start Goop from your desktop's app launcher instead of a terminal.")
+        card = self.create_card(view, "Start menu" if IS_WINDOWS else "App menu", row,
+                                "Start Goop from the Start menu instead of a terminal." if IS_WINDOWS else
+                                "Start Goop from your desktop's app launcher instead of a terminal.")
         card.grid_columnconfigure(0, weight=1)
         self.app_menu_note = ctk.CTkLabel(card, text="", font=(UI_FONT, 12), text_color=TEXT_MUTED, anchor="w")
         self.app_menu_note.grid(row=2, column=0, padx=15, pady=(4, 14), sticky="w")
@@ -265,14 +277,20 @@ class SettingsAndLog:
 
     def _refresh_app_menu_card(self):
         added = os.path.isfile(self.DESKTOP_ENTRY)
-        self.app_menu_note.configure(text="Goop is in your app menu." if added else "Goop isn't in your app menu yet.")
-        self.app_menu_btn.configure(text="Remove from app menu" if added else "Add to app menu")
+        menu = "Start menu" if IS_WINDOWS else "app menu"
+        self.app_menu_note.configure(text=f"Goop is in your {menu}." if added else f"Goop isn't in your {menu} yet.")
+        self.app_menu_btn.configure(text=f"Remove from {menu}" if added else f"Add to {menu}")
 
     def toggle_app_menu_entry(self):
         try:
             if os.path.isfile(self.DESKTOP_ENTRY):
                 os.remove(self.DESKTOP_ENTRY)
-                self.log("🗑 Removed Goop from the app menu.")
+                self.log("🗑 Removed Goop from the Start menu." if IS_WINDOWS else "🗑 Removed Goop from the app menu.")
+            elif IS_WINDOWS:
+                problem = create_windows_shortcut(self.DESKTOP_ENTRY, windowless_python(), f'"{GOOP_SCRIPT}"', APP_ROOT,
+                                                  os.path.join(APP_ROOT, "assets", "goop_logo_256.png"))
+                self.log(f"❌ Couldn't add Goop to the Start menu: {problem}" if problem else
+                         "📌 Added Goop to the Start menu. Look for Goop Launcher.")
             else:
                 script = GOOP_SCRIPT
                 icon = os.path.join(APP_ROOT, "assets", "goop_logo_256.png")
@@ -631,7 +649,7 @@ class SettingsAndLog:
         """Size and position to reopen at. While minimized (e.g. during play) keep the last normal one."""
         try:
             state = self.state()
-            if state == "zoomed" or (state == "normal" and self.attributes("-zoomed")):
+            if state == "zoomed" or (state == "normal" and not IS_WINDOWS and self.attributes("-zoomed")):
                 return "zoomed"
             if state == "normal":
                 self._saved_geometry = self.geometry()
@@ -644,7 +662,8 @@ class SettingsAndLog:
         self._saved_geometry = value if isinstance(value, str) else ""
         try:
             if value == "zoomed":
-                self.after(0, lambda: self.attributes("-zoomed", True))
+                # Windows maximizes through the window state; Linux (X11) through -zoomed.
+                self.after(0, lambda: self.state("zoomed") if IS_WINDOWS else self.attributes("-zoomed", True))
                 return
             match = re.fullmatch(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)", value or "")
             if not match:
@@ -711,9 +730,9 @@ class SettingsAndLog:
             self.path_entry.insert(0, cfg.get("path", ""))
             self.build_cmd_entry.insert(0, cfg.get("build_cmd", ""))
             self.custom_url_entry.insert(0, cfg.get("custom_url", ""))
-            saved_preset = cfg.get("preset", "LarpCity (Linux)")
-            if saved_preset == "LarpCity (source)":
-                saved_preset = "LarpCity (Linux)"
+            saved_preset = cfg.get("preset", LARP_PRESET)
+            if saved_preset in ("LarpCity (source)", "LarpCity (Linux)", "LarpCity (Windows)"):
+                saved_preset = LARP_PRESET  # also when a config moves between Linux and Windows
             if saved_preset in PRESETS:
                 self.preset_var.set(saved_preset)
                 self.on_preset_change(saved_preset)

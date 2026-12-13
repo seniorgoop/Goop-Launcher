@@ -53,7 +53,7 @@ def step(i=0):
         return app.after(500, controller)
     size, name = steps[i]
     try:
-        app.attributes("-zoomed", False); app.state("normal"); app.geometry(size); app.switch_view(name); app.update()
+        (sys.platform != "win32" and app.attributes("-zoomed", False)); app.state("normal"); app.geometry(size); app.switch_view(name); app.update()
     except Exception:
         errors.append(f"{size} {name}\n" + traceback.format_exc())
     app.after(300, step, i + 1)
@@ -122,6 +122,9 @@ def run(label, setup=None, sizes=SIZES):
         if setup:
             setup(root)
         env = dict(os.environ, HOME=home, XDG_DATA_HOME=os.path.join(home, ".local", "share"))
+        # Windows finds the user's folders through these instead of HOME.
+        env.update(USERPROFILE=home, APPDATA=os.path.join(home, "AppData", "Roaming"),
+                   LOCALAPPDATA=os.path.join(home, "AppData", "Local"))
         # Keep finding CustomTkinter when it was installed with pip --user under the real HOME.
         import site
         env["PYTHONPATH"] = os.pathsep.join(filter(None, [site.getusersitepackages(), env.get("PYTHONPATH")]))
