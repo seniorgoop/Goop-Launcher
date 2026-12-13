@@ -62,7 +62,7 @@ class PlayPage:
             self.after_cancel(self._nav_marker_after)
             self._nav_marker_after = None
         nav = self._nav_frame
-        btn = self.nav_buttons.get(self._current_view)
+        btn = self.nav_buttons.get(self.LIBRARY_VIEW if self._current_view == self.DETAIL_VIEW else self._current_view)
         if nav.winfo_width() <= 1:
             if _retry < 20:  # not laid out yet (first start)
                 self._nav_marker_after = self.after(50, lambda: self._glide_nav_marker(_retry + 1))

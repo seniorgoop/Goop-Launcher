@@ -31,7 +31,7 @@ from goop_app.common import (
     Image,
     _note_error,
 )
-from goop_app.system import IS_LINUX, IS_WINDOWS, new_group_kwargs
+from goop_app.system import IS_LINUX, IS_WINDOWS, new_group_kwargs, open_path
 from goop_app.common import APP_ROOT
 from goop_app import library
 
@@ -40,6 +40,7 @@ class LibraryPage:
     TILE_W = 180
     COVER_H = 240
     LIBRARY_VIEW = "📚 Library"
+    DETAIL_VIEW = "🎮 Game"  # one game's page (no tab of its own)
 
     def build_library_view(self):
         self.library_games = library.load_library()
@@ -206,6 +207,7 @@ class LibraryPage:
         self._load_library_covers()
         if hasattr(self, "_game_menus"):
             self.refresh_game_pickers()  # games may have been added, renamed or removed
+        self._refresh_game_detail()
 
     def _make_tile(self, kind, game):
         frame = ctk.CTkFrame(
@@ -320,10 +322,278 @@ class LibraryPage:
         if kind == "builtin":
             cover.bind("<Button-1>", lambda e: self._open_gta())
         else:
-            cover.bind("<Button-1>", lambda e, gid=game["id"]: self.play_library_game(gid))
+            cover.bind("<Button-1>", lambda e, gid=game["id"]: self.show_game_detail(gid))
 
         frame.cover_path = game["cover"] if kind == "game" else ""
         return frame
+
+    def show_game_detail(self, game_id):
+        game = library.find_game(self.library_games, game_id)
+        if not game:
+            self.switch_view(self.LIBRARY_VIEW)
+            return
+        self._detail_game_id = game_id
+
+        # Create or reuse the detail view frame
+        frame = self.views.get(self.DETAIL_VIEW)
+        if not frame:
+            frame = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
+            self.views[self.DETAIL_VIEW] = frame
+            frame.grid_columnconfigure(0, weight=1)
+        else:
+            for child in frame.winfo_children():
+                child.destroy()
+
+        # Back button
+        back_btn = ctk.CTkButton(
+            frame,
+            text="‹  Library",
+            fg_color="transparent",
+            text_color=TEXT_MUTED,
+            hover_color=HOVER_BG,
+            width=100,
+            height=30,
+            anchor="w",
+            command=lambda: self.switch_view(self.LIBRARY_VIEW)
+        )
+        back_btn.grid(row=0, column=0, sticky="w", pady=(0, 10))
+
+        # Main content frame
+        main_frame = ctk.CTkFrame(frame, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER)
+        main_frame.grid(row=1, column=0, sticky="ew")
+        main_frame.grid_columnconfigure(1, weight=1)
+
+        # Cover image
+        self._detail_images = []
+        cover_img = tkinter.PhotoImage(width=240, height=320)
+        self._detail_images.append(cover_img)
+        cover_lbl = tkinter.Label(
+            main_frame,
+            image=cover_img,
+            text=game["name"][0].upper(),
+            bg=SURFACE_2,
+            fg=TEXT_FAINT,
+            compound="center",
+            font=(UI_FONT, 56, "bold"),
+            borderwidth=0,
+            highlightthickness=0
+        )
+        cover_lbl.grid(row=0, column=0, padx=16, pady=16, sticky="n")
+
+        if game.get("cover"):
+            def worker():
+                data = self._library_cover_png(game["cover"], 240, 320)
+                if data:
+                    def update():
+                        if cover_lbl.winfo_exists():
+                            img = tkinter.PhotoImage(data=data)
+                            self._detail_images.append(img)
+                            cover_lbl.configure(image=img, text="")
+                    self._ui_call(update)
+            threading.Thread(target=worker, daemon=True).start()
+
+        # Info frame
+        info_frame = ctk.CTkFrame(main_frame, fg_color="transparent")
+        info_frame.grid(row=0, column=1, sticky="nsew", padx=(4, 16), pady=16)
+        info_frame.grid_columnconfigure(0, weight=1)
+
+        # Game name
+        name_lbl = ctk.CTkLabel(
+            info_frame,
+            text=game["name"],
+            font=(UI_FONT, 28, "bold"),
+            text_color=TEXT,
+            anchor="w",
+            wraplength=520
+        )
+        name_lbl.grid(row=0, column=0, sticky="w")
+
+        # Source line
+        run_with = game.get("run_with", "")
+        if run_with in library.STORE_RUNS:
+            source_text = f"From {run_with}"
+            if library.store_name(game) != run_with:
+                source_text += f" · started by {library.store_name(game)}"
+        else:
+            source_text = f"Runs with {run_with}"
+        source_lbl = ctk.CTkLabel(
+            info_frame,
+            text=source_text,
+            font=(UI_FONT, 13),
+            text_color=TEXT_MUTED,
+            anchor="w"
+        )
+        source_lbl.grid(row=1, column=0, sticky="w", pady=(4, 8))
+
+        # Stats grid
+        stats = [
+            ("PLAY TIME", library.format_play_time(game.get("play_seconds", 0))),
+            ("LAST PLAYED", self._format_last_played(game.get("last_played", ""))),
+            ("ADDED", self._format_added(game.get("added", 0)))
+        ]
+        stats_frame = ctk.CTkFrame(info_frame, fg_color="transparent")
+        stats_frame.grid(row=2, column=0, sticky="w", pady=(4, 0))
+        for i, (label, value) in enumerate(stats):
+            ctk.CTkLabel(stats_frame, text=label, font=(UI_FONT, 11), text_color=TEXT_FAINT,
+                         anchor="w").grid(row=0, column=i, sticky="w", padx=(0, 32))
+            ctk.CTkLabel(stats_frame, text=value, font=(UI_FONT, 15, "bold"), text_color=TEXT,
+                         anchor="w").grid(row=1, column=i, sticky="w", padx=(0, 32))
+
+        # Folder info
+        folder = game.get("install_dir") or (os.path.dirname(game.get("exe", "")) if game.get("exe") else "")
+        if folder:
+            folder_lbl = ctk.CTkLabel(
+                info_frame,
+                text=f"Folder: {folder}",
+                font=(UI_FONT, 11),
+                text_color=TEXT_FAINT,
+                anchor="w",
+                wraplength=520
+            )
+            folder_lbl.grid(row=3, column=0, sticky="w", pady=(8, 0))
+
+        # Button row
+        btn_row = ctk.CTkFrame(info_frame, fg_color="transparent")
+        btn_row.grid(row=4, column=0, pady=(18, 0), sticky="w")
+
+        running = self._library_running and self._library_running[0] == game_id
+        play_btn = ctk.CTkButton(
+            btn_row,
+            text="■  Stop" if running else "▶  Play",
+            fg_color=SURFACE_2 if running else ACCENT,
+            text_color=TEXT if running else BLACK,
+            hover_color=HOVER_BG if running else ACCENT_HOVER,
+            width=150,
+            height=44,
+            font=(UI_FONT, 15, "bold"),
+            command=lambda: self.play_library_game(game_id)
+        )
+        play_btn.pack(side="left")
+
+        def add_secondary(text, cmd):
+            btn = ctk.CTkButton(
+                btn_row,
+                text=text,
+                fg_color="transparent",
+                border_width=1,
+                border_color=CARD_BORDER,
+                text_color=TEXT,
+                hover_color=HOVER_BG,
+                height=44,
+                width=110,
+                font=(UI_FONT, 13),
+                command=cmd
+            )
+            btn.pack(side="left", padx=(8, 0))
+
+        add_secondary("Edit", lambda: self.add_game_dialog(game))
+        add_secondary("Mods", lambda: self._detail_open(game_id, "🧩 Mods"))
+        add_secondary("Saves", lambda: self._detail_open(game_id, "💾 Saves"))
+        add_secondary("Fix problems", lambda: self._detail_open(game_id, "🛠 Compatibility"))
+        if folder and os.path.isdir(folder):
+            def open_folder():
+                err = open_path(folder)
+                if err:
+                    self.log("⚠️ " + err)
+            add_secondary("Open folder", open_folder)
+
+        # Recent sessions heading
+        heading_lbl = ctk.CTkLabel(
+            frame,
+            text="Recent sessions",
+            font=(UI_FONT, 16, "bold"),
+            text_color=TEXT,
+            anchor="w"
+        )
+        heading_lbl.grid(row=2, column=0, sticky="w", pady=(20, 8))
+
+        # Sessions list
+        sessions = [i for i in (self.benchmark_history_items or []) if i.get("game") == game_id]
+        sessions.sort(key=lambda x: x.get("started_at", ""), reverse=True)
+        sessions = sessions[:8]
+
+        if sessions:
+            for n, sess in enumerate(sessions):
+                sess_frame = ctk.CTkFrame(frame, fg_color=CARD_BG, corner_radius=10)
+                sess_frame.grid(row=3 + n, column=0, sticky="ew", pady=4)
+                sess_frame.grid_columnconfigure(0, weight=1)
+
+                try:
+                    dt = datetime.fromisoformat(sess.get("started_at", ""))
+                    date_str = f"{dt.day} {dt:%b %Y, %H:%M}"
+                except Exception:
+                    date_str = sess.get("started_at", "")
+
+                date_lbl = ctk.CTkLabel(
+                    sess_frame,
+                    text=date_str,
+                    font=(UI_FONT, 12),
+                    text_color=TEXT,
+                    anchor="w"
+                )
+                date_lbl.grid(row=0, column=0, sticky="w", padx=8, pady=4)
+
+                duration = library.format_play_time(sess.get("duration_seconds") or 0)
+                dur_lbl = ctk.CTkLabel(
+                    sess_frame,
+                    text=duration,
+                    font=(UI_FONT, 12),
+                    text_color=TEXT,
+                    anchor="w"
+                )
+                dur_lbl.grid(row=0, column=1, sticky="w", padx=8, pady=4)
+
+                fps = sess.get("fps_average")
+                fps_text = f"{int(fps)} FPS avg" if fps else ""
+                fps_lbl = ctk.CTkLabel(
+                    sess_frame,
+                    text=fps_text,
+                    font=(UI_FONT, 12),
+                    text_color=TEXT,
+                    anchor="w"
+                )
+                fps_lbl.grid(row=0, column=2, sticky="w", padx=8, pady=4)
+        else:
+            no_lbl = ctk.CTkLabel(
+                frame,
+                text="No sessions yet. Play the game and they show up here.",
+                font=(UI_FONT, 12),
+                text_color=TEXT_MUTED,
+                anchor="w"
+            )
+            no_lbl.grid(row=3, column=0, sticky="w", pady=4)
+
+        self.switch_view(self.DETAIL_VIEW)
+
+    def _refresh_game_detail(self):
+        if getattr(self, "_current_view", None) == self.DETAIL_VIEW and getattr(self, "_detail_game_id", None):
+            if library.find_game(self.library_games, self._detail_game_id):
+                self.show_game_detail(self._detail_game_id)
+            else:
+                self.switch_view(self.LIBRARY_VIEW)
+
+    @staticmethod
+    def _format_last_played(iso_str):
+        if not iso_str:
+            return "Never"
+        try:
+            dt = datetime.fromisoformat(iso_str)
+            return f"{dt.day} {dt:%b %Y}"
+        except Exception:
+            return "Never"
+
+    @staticmethod
+    def _format_added(ts):
+        try:
+            dt = datetime.fromtimestamp(ts)
+            return f"{dt.day} {dt:%b %Y}"
+        except Exception:
+            return "—"
+
+    def _detail_open(self, game_id, view):
+        """Open Mods, Saves or Fix problems for this game."""
+        self.switch_active_game(game_id)
+        self.switch_view(view)
 
     def show_library_update(self):
         """Put the Update Goop button in the Library header (a newer Goop is out)."""

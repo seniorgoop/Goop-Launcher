@@ -936,7 +936,7 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
             self.show_setup_section(section or self._setup_section or ("game" if not self.setup_complete else "playing"))
         for btn_name, btn in self.nav_buttons.items():
             # Active tab: raised pill with bright text (Epic-style); others stay flat.
-            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == name else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
+            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == (self.LIBRARY_VIEW if name == self.DETAIL_VIEW else name) else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
         for view_name, frame in self.views.items():
             frame.grid(row=0, column=0, sticky="nsew") if view_name == name else frame.grid_forget()
         self._current_view = name
