@@ -1150,7 +1150,7 @@ def build_command(game, umu=None, wine=None):
                 command = [legendary, "launch", app]
             else:
                 return [], {}, None, ("Legendary isn't installed (it started this Epic game before). "
-                                       "Install it, or add the game again with Find Epic games.")
+                                       "Install it, or add the game again with Settings → Store games → Look for games.")
         elif source == "heroic":
             from urllib.parse import quote
             url = f"heroic://launch?appName={quote(app)}&runner=legendary"

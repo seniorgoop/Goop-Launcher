@@ -83,48 +83,14 @@ class LibraryPage:
         )
         subtitle_label.grid(row=1, column=0, sticky="w")
 
-        actions_frame = ctk.CTkFrame(header_frame, fg_color="transparent")
+        actions_frame = ctk.CTkFrame(header_frame, fg_color="transparent", width=1, height=1)  # empty until Update Goop shows
         actions_frame.grid(row=0, column=1, rowspan=2, sticky="e")
 
-        find_steam_btn = ctk.CTkButton(
-            actions_frame,
-            text="Find Steam games",
-            width=150,
-            height=40,
-            fg_color=SURFACE_2,
-            text_color=TEXT,
-            hover_color=HOVER_BG,
-            font=(UI_FONT, 13, "bold"),
-            command=self.find_steam_games,
-        )
-        find_steam_btn.pack(side="left", padx=(0, 8))
-        find_epic_btn = ctk.CTkButton(
-            actions_frame, text="Find Epic games", width=140, height=40, fg_color=SURFACE_2,
-            text_color=TEXT, hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"), command=self.find_epic_games)
-        find_epic_btn.pack(side="left", padx=(0, 8))
-        find_gog_btn = ctk.CTkButton(
-            actions_frame, text="Find GOG games", width=140, height=40, fg_color=SURFACE_2,
-            text_color=TEXT, hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"), command=self.find_gog_games)
-        find_gog_btn.pack(side="left", padx=(0, 8))
         # Shown once Goop knows there's a newer version (see updates.py).
         self.library_update_btn = ctk.CTkButton(
             actions_frame, text="Update Goop", width=130, height=40, fg_color="transparent",
             text_color=ACCENT, hover_color=HOVER_BG, border_width=1, border_color=ACCENT,
             font=(UI_FONT, 13, "bold"), command=self.update_goop)
-        self._library_actions = (actions_frame, find_steam_btn)
-
-        add_game_btn = ctk.CTkButton(
-            actions_frame,
-            text="+  Add game",
-            width=130,
-            height=40,
-            fg_color=ACCENT,
-            text_color=BLACK,
-            hover_color=ACCENT_HOVER,
-            font=(UI_FONT, 13, "bold"),
-            command=lambda: self.add_game_dialog(),
-        )
-        add_game_btn.pack(side="left")
 
         # Search, filter and sort
         filter_row = ctk.CTkFrame(view, fg_color="transparent")
@@ -158,6 +124,7 @@ class LibraryPage:
         view.bind("<Configure>", self._library_resized, add="+")
 
         self.refresh_library()
+        self.after(1500, self.find_store_games)  # quietly bring in new Steam, Epic and GOG games
         if any(g.get("steam_appid") and not g.get("install_dir") for g in self.library_games):
             self.after(3000, self._fill_steam_folders)
 
@@ -198,16 +165,18 @@ class LibraryPage:
             tiles.append(("builtin", None))
         for g in library.filter_games(self.library_games, query, show, self.library_sort_var.get()):
             tiles.append(("game", g))
+        if not query and show in ("All games", "Other"):
+            tiles.append(("add", None))
 
         if not self.library_games:
             no_games_lbl = ctk.CTkLabel(
                 self.library_grid,
-                text="Add a game with + Add game, or bring in your Steam, Epic and GOG games with the Find buttons.",
+                text="Click + to add a game. Goop brings in your Steam, Epic and GOG games by itself.",
                 font=(UI_FONT, 13),
                 text_color=TEXT_MUTED,
             )
             no_games_lbl.grid(row=99, column=0, columnspan=cols, pady=18, sticky="w")
-        elif not tiles:
+        elif not any(kind != "add" for kind, _ in tiles):
             ctk.CTkLabel(
                 self.library_grid, text="No games match. Try another search or set the filter to All games.",
                 font=(UI_FONT, 13), text_color=TEXT_MUTED,
@@ -401,7 +370,58 @@ class LibraryPage:
                 return
         self.log(f"📌 Added {game['name']} to the {place}. It starts the game and closes Goop when you quit.")
 
+    def _make_add_tile(self):
+        frame = ctk.CTkFrame(
+            self.library_grid,
+            fg_color=CARD_BG,
+            corner_radius=14,
+            border_width=1,
+            border_color=CARD_BORDER,
+            width=self.TILE_W,
+        )
+        blank = tkinter.PhotoImage(width=self.TILE_W - 16, height=self.COVER_H)
+        self._library_images.append(blank)
+        cover = tkinter.Label(
+            frame,
+            bg=SURFACE_2,
+            fg=TEXT_FAINT,
+            width=self.TILE_W - 16,
+            height=self.COVER_H,
+            image=blank,
+            compound="center",
+            text="+",
+            font=(UI_FONT, 64, "bold"),
+            borderwidth=0,
+            highlightthickness=0,
+            cursor="hand2",
+        )
+        cover.grid(row=0, padx=8, pady=(8, 6))
+        ctk.CTkLabel(
+            frame,
+            text="Add a game",
+            font=(UI_FONT, 13, "bold"),
+            text_color=TEXT,
+            anchor="w",
+            width=self.TILE_W - 20,
+        ).grid(row=1, padx=10, sticky="w")
+        ctk.CTkLabel(
+            frame,
+            text="Any program on this PC",
+            font=(UI_FONT, 11),
+            text_color=TEXT_FAINT,
+            anchor="w",
+        ).grid(row=2, padx=10, pady=(0, 10), sticky="w")
+        cover.bind("<Button-1>", lambda e: self.add_game_dialog())
+        frame.bind("<Button-1>", lambda e: self.add_game_dialog())
+        cover.bind("<Enter>", lambda e: cover.config(fg=ACCENT))
+        cover.bind("<Leave>", lambda e: cover.config(fg=TEXT_FAINT))
+        frame.cover = cover
+        frame.cover_path = ""
+        return frame
+
     def _make_tile(self, kind, game):
+        if kind == "add":
+            return self._make_add_tile()
         frame = ctk.CTkFrame(
             self.library_grid,
             fg_color=CARD_BG,
@@ -786,7 +806,7 @@ class LibraryPage:
     def show_library_update(self):
         """Put the Update Goop button in the Library header (a newer Goop is out)."""
         if not self.library_update_btn.winfo_ismapped():
-            self.library_update_btn.pack(side="left", padx=(0, 8), before=self._library_actions[1])
+            self.library_update_btn.pack(side="left")
 
     def _open_gta(self):
         """GTA VI's game page is its port page; until a port is set up, open Setup instead."""
@@ -1291,7 +1311,7 @@ class LibraryPage:
                 self.log(f"📚 {'Saved' if editing else 'Added'} {name}.")
                 return
 
-    def find_steam_games(self):
+    def find_steam_games(self, quiet=False, on_done=None):
         """Add every installed Steam game that isn't in the library yet (they start through Steam)."""
         self.log("🔎 Looking for Steam games…")
         def worker():
@@ -1299,6 +1319,7 @@ class LibraryPage:
             covers = {g["appid"]: library.steam_cover(g["appid"]) for g in found}
             self._ui_call(lambda: done(found, covers))
         def done(found, covers):
+            dialog = (lambda *a: None) if quiet else self._goop_dialog
             known = {g.get("steam_appid") for g in self.library_games}
             added = 0
             for f in found:
@@ -1321,20 +1342,22 @@ class LibraryPage:
                 self.refresh_library()
                 games = f"{added} game" + ("s" if added != 1 else "")
                 self.log(f"📚 Added {games} from Steam.")
-                self._goop_dialog("Steam games added",
+                dialog("Steam games added",
                                   f"Added {games} from Steam. They start through Steam, so Steam must be running or installed.",
                                   ("OK",))
             elif found:
-                self._goop_dialog("Nothing new",
+                dialog("Nothing new",
                                   "All your installed Steam games are already in the library.",
                                   ("OK",))
             else:
-                self._goop_dialog("No Steam games found",
+                dialog("No Steam games found",
                                   "Goop couldn't find Steam or any installed Steam games on this computer.",
                                   ("OK",))
+            if on_done:
+                on_done(added)
         threading.Thread(target=worker, daemon=True).start()
 
-    def find_epic_games(self):
+    def find_epic_games(self, quiet=False, on_done=None):
         """Add every installed Epic game that isn't in the library yet (they start through Epic)."""
         self.log("🔎 Looking for Epic games…")
         def worker():
@@ -1347,6 +1370,7 @@ class LibraryPage:
                     covers[f["app"]] = library.download_cover(url, f"epic-{library.safe_slug(f['name'])}-{zlib.crc32(f['app'].encode()):08x}")
             self._ui_call(lambda: done(found, covers))
         def done(found, covers):
+            dialog = (lambda *a: None) if quiet else self._goop_dialog
             known = {g.get("epic_app") for g in self.library_games}
             added = 0
             for f in found:
@@ -1375,20 +1399,22 @@ class LibraryPage:
             if added:
                 games = f"{added} game" + ("s" if added != 1 else "")
                 self.log(f"📚 Added {games} from Epic.")
-                self._goop_dialog("Epic games added",
+                dialog("Epic games added",
                                   f"Added {games} from Epic. They start through " + ("the Epic Games Launcher" if IS_WINDOWS else "the Epic Games Launcher, Heroic or Legendary") + ", which must be installed.",
                                   ("OK",))
             elif found:
-                self._goop_dialog("Nothing new",
+                dialog("Nothing new",
                                   "All your installed Epic games are already in the library.",
                                   ("OK",))
             else:
-                self._goop_dialog("No Epic games found",
+                dialog("No Epic games found",
                                   ("Goop couldn't find any games installed with the Epic Games Launcher." if IS_WINDOWS else "Goop couldn't find any Epic games installed with the Epic Games Launcher, Heroic or Legendary. Install them there first."),
                                   ("OK",))
+            if on_done:
+                on_done(added)
         threading.Thread(target=worker, daemon=True).start()
 
-    def find_gog_games(self):
+    def find_gog_games(self, quiet=False, on_done=None):
         """Add every installed GOG game that isn't in the library yet (they start through Heroic or GOG Galaxy)."""
         self.log("🔎 Looking for GOG games…")
         def worker():
@@ -1399,6 +1425,7 @@ class LibraryPage:
                     covers[f["app"]] = library.download_cover(f["cover_url"], f"gog-{library.safe_slug(f['name'])}-{library.safe_slug(f['app'])}")
             self._ui_call(lambda: done(found, covers))
         def done(found, covers):
+            dialog = (lambda *a: None) if quiet else self._goop_dialog
             known = {g.get("gog_app") for g in self.library_games}
             added = 0
             for f in found:
@@ -1427,15 +1454,52 @@ class LibraryPage:
             if added:
                 games = f"{added} game" + ("s" if added != 1 else "")
                 self.log(f"📚 Added {games} from GOG.")
-                self._goop_dialog("GOG games added",
+                dialog("GOG games added",
                                   f"Added {games} from GOG. They start through " + ("GOG Galaxy or Heroic" if IS_WINDOWS else "Heroic") + ", which must be installed.",
                                   ("OK",))
             elif found:
-                self._goop_dialog("Nothing new",
+                dialog("Nothing new",
                                   "All your installed GOG games are already in the library.",
                                   ("OK",))
             else:
-                self._goop_dialog("No GOG games found",
+                dialog("No GOG games found",
                                   ("Goop couldn't find any GOG games installed with GOG Galaxy or Heroic." if IS_WINDOWS else "Goop couldn't find any GOG games installed with Heroic. Install them there first."),
                                   ("OK",))
+            if on_done:
+                on_done(added)
         threading.Thread(target=worker, daemon=True).start()
+
+    def find_store_games(self, quiet=True):
+        """Look for Steam, Epic and GOG games together; with quiet=False, one summary when all three are done."""
+        if getattr(self, "_store_scan_running", False):
+            return
+        self._store_scan_running = True
+        results = {"Steam": 0, "Epic": 0, "GOG": 0}
+        completed = 0
+
+        def make_cb(store):
+            def cb(added):
+                nonlocal completed
+                results[store] = added
+                completed += 1
+                if completed == 3:
+                    self._store_scan_running = False
+                    if not quiet:
+                        total = sum(results.values())
+                        if total > 0:
+                            title = "Games added"
+                            listing = " · ".join(
+                                f"{s} {n}" for s, n in results.items() if n > 0
+                            )
+                            message = f"Added {total} game" + ("s" if total != 1 else "") + f" from your stores ({listing})."
+                        else:
+                            title = "Nothing new"
+                            message = (
+                                "Goop found no new Steam, Epic or GOG games on this computer."
+                            )
+                        self._goop_dialog(title, message, ("OK",))
+            return cb
+
+        self.find_steam_games(quiet=True, on_done=make_cb("Steam"))
+        self.find_epic_games(quiet=True, on_done=make_cb("Epic"))
+        self.find_gog_games(quiet=True, on_done=make_cb("GOG"))
