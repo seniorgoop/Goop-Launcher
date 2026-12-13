@@ -73,9 +73,6 @@
 
 You need your own copy of the game (the folder with `game_scarlett_master.exe`), a graphics card that supports Vulkan, and a few GB free for ports and downloads. Goop keeps everything next to `GoopLauncher.py`, so put it somewhere with room.
 
-> [!NOTE]
-> This repository is private, so you need to be signed in to GitHub with access to it.
-
 ### <img src="docs/art/icon-launch.png" width="22" align="top"> Linux
 
 **1. Install what Goop needs.** Open the block for your system and paste it into a terminal.
