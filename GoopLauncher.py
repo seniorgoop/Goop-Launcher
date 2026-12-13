@@ -5,6 +5,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from goop_app.play import PlayPage  # noqa: E402
+from goop_app.library_page import LibraryPage  # noqa: E402
 from goop_app.shaders import Shaders  # noqa: E402
 from goop_app.setup import SetupPage  # noqa: E402
 from goop_app.banner import PlayBanner  # noqa: E402
@@ -78,7 +79,7 @@ from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
 from goop_app.system import link_folder
 
 
-class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
+class GoopLauncher(LibraryPage, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
     def __init__(self):
         _install_goo_skin()
         _install_auto_scrollbars()
@@ -174,7 +175,8 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         # The four everyday pages are the main tabs. Setup and Settings are
         # one-time / occasional, so they sit on the right as quieter buttons.
         nav_items = [
-            ("🏠 Dashboard", "Play"),
+            ("📚 Library", "Library"),
+            ("🏠 Dashboard", "GTA VI"),
             ("📊 Performance", "Performance"),
             ("🧩 Mods", "Mods"),
             ("🌐 Port Status", "Ports"),
@@ -222,6 +224,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         self.content_area.grid_rowconfigure(0, weight=1)
         self.content_area.grid_columnconfigure(0, weight=1)
 
+        self.build_library_view()
         self.build_dashboard_view()
         self.build_setup_view()  # also builds the Saves and Troubleshoot sections
         self.build_performance_view()
@@ -287,7 +290,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         )
         self.status_version_label.grid(row=0, column=3, padx=(4, 18), sticky="e")
 
-        self.switch_view("🏠 Dashboard")
+        self.switch_view("📚 Library")
         self._drain_log_queue()
         self.log(f"Welcome to Goop Launcher {GOOP_VERSION}.")
         self.load_config()
@@ -298,7 +301,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         self._refresh_dashboard_hero()
         self._apply_setup_mode()
         if not self.setup_complete:
-            self.switch_view("🧰 Setup", section="game")
+            # Goop opens on the Library; GTA VI setup starts when the player opens GTA VI.
             self._suggest_graphics_preset()
         self._install_mouse_wheel()
         self._install_shortcuts()
@@ -668,8 +671,8 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                 print(f"Could not restart Goop Launcher: {exc}", file=sys.stderr)
 
     def _install_shortcuts(self):
-        """Ctrl+1–4 switch tabs, Ctrl+, opens Settings, Ctrl+L shows the activity log."""
-        tabs = ("🏠 Dashboard", "📊 Performance", "🧩 Mods", "🌐 Port Status")
+        """Ctrl+1–5 switch tabs, Ctrl+, opens Settings, Ctrl+L shows the activity log."""
+        tabs = ("📚 Library", "🏠 Dashboard", "📊 Performance", "🧩 Mods", "🌐 Port Status")
         for number, view in enumerate(tabs, start=1):
             self.bind_all(f"<Control-Key-{number}>", lambda _e, v=view: self.switch_view(v))
         self.bind_all("<Control-comma>", lambda _e: self.switch_view("🧰 Setup"))

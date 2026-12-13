@@ -114,7 +114,7 @@ class Controller:
     # A gamepad can drive all of Goop from the couch (see "Controller: a highlight" below).
     # It reads Linux's joystick devices (/dev/input/js*), or XInput on Windows, and only listens while Goop is the
     # window in front, so the game never shares the pad with it.
-    GAMEPAD_PAGES = ("🏠 Dashboard", "📊 Performance", "🧩 Mods", "🌐 Port Status", "🧰 Setup")
+    GAMEPAD_PAGES = ("📚 Library", "🏠 Dashboard", "📊 Performance", "🧩 Mods", "🌐 Port Status", "🧰 Setup")
     # Linux key codes of gamepad buttons (input-event-codes.h).
     PAD_A, PAD_B, PAD_LB, PAD_RB, PAD_BACK, PAD_START = 0x130, 0x131, 0x136, 0x137, 0x13A, 0x13B
     JSIOCGAXMAP, JSIOCGBTNMAP = 0x80406A32, 0x84006A34
@@ -681,8 +681,8 @@ class Controller:
         if code == self.PAD_A:
             self._pad_activate()
         elif code == self.PAD_B:
-            if self._current_view != "🏠 Dashboard":
-                self._pad_switch("🏠 Dashboard")
+            if self._current_view != "📚 Library":
+                self._pad_switch("📚 Library")
         elif code in (self.PAD_LB, self.PAD_RB):
             self._gamepad_page(-1 if code == self.PAD_LB else 1)
 

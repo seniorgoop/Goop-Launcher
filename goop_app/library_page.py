@@ -1,0 +1,671 @@
+"""The Library page: every game Goop can start, as a grid of covers."""
+import base64
+import io
+import os
+import subprocess
+import threading
+import time
+import tkinter
+from tkinter import filedialog
+from datetime import datetime
+
+import customtkinter as ctk
+from goop_app.common import (
+    ACCENT,
+    ACCENT_HOVER,
+    BLACK,
+    CARD_BG,
+    CARD_BORDER,
+    HOVER_BG,
+    INPUT_BG,
+    BORDER_COLOR,
+    SURFACE_2,
+    TEXT,
+    TEXT_FAINT,
+    TEXT_MUTED,
+    UI_FONT,
+    Image,
+    _note_error,
+)
+from goop_app.system import new_group_kwargs
+from goop_app import library
+
+
+class LibraryPage:
+    TILE_W = 180
+    COVER_H = 240
+    LIBRARY_VIEW = "📚 Library"
+
+    def build_library_view(self):
+        self.library_games = library.load_library()
+        self._library_covers = {}
+        self._library_images = []
+        self._library_running = None
+        self._library_cols = 0
+
+        view = ctk.CTkScrollableFrame(
+            self.content_area, fg_color="transparent", corner_radius=0
+        )
+        self.views[self.LIBRARY_VIEW] = view
+        view.grid_columnconfigure(0, weight=1)
+
+        # Header
+        header_frame = ctk.CTkFrame(view, fg_color="transparent")
+        header_frame.grid(row=0, column=0, sticky="ew", pady=(0, 16))
+        header_frame.grid_columnconfigure(0, weight=1)
+
+        title_label = ctk.CTkLabel(
+            header_frame,
+            text="Library",
+            font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"),
+            text_color=TEXT,
+            anchor="w",
+        )
+        title_label.grid(row=0, column=0, sticky="w")
+
+        subtitle_label = ctk.CTkLabel(
+            header_frame,
+            text="Every game you play, in one place.",
+            font=(UI_FONT, 13),
+            text_color=TEXT_MUTED,
+            anchor="w",
+        )
+        subtitle_label.grid(row=1, column=0, sticky="w")
+
+        actions_frame = ctk.CTkFrame(header_frame, fg_color="transparent")
+        actions_frame.grid(row=0, column=1, rowspan=2, sticky="e")
+
+        find_steam_btn = ctk.CTkButton(
+            actions_frame,
+            text="Find Steam games",
+            width=150,
+            height=40,
+            fg_color=SURFACE_2,
+            text_color=TEXT,
+            hover_color=HOVER_BG,
+            font=(UI_FONT, 13, "bold"),
+            command=self.find_steam_games,
+        )
+        find_steam_btn.pack(side="left", padx=(0, 8))
+
+        add_game_btn = ctk.CTkButton(
+            actions_frame,
+            text="+  Add game",
+            width=130,
+            height=40,
+            fg_color=ACCENT,
+            text_color=BLACK,
+            hover_color=ACCENT_HOVER,
+            font=(UI_FONT, 13, "bold"),
+            command=lambda: self.add_game_dialog(),
+        )
+        add_game_btn.pack(side="left")
+
+        # Search
+        self.library_search = ctk.CTkEntry(
+            view,
+            placeholder_text="Search your games…",
+            width=280,
+            height=34,
+            fg_color=INPUT_BG,
+            border_color=BORDER_COLOR,
+        )
+        self.library_search.grid(row=1, column=0, sticky="w", pady=(0, 14))
+        self.library_search.bind("<KeyRelease>", lambda e: self.refresh_library())
+
+        # Grid
+        self.library_grid = ctk.CTkFrame(view, fg_color="transparent")
+        self.library_grid.grid(row=2, column=0, sticky="nsew")
+        # add="+": the scrollable frame keeps its own <Configure> handler for the scroll area.
+        view.bind("<Configure>", self._library_resized, add="+")
+
+        self.refresh_library()
+
+    def _library_resized(self, event):
+        cols = max(1, (event.width - 10) // (self.TILE_W + 16))
+        if cols != self._library_cols:
+            self._library_cols = cols
+            self.refresh_library()
+
+    def refresh_library(self):
+        for child in self.library_grid.winfo_children():
+            child.destroy()
+        self._library_images = []
+
+        cols = self._library_cols or 4
+        query = self.library_search.get().strip().lower()
+
+        tiles = []
+        if not query or query in "gta vi grand theft auto":
+            tiles.append(("builtin", None))
+        # Most recently played first, then A to Z.
+        games = sorted(self.library_games, key=lambda g: g["name"].lower())
+        games.sort(key=lambda g: g.get("last_played") or "", reverse=True)
+        for g in games:
+            if query in g["name"].lower():
+                tiles.append(("game", g))
+
+        if not self.library_games:
+            no_games_lbl = ctk.CTkLabel(
+                self.library_grid,
+                text="Add a game with + Add game, or bring in your Steam games with Find Steam games.",
+                font=(UI_FONT, 13),
+                text_color=TEXT_MUTED,
+            )
+            no_games_lbl.grid(row=99, column=0, columnspan=cols, pady=18, sticky="w")
+
+        self._library_tiles = []
+        for index, (kind, game) in enumerate(tiles):
+            tile = self._make_tile(kind, game)
+            tile.grid(
+                row=index // cols,
+                column=index % cols,
+                padx=(0, 16),
+                pady=(0, 18),
+                sticky="ns",  # tiles in a row share one height
+            )
+            self._library_tiles.append(tile)
+
+        self._load_library_covers()
+
+    def _make_tile(self, kind, game):
+        frame = ctk.CTkFrame(
+            self.library_grid,
+            fg_color=CARD_BG,
+            corner_radius=14,
+            border_width=1,
+            border_color=CARD_BORDER,
+            width=self.TILE_W,
+        )
+
+        cover_text = "VI" if kind == "builtin" else game["name"][0].upper()
+        blank = tkinter.PhotoImage(width=self.TILE_W - 16, height=self.COVER_H)
+        self._library_images.append(blank)
+        cover = tkinter.Label(
+            frame,
+            bg=SURFACE_2,
+            fg=TEXT_FAINT,
+            width=self.TILE_W - 16,
+            height=self.COVER_H,
+            image=blank,
+            compound="center",
+            text=cover_text,
+            font=(UI_FONT, 40, "bold"),
+            borderwidth=0,
+            highlightthickness=0,
+            cursor="hand2",
+        )
+        cover.grid(row=0, padx=8, pady=(8, 6))
+        frame.cover = cover
+
+        name_text = "GTA VI" if kind == "builtin" else game["name"]
+        name_label = ctk.CTkLabel(
+            frame,
+            text=name_text,
+            font=(UI_FONT, 13, "bold"),
+            text_color=TEXT,
+            anchor="w",
+            justify="left",
+            wraplength=self.TILE_W - 20,
+            width=self.TILE_W - 20,
+        )
+        name_label.grid(row=1, sticky="ew", padx=10)
+
+        if kind == "builtin":
+            info_text = "Ports: LarpCity, VIctory-xmem"
+        else:
+            info_text = library.format_play_time(game["play_seconds"])
+            if game["run_with"] == "Steam":
+                info_text += " · Steam"
+        info_label = ctk.CTkLabel(
+            frame,
+            text=info_text,
+            font=(UI_FONT, 11),
+            text_color=TEXT_FAINT,
+            anchor="w",
+            width=self.TILE_W - 20,
+        )
+        info_label.grid(row=2, sticky="ew", padx=10)
+
+        btn_frame = ctk.CTkFrame(frame, fg_color="transparent")
+        btn_frame.grid(row=3, column=0, sticky="sew", padx=8, pady=(6, 10))
+        frame.grid_columnconfigure(0, weight=1)
+        frame.grid_rowconfigure(3, weight=1)  # buttons sit at the bottom when a long name wraps
+
+        if kind == "builtin":
+            open_btn = ctk.CTkButton(
+                btn_frame,
+                text="Open",
+                width=self.TILE_W - 16,
+                fg_color=ACCENT,
+                text_color=BLACK,
+                hover_color=ACCENT_HOVER,
+                height=32,
+                font=(UI_FONT, 12, "bold"),
+                command=self._open_gta,
+            )
+            open_btn.grid(row=0, column=0, sticky="ew")
+        else:
+            running = (
+                self._library_running
+                and self._library_running[0] == game["id"]
+            )
+            play_text = "Stop" if running else "Play"
+            play_fg = SURFACE_2 if running else ACCENT
+            play_text_color = TEXT if running else BLACK
+            play_btn = ctk.CTkButton(
+                btn_frame,
+                text=play_text,
+                width=self.TILE_W - 16 - 62,
+                fg_color=play_fg,
+                text_color=play_text_color,
+                height=32,
+                font=(UI_FONT, 12, "bold"),
+                command=lambda gid=game["id"]: self.play_library_game(gid),
+            )
+            play_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+            edit_btn = ctk.CTkButton(
+                btn_frame,
+                text="Edit",
+                width=56,
+                height=32,
+                fg_color="transparent",
+                border_width=1,
+                border_color=CARD_BORDER,
+                text_color=TEXT,
+                hover_color=HOVER_BG,
+                command=lambda g=game: self.add_game_dialog(g),
+            )
+            edit_btn.grid(row=0, column=1, sticky="ew")
+
+        if kind == "builtin":
+            cover.bind("<Button-1>", lambda e: self._open_gta())
+        else:
+            cover.bind("<Button-1>", lambda e, gid=game["id"]: self.play_library_game(gid))
+
+        frame.cover_path = game["cover"] if kind == "game" else ""
+        return frame
+
+    def _open_gta(self):
+        """GTA VI keeps its own page; until its setup is finished, open Setup instead."""
+        if self.setup_complete:
+            self.switch_view("🏠 Dashboard")
+        else:
+            self.switch_view("🧰 Setup", section="game")
+
+    @staticmethod
+    def _library_cover_png(path, width, height):
+        if Image is None or not path or not os.path.isfile(path):
+            return None
+        try:
+            with Image.open(path) as img:
+                img = img.convert("RGB")
+                w, h = img.size
+                ratio = max(width / w, height / h)
+                new_w, new_h = int(w * ratio), int(h * ratio)
+                img = img.resize((new_w, new_h), Image.LANCZOS)
+                left = (new_w - width) // 2
+                top = (new_h - height) // 2
+                img = img.crop((left, top, left + width, top + height))
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                return base64.b64encode(buf.getvalue())
+        except Exception:
+            _note_error()
+            return None
+
+    def _load_library_covers(self):
+        """Resize cover art in the background (a big JPEG takes a moment), then show it."""
+        tasks = [(frame, frame.cover_path) for frame in getattr(self, "_library_tiles", [])
+                 if getattr(frame, "cover_path", "")]
+        if not tasks:
+            return
+
+        def worker():
+            results = []
+            for frame, path in tasks:
+                try:
+                    key = (path, os.path.getmtime(path))
+                except OSError:
+                    continue
+                data = self._library_covers.get(key)
+                if data is None:
+                    data = self._library_cover_png(path, self.TILE_W - 16, self.COVER_H)
+                    self._library_covers[key] = data
+                if data:
+                    results.append((frame, data))
+            self._ui_call(lambda: self._apply_cover_results(results))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply_cover_results(self, results):
+        for frame, data in results:
+            if frame.winfo_exists():  # the grid may have been redrawn meanwhile
+                img = tkinter.PhotoImage(data=data)
+                self._library_images.append(img)
+                frame.cover.configure(image=img, text="")
+
+    def play_library_game(self, game_id):
+        game = library.find_game(self.library_games, game_id)
+        if game is None:
+            return
+
+        if self._library_running and self._library_running[0] == game_id:
+            self._request_operation_stop(self._library_running[1], announce=True)
+            return
+
+        command, env_updates, cwd, error = library.build_command(game)
+        if error:
+            self._goop_dialog(
+                f"Can't start {game['name']}",
+                error,
+                ("OK",),
+            )
+            return
+
+        if game["run_with"] == "Steam":
+            try:
+                subprocess.Popen(
+                    command,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    **new_group_kwargs(),
+                )
+            except OSError as exc:
+                self._goop_dialog(
+                    f"Can't start {game['name']}",
+                    str(exc),
+                    ("OK",),
+                )
+                return
+            game["last_played"] = datetime.now().isoformat(timespec="seconds")
+            self._save_library()
+            self.log(f"🚀 Asked Steam to start {game['name']}.")
+            self.refresh_library()
+            return
+
+        token = self._begin_operation("launch")
+        if token is None:
+            self._goop_dialog(
+                "Something is already running",
+                "Stop the game or task that's running first.",
+                ("OK",),
+            )
+            return
+
+        env = os.environ.copy()
+        env.update(env_updates)
+        if "WINEPREFIX" in env_updates:
+            try:
+                os.makedirs(env_updates["WINEPREFIX"], exist_ok=True)
+            except OSError as exc:
+                self.log(f"❌ Couldn't create the game's Proton folder: {exc}")
+                self._finish_operation(token)
+                return
+
+        self._start_performance_session(
+            game["exe"],
+            game["exe"],
+            launch_configuration={
+                "launch_mode": game["run_with"],
+                "runner_entry": os.path.basename(game["exe"]),
+            },
+        )
+        with self.perf_lock:
+            if self.perf_session:
+                self.perf_session["port"] = game["name"]
+
+        self._library_running = (game_id, token)
+        self.refresh_library()
+        self.log(f"🚀 Starting {game['name']} ({game['run_with']})…")
+
+        if self.minimize_var.get():
+            self.after(6000, lambda: self._minimize_for_game(token))
+
+        def worker():
+            started = time.monotonic()
+            try:
+                code = self._run_tracked_command(
+                    token, command, cwd=cwd, env=env
+                )
+                if code == 0:
+                    self.log(f"⏹ {game['name']} closed.")
+                else:
+                    self.log(
+                        f"⏹ {game['name']} closed with exit code {code}."
+                    )
+            except Exception as exc:
+                token["failed"] = True
+                self.log(f"❌ Couldn't start {game['name']}: {exc}")
+            finally:
+                game["play_seconds"] = int(
+                    game.get("play_seconds") or 0
+                ) + int(time.monotonic() - started)
+                game["last_played"] = datetime.now().isoformat(timespec="seconds")
+                self._finish_operation(token)
+                self._ui_call(lambda: self._library_game_closed(token))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _library_game_closed(self, token):
+        if self._library_running and self._library_running[1] is token:
+            self._library_running = None
+        self._save_library()
+        self.refresh_library()
+        self._restore_after_game(token)
+
+    def _save_library(self):
+        try:
+            library.save_library(self.library_games)
+        except OSError as exc:
+            self.log(f"⚠️ Couldn't save your library: {exc}")
+
+    def add_game_dialog(self, game=None):
+        """Add a game to the library, or change or remove one (game given)."""
+        editing = game is not None
+        frame = self._pad_open_overlay("Edit game" if editing else "Add a game")
+        body = ctk.CTkFrame(frame, fg_color="transparent")
+        body.grid(row=1, sticky="ew", padx=22)
+        body.grid_columnconfigure(1, weight=1)
+
+        def add_row(label_text, widget):
+            nonlocal row
+            lbl = ctk.CTkLabel(body, text=label_text, font=(UI_FONT, 13),
+                               text_color=TEXT_MUTED, anchor="w")
+            lbl.grid(row=row, column=0, sticky="w", padx=(0, 12), pady=5)
+            widget.grid(row=row, column=1, sticky="ew", pady=5)
+            row += 1
+            return lbl
+
+        row = 0
+        name_entry = ctk.CTkEntry(body, width=380, height=34,
+                                  fg_color=INPUT_BG, border_color=BORDER_COLOR)
+        if editing:
+            name_entry.insert(0, game["name"])
+        add_row("Name", name_entry)
+
+        program_frame = ctk.CTkFrame(body, fg_color="transparent")
+        program_entry = ctk.CTkEntry(program_frame, width=380, height=34,
+                                     fg_color=INPUT_BG, border_color=BORDER_COLOR)
+        program_entry.pack(side="left", fill="x", expand=True)
+        if editing:
+            program_entry.insert(0, game.get("exe", ""))
+        def browse_program():
+            path = filedialog.askopenfilename(title="Choose the game's program")
+            if path:
+                program_entry.delete(0, "end")
+                program_entry.insert(0, path)
+                if not name_entry.get():
+                    name_entry.insert(0, os.path.splitext(os.path.basename(path))[0])
+                if not editing:
+                    run_var.set(library.guess_run_with(path))
+                    update_proton_row()
+        browse_button = ctk.CTkButton(program_frame, text="Browse", width=80, height=34,
+                                      fg_color=SURFACE_2, text_color=TEXT,
+                                      hover_color=HOVER_BG, command=browse_program)
+        browse_button.pack(side="right", padx=(8, 0))
+        program_label = add_row("Program", program_frame)
+
+        run_var = ctk.StringVar(value=game["run_with"] if editing else "Native")
+        run_options = list(library.RUN_WITH) if editing and game["run_with"] == "Steam" else ["Native", "Proton", "Wine"]
+        run_menu = ctk.CTkOptionMenu(body, variable=run_var, values=run_options,
+                                     fg_color=INPUT_BG, button_color=SURFACE_2,
+                                     button_hover_color=HOVER_BG, text_color=TEXT,
+                                     command=lambda _v: update_proton_row())
+        add_row("Run with", run_menu)
+
+        protons = library.proton_versions()
+        proton_labels = ["Newest (automatic)"] + [label for label, _ in protons]
+        proton_var = ctk.StringVar()
+        if editing:
+            proton_path = game.get("proton", "")
+            proton_label = next((label for label, path in protons if path == proton_path), "Newest (automatic)")
+            proton_var.set(proton_label)
+        else:
+            proton_var.set("Newest (automatic)")
+        proton_menu = ctk.CTkOptionMenu(body, variable=proton_var, values=proton_labels,
+                                        fg_color=INPUT_BG, button_color=SURFACE_2,
+                                        button_hover_color=HOVER_BG, text_color=TEXT)
+        proton_label_widget = ctk.CTkLabel(body, text="Proton version", font=(UI_FONT, 13),
+                                          text_color=TEXT_MUTED, anchor="w")
+        proton_row = row  # kept free for the Proton picker, shown only when Run with is Proton
+        row += 1
+
+        def update_proton_row():
+            for widget in (program_label, program_frame):
+                widget.grid_remove() if run_var.get() == "Steam" else widget.grid()
+            if run_var.get() == "Proton":
+                proton_label_widget.grid(row=proton_row, column=0, sticky="w", padx=(0, 12), pady=5)
+                proton_menu.grid(row=proton_row, column=1, sticky="ew", pady=5)
+            else:
+                proton_label_widget.grid_remove()
+                proton_menu.grid_remove()
+
+        args_entry = ctk.CTkEntry(body, width=380, height=34,
+                                  placeholder_text="Extra options passed to the game (optional)",
+                                  fg_color=INPUT_BG, border_color=BORDER_COLOR)
+        if editing:
+            args_entry.insert(0, game.get("args", ""))
+        add_row("Launch options", args_entry)
+
+        env_textbox = ctk.CTkTextbox(body, height=60, fg_color=INPUT_BG, border_width=1, border_color=BORDER_COLOR)
+        if editing and game.get("env"):
+            env_textbox.insert("1.0", game["env"])
+        add_row("Environment", env_textbox)
+        env_caption = ctk.CTkLabel(body, text="One NAME=value per line (optional).",
+                                   font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w")
+        env_caption.grid(row=row, column=1, sticky="w", pady=(0, 8))
+        row += 1
+
+        buttons_frame = ctk.CTkFrame(frame, fg_color="transparent")
+        buttons_frame.grid(row=2, sticky="ew", padx=18, pady=(8, 18))
+        buttons_frame.grid_columnconfigure(0, weight=1)
+
+        answer = tkinter.StringVar(value="")
+
+        if editing:
+            remove_btn = ctk.CTkButton(buttons_frame, text="Remove", width=96, height=36,
+                                       fg_color="transparent", text_color="#FF5C6C",
+                                       hover_color=HOVER_BG, border_width=1,
+                                       border_color=CARD_BORDER, command=lambda: answer.set("remove"))
+            remove_btn.grid(row=0, column=0, sticky="w")
+        save_btn = ctk.CTkButton(buttons_frame, text="Save", width=96, height=36,
+                                 fg_color=ACCENT, text_color=BLACK,
+                                 hover_color=ACCENT_HOVER, command=lambda: answer.set("save"))
+        save_btn.grid(row=0, column=2, sticky="e")
+        cancel_btn = ctk.CTkButton(buttons_frame, text="Cancel", width=96, height=36,
+                                   fg_color="transparent", text_color=TEXT,
+                                   border_width=1, border_color=CARD_BORDER,
+                                   hover_color=HOVER_BG, command=lambda: answer.set("cancel"))
+        cancel_btn.grid(row=0, column=1, sticky="e", padx=(0, 8))
+
+        frame.pad_cancel = lambda: answer.set("cancel")
+        frame.pad_default = save_btn
+
+        update_proton_row()
+        self._pad_start_overlay(frame)
+        name_entry.focus_set()
+
+        error_label = None
+        while True:
+            self.wait_variable(answer)
+            a = answer.get()
+            if a == "cancel":
+                self._pad_close_overlay(frame)
+                return
+            if a == "remove":
+                self._pad_close_overlay(frame)
+                if self._goop_dialog("Remove game?",
+                                     f"Remove {game['name']} from your library? Its files stay where they are.",
+                                     ("Remove", "Cancel"), default=1) == 0:
+                    self.library_games.remove(game)
+                    self._save_library()
+                    self.refresh_library()
+                return
+            if a == "save":
+                name = name_entry.get().strip()
+                exe = os.path.expanduser(program_entry.get().strip())
+                run_with = run_var.get()
+                problem = ("Give the game a name." if not name else
+                           "Choose the game's program with Browse." if run_with != "Steam" and not os.path.isfile(exe) else "")
+                if problem:
+                    if error_label is None:
+                        error_label = ctk.CTkLabel(frame, text="", text_color="#FF5C6C", font=(UI_FONT, 12), anchor="w")
+                        error_label.grid(row=3, column=0, sticky="w", padx=22, pady=(0, 12))
+                    error_label.configure(text=problem)
+                    answer.set("")
+                    continue
+                target = game if editing else library.new_game(name, exe, run_with)
+                target["name"] = name
+                target["exe"] = exe
+                target["run_with"] = run_with
+                target["args"] = args_entry.get().strip()
+                target["env"] = env_textbox.get("1.0", "end").strip()
+                proton_path = ""
+                if proton_var.get() != "Newest (automatic)":
+                    proton_path = next((path for label, path in protons if label == proton_var.get()), "")
+                target["proton"] = proton_path
+                if not editing:
+                    self.library_games.append(target)
+                self._pad_close_overlay(frame)
+                self._save_library()
+                self.refresh_library()
+                self.log(f"📚 {'Saved' if editing else 'Added'} {name}.")
+                return
+
+    def find_steam_games(self):
+        """Add every installed Steam game that isn't in the library yet (they start through Steam)."""
+        self.log("🔎 Looking for Steam games…")
+        def worker():
+            found = library.scan_steam()
+            covers = {g["appid"]: library.steam_cover(g["appid"]) for g in found}
+            self._ui_call(lambda: done(found, covers))
+        def done(found, covers):
+            known = {g.get("steam_appid") for g in self.library_games}
+            added = 0
+            for f in found:
+                if f["appid"] not in known:
+                    game = library.new_game(f["name"], "", "Steam")
+                    game["steam_appid"] = f["appid"]
+                    game["cover"] = covers.get(f["appid"], "")
+                    self.library_games.append(game)
+                    added += 1
+            for g in self.library_games:
+                if g.get("steam_appid") in covers and not g.get("cover"):
+                    g["cover"] = covers[g["steam_appid"]]
+            if added:
+                self._save_library()
+                self.refresh_library()
+                self.log(f"📚 Added {added} Steam game(s).")
+                self._goop_dialog("Steam games added",
+                                  f"Added {added} game(s) from Steam. They start through Steam, so Steam must be installed.",
+                                  ("OK",))
+            elif found:
+                self._goop_dialog("Nothing new",
+                                  "All your installed Steam games are already in the library.",
+                                  ("OK",))
+            else:
+                self._goop_dialog("No Steam games found",
+                                  "Goop couldn't find Steam or any installed Steam games on this computer.",
+                                  ("OK",))
+        threading.Thread(target=worker, daemon=True).start()

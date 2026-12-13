@@ -22,6 +22,7 @@ from goop_app.mods_saves import ModsAndSaves  # noqa: E402
 from goop_app.setup import SetupPage  # noqa: E402
 from goop_app.settings import _clean_config  # noqa: E402
 from goop_app.install import Installing  # noqa: E402
+from goop_app import library  # noqa: E402
 
 
 class TestMangohudNumber(unittest.TestCase):
@@ -641,6 +642,59 @@ class TestAddModZip(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(os.path.join(mods, "Wrap"))), ["Wrap", "b.txt"])
         self.assertEqual(os.listdir(os.path.join(mods, "Flat")), ["a.asi"])
         self.assertEqual(len(errors), 1)
+
+
+class TestLibrary(unittest.TestCase):
+    """The game library: saving, Steam files and launch commands."""
+
+    def test_parse_vdf(self):
+        text = '"libraryfolders"\n{\n "0"\n {\n  "path" "/s/Steam" // note\n  "apps" { "10" "1" }\n }\n}\n"k" "a \\"q\\" b"'
+        data = library.parse_vdf(text)
+        self.assertEqual(data["libraryfolders"]["0"]["path"], "/s/Steam")
+        self.assertEqual(data["libraryfolders"]["0"]["apps"], {"10": "1"})
+        self.assertEqual(data["k"], 'a "q" b')
+
+    def test_save_and_load(self):
+        folder = tempfile.mkdtemp()
+        try:
+            path = os.path.join(folder, "library.json")
+            game = library.new_game("Test", "/bin/true")
+            library.save_library([game], path)
+            self.assertEqual(library.load_library(path), [game])
+            with open(path, "w") as handle:
+                handle.write('{"games": [{"id": "x", "name": "Old"}, 5, {"name": "no id"}]}')
+            loaded = library.load_library(path)
+            self.assertEqual([g["name"] for g in loaded], ["Old"])
+            self.assertEqual(loaded[0]["run_with"], "Native")  # missing keys are filled in
+            with open(path, "w") as handle:
+                handle.write("not json")
+            self.assertEqual(library.load_library(path), [])
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_build_command(self):
+        game = library.new_game("My Game!", "/bin/true", "Native")
+        game["args"] = '--fast "two words"'
+        command, env, cwd, error = library.build_command(game)
+        self.assertIsNone(error)
+        self.assertEqual(command, ["/bin/true", "--fast", "two words"])
+        self.assertEqual(cwd, "/bin")
+        game["args"] = '"open'
+        self.assertIsNotNone(library.build_command(game)[3])
+        game["args"], game["run_with"], game["env"] = "", "Wine", "FOO=1\nWINEPREFIX=/elsewhere"
+        command, env, _cwd, error = library.build_command(game, wine="/usr/bin/wine")
+        self.assertEqual(command, ["/usr/bin/wine", "/bin/true"])
+        self.assertEqual(env["FOO"], "1")
+        self.assertTrue(env["WINEPREFIX"].endswith("my-game-" + game["id"][:6]))  # the game keeps its own prefix
+        self.assertEqual(library.build_command(game, wine="")[3], "Wine isn't installed.")
+        game["run_with"], game["steam_appid"] = "Steam", "570"
+        self.assertTrue(library.build_command(game)[0][-1].endswith("steam://rungameid/570"))
+        game["exe"], game["run_with"] = "/no/such/game", "Native"
+        self.assertIn("wasn't found", library.build_command(game)[3])
+
+    def test_play_time(self):
+        self.assertEqual([library.format_play_time(t) for t in (0, None, 30, 600, 3600, 3725)],
+                         ["Never played", "Never played", "< 1 min", "10 min", "1 h", "1 h 2 min"])
 
 
 if __name__ == "__main__":

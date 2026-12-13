@@ -16,3 +16,6 @@ performance/
 
 # Goop running marker
 .goop.lock
+
+# Game library (personal)
+library.json
