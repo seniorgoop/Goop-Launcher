@@ -548,7 +548,19 @@ class LibraryPage:
             cover.bind("<Button-1>", lambda e, gid=game["id"]: self.show_game_detail(gid))
 
         frame.cover_path = game["cover"] if kind == "game" else ""
+        # Every tile oozes on hover: a plain backing until (or unless) its cover art loads.
+        blank_cover = self._blank_cover_png()
+        if blank_cover:
+            self._bind_cover_hover(frame, blank_cover)
         return frame
+
+    def _blank_cover_png(self):
+        """The empty cover backing (SURFACE_2) as PNG data, made once."""
+        if getattr(self, "_blank_cover_data", None) is None and Image is not None:
+            buf = io.BytesIO()
+            Image.new("RGB", (self.TILE_W - 16, self.COVER_H), SURFACE_2).save(buf, format="PNG")
+            self._blank_cover_data = base64.b64encode(buf.getvalue())
+        return getattr(self, "_blank_cover_data", None)
 
     def show_game_detail(self, game_id):
         game = library.find_game(self.library_games, game_id)
@@ -883,6 +895,9 @@ class LibraryPage:
     def _bind_cover_hover(self, frame, data):
         frame._cover_data = data
         frame._cover_frames = None
+        if getattr(frame, "_cover_bound", False):
+            return  # already oozing; just swap in the new art
+        frame._cover_bound = True
         frame._cover_step = 0
         frame._cover_target = 0
         frame._cover_job = None
