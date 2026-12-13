@@ -86,6 +86,7 @@ def sessions():
         check("label shows", "tried DLSS" in app.perf_meta.cget("text"))
         app.delete_history_session(); app.update()
         check("delete removes one", len(app.benchmark_history_items) == 1)
+        check("best settings asks for more sessions", "play a few sessions" in app.perf_best.cget("text"))
     except Exception:
         errors.append(traceback.format_exc())
     app.after(1000, finish)

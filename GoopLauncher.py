@@ -352,6 +352,22 @@ def _saved_pixel_text():
 
 PIXEL_TEXT_SETTING = _saved_pixel_text()
 
+# Text size (Settings > Appearance). "TV" is for the couch, with a controller.
+UI_SIZES = {"Normal": 1.0, "Large": 1.2, "TV": 1.45}
+
+
+def _saved_ui_size():
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            name = json.load(f).get("ui_size", "Normal")
+    except (OSError, ValueError, AttributeError):
+        return "Normal"
+    return name if name in UI_SIZES else "Normal"
+
+
+UI_SIZE_SETTING = _saved_ui_size()
+ctk.set_widget_scaling(UI_SIZES[UI_SIZE_SETTING])
+
 
 _load_pixel_fonts(PIXEL_TEXT_SETTING)
 globals().update(THEMES[ACTIVE_THEME])
@@ -2459,6 +2475,7 @@ class GoopLauncher(ctk.CTk):
             self.after(1500, self._cli_play)
         else:
             self.after(5000, self._start_update_check)
+            self.after(9000, self._start_port_update_check)
 
     # ---------- Branding ----------
     def _apply_logo(self, parent):
@@ -3271,6 +3288,7 @@ class GoopLauncher(ctk.CTk):
         self._play_all_clear = ctk.CTkLabel(handy, text="Nothing to do. You're all set, have fun!",
                                             text_color=TEXT_MUTED, anchor="w", font=(UI_FONT, 13))
         tiles = (("update", "update", "Update Goop", self.update_goop),
+                 ("portupdate", "port", "Update port", self._play_port_update),
                  ("check", "troubleshoot", "Finish setup", self._play_check),
                  ("shaders", "shaders", "Shaders", self._play_shaders),
                  ("tip", "launch", "Last session", lambda: self.switch_view("📊 Performance")),
@@ -3591,6 +3609,10 @@ class GoopLauncher(ctk.CTk):
         updates = getattr(self, "_goop_update_count", 0)
         if updates:
             todos.append(("update", "Update Goop", f"{updates} new change{'s' if updates != 1 else ''}, then Goop restarts"))
+
+        port_update = getattr(self, "_port_update", None)
+        if port_update:
+            todos.append(("portupdate", f"Update {port_update['port']}", f"{port_update['version']} is out"))
 
         if precompiling:
             todos.append(("shaders", "Compiling shaders…", "The game starts right after"))
@@ -4393,7 +4415,7 @@ class GoopLauncher(ctk.CTk):
         ("shaders", "GAME", "Shaders", "Less stutter while you play"),
         ("saves", "FILES", "Saves", "Save folder and backups"),
         ("folders", "FILES", "Folders", "Open any Goop or game folder"),
-        ("look", "GOOP", "Appearance", "Colors and text style"),
+        ("look", "GOOP", "Appearance", "Colors, text style and size"),
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
         ("advanced", "HELP", "Advanced", "Build options and environment"),
     )
@@ -5522,6 +5544,10 @@ class GoopLauncher(ctk.CTk):
         self.perf_list.grid_columnconfigure(0, weight=1)
         self._perf_cards = {}
         self._perf_cards_key = None
+        # Which setting has run best across your sessions.
+        self.perf_best = ctk.CTkLabel(left, text="", anchor="w", justify="left", wraplength=250, text_color=TEXT_MUTED,
+                                      fg_color=INPUT_BG, corner_radius=12, font=(UI_FONT, 12))
+        self.perf_best.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 14), ipadx=8, ipady=8)
 
         # --- Right: the picked session ---
         right = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=22, border_width=1, border_color=CARD_BORDER)
@@ -5696,6 +5722,9 @@ class GoopLauncher(ctk.CTk):
     def _update_history_views(self, select_newest=False):
         if not hasattr(self, "perf_list"):
             return
+        best = self._best_settings_text(self.benchmark_history_items)
+        self.perf_best.configure(text=best)
+        self.perf_best.grid() if best else self.perf_best.grid_remove()
         paths = [item.get("path") for item in self.benchmark_history_items]
         if select_newest or self._selected_history_path not in paths:
             self._selected_history_path = paths[0] if paths else None
@@ -5819,6 +5848,40 @@ class GoopLauncher(ctk.CTk):
                 title = name.replace("_", " ").capitalize()
                 changes.append(f"{title} {self._change_value(old_game.get(name))} → {self._change_value(new_game.get(name))}")
         return changes
+
+    def _best_settings_text(self, items):
+        """Compare average FPS between the values of each setting, and name the biggest difference."""
+        rated = [(item.get("session") or {}, self._safe_number(item.get("benchmark_fps_average"))) for item in items]
+        rated = [(session, fps) for session, fps in rated if isinstance(session, dict) and fps]
+        if not items:
+            return ""
+        if len(rated) < 3:
+            return "Best settings: play a few sessions with different settings and Goop tells you which ran best."
+        section = lambda data, name: (data.get(name) if name else data) or {}
+        fields = [(group, key, title) for group, key, title in self.PERF_CHANGE_FIELDS if group != "hardware_identity"]
+        game_keys = sorted({key for session, _fps in rated for key in section(session, "observed_game_settings")})
+        fields += [("observed_game_settings", key, key.replace("_", " ").capitalize()) for key in game_keys]
+        best, varied = None, False
+        for group, key, title in fields:
+            by_value = {}
+            for session, fps in rated:
+                value = section(session, group).get(key)
+                if value is not None:
+                    by_value.setdefault(self._change_value(value), []).append(fps)
+            if len(by_value) < 2:
+                continue
+            varied = True
+            means = sorted(((sum(v) / len(v), name, len(v)) for name, v in by_value.items()), reverse=True)
+            (top, top_name, top_count), (low, low_name) = means[0], means[-1][:2]
+            if top - low >= 3 and (best is None or top - low > best[0]):
+                best = (top - low, title, top_name, top, low_name, top_count)
+        if best is None:
+            if not varied:
+                return "Best settings: all your sessions used the same settings. Try a change and Goop compares them."
+            return "Best settings: your settings changes haven't made a clear difference yet."
+        gap, title, name, top, low_name, count = best
+        return (f"Best settings so far: {title} {name} averaged {top:.0f} FPS, {gap:.0f} more than {low_name} "
+                f"({count} session{'s' if count != 1 else ''}).")
 
     def _perf_changes_text(self, summary):
         items = getattr(self, "benchmark_history_items", [])
@@ -6708,6 +6771,33 @@ class GoopLauncher(ctk.CTk):
             self.log("   Click Diagnose in the activity log, or open Settings → Troubleshoot, for details.")
         else:
             self.log("🔎 No known error signature matched that run. Click Diagnose to review the output, and look for the first error before the failure.")
+        if not (getattr(self, "_cli_launch", False) and LAUNCH_OPTIONS["exit_on_close"]):  # Goop is about to close then
+            self._ui_call(lambda: self._show_crash_help(findings))
+
+    def _show_crash_help(self, findings, waited=0):
+        """Right after a crash: what went wrong and what to try, in plain words."""
+        try:
+            hidden = self.state() == "iconic" or not self.winfo_viewable()
+        except tkinter.TclError:
+            return
+        if hidden or self._pad_overlay_open():
+            if waited < 600 and not self.closing:  # wait until Goop is back on screen
+                self.after(1000, lambda: self._show_crash_help(findings, waited + 1))
+            return
+        if findings:
+            tips = "\n\n".join(f"• {item['title']}\n   {item['actions'][0]}" for item in findings[:2])
+            message = f"Goop found what probably went wrong:\n\n{tips}"
+        else:
+            message = ("Goop didn't recognize the error. Run checks looks for missing or broken parts, "
+                       "and the activity log has the game's last messages.")
+        choice = self._goop_dialog("The game crashed", message, ("See details", "Run checks", "Close"), default=0, cancel=2)
+        if choice == 0:
+            self.diagnose_console_log()
+        elif choice == 1:
+            self.switch_view("🧰 Setup", section="troubleshoot")
+
+    def _pad_overlay_open(self):
+        return bool(getattr(self, "_pad_overlays", None)) and self._pad_overlay() is not None
 
     def export_diagnostic_report(self):
         report = getattr(self, "last_diagnostic_report", None)
@@ -8805,7 +8895,7 @@ class GoopLauncher(ctk.CTk):
     def build_settings_view(self):
         """Fills the Appearance, Launch and Advanced sections of the Setup/Settings page."""
         look = self.setup_sections["look"]
-        self.section_header(look, "Appearance", "Goop's colors and text style.")
+        self.section_header(look, "Appearance", "Goop's colors, text style and text size.")
         self.build_theme_card(look, 2)
 
         view = self.setup_sections["launch"]
@@ -8990,7 +9080,15 @@ class GoopLauncher(ctk.CTk):
         self.pixel_text_var = ctk.BooleanVar(value=PIXEL_TEXT_SETTING)
         ctk.CTkCheckBox(card, text="Pixel text (turn off for plainer, easier-to-read text)",
                         variable=self.pixel_text_var, command=lambda: self._on_theme_pick(self.theme_var.get()),
-                        text_color=TEXT_MUTED).grid(row=4, column=0, columnspan=3, padx=15, pady=(0, 14), sticky="w")
+                        text_color=TEXT_MUTED).grid(row=4, column=0, columnspan=3, padx=15, pady=(0, 10), sticky="w")
+        ctk.CTkLabel(card, text="Text size", text_color=TEXT_MUTED).grid(row=5, column=0, padx=(15, 10), pady=(0, 14), sticky="w")
+        self.ui_size_var = ctk.StringVar(value=UI_SIZE_SETTING)
+        size_row = ctk.CTkFrame(card, fg_color="transparent")
+        size_row.grid(row=5, column=1, columnspan=2, padx=(0, 15), pady=(0, 14), sticky="w")
+        ctk.CTkSegmentedButton(size_row, values=list(UI_SIZES), variable=self.ui_size_var,
+                               command=lambda _v: self._on_theme_pick(self.theme_var.get())).pack(side="left")
+        ctk.CTkLabel(size_row, text="TV makes everything bigger, for playing from the couch.", font=(UI_FONT, 11),
+                     text_color=TEXT_FAINT).pack(side="left", padx=(12, 0))
         self._on_theme_pick(ACTIVE_THEME)
 
     DESKTOP_ENTRY = os.path.expanduser("~/.local/share/applications/goop-launcher.desktop")
@@ -9045,9 +9143,11 @@ class GoopLauncher(ctk.CTk):
         self.theme_apply_btn.configure(state="disabled" if current else "normal")
 
     def _look_changed(self):
-        """True if the pixel-text setting differs from what's running."""
+        """True if the pixel-text or text-size setting differs from what's running."""
         pixel_var = getattr(self, "pixel_text_var", None)
-        return pixel_var is not None and bool(pixel_var.get()) != PIXEL_TEXT_SETTING
+        size_var = getattr(self, "ui_size_var", None)
+        return ((pixel_var is not None and bool(pixel_var.get()) != PIXEL_TEXT_SETTING)
+                or (size_var is not None and size_var.get() != UI_SIZE_SETTING))
 
     def _apply_theme_and_restart(self):
         name = self.theme_var.get()
@@ -9346,6 +9446,7 @@ class GoopLauncher(ctk.CTk):
             "shader_cache_gb": self.shader_size_entry.get().strip(),
             "theme": self.theme_var.get() if self.theme_var.get() in THEMES else ACTIVE_THEME,
             "pixel_text": bool(self.pixel_text_var.get()) if hasattr(self, "pixel_text_var") else PIXEL_TEXT_SETTING,
+            "ui_size": self.ui_size_var.get() if hasattr(self, "ui_size_var") else UI_SIZE_SETTING,
             "window_geometry": self._current_window_geometry(),
             "setup_complete": bool(self.setup_complete),
             # Poked him 8+ times this run: he greets you coldly next time.
@@ -11652,6 +11753,62 @@ class GoopLauncher(ctk.CTk):
         if path and mode == "save" and defaultextension and not os.path.splitext(path)[1]:
             path += defaultextension
         return (path,) if mode == "files" and path else (() if mode == "files" else path)
+
+    # ---------- Port update notice ----------
+    def _start_port_update_check(self):
+        """Look for a newer version of the installed port, once per start (on the UI thread)."""
+        choice = self.preset_var.get()
+        port_path = self.path_entry.get().strip()
+        channel = self.release_channel_var.get()
+        if choice == "LarpCity (Linux)":
+            parent = os.path.join(PORTS_DIR, "LarpCity")
+            relative = os.path.relpath(port_path, parent) if port_path else ".."
+            if relative.startswith(".."):
+                return  # not a Goop-installed LarpCity release
+            installed = relative.split(os.sep)[0]
+            threading.Thread(target=self._check_larp_update, args=(installed, channel), daemon=True).start()
+        elif choice in PRESETS and choice != "Custom URL" and os.path.isdir(os.path.join(port_path, ".git")) and shutil.which("git"):
+            threading.Thread(target=self._check_git_port_update, args=(choice, port_path), daemon=True).start()
+
+    def _check_larp_update(self, installed, channel):
+        try:
+            releases = self._http_json(LARP_RELEASES_API)
+            release, asset = self._select_larp_release(releases if isinstance(releases, list) else [], channel)
+        except Exception:
+            return  # offline or GitHub busy: try again next start
+        if not release or not asset:
+            return
+        tag = release.get("tag_name") or release.get("name") or ""
+        number = lambda text: tuple(int(part) for part in re.findall(r"\d+", text))
+        if tag and number(tag) and number(installed) and number(tag) > number(installed):  # never offer an older one
+            self._port_update = {"port": "LarpCity", "version": tag, "kind": "release"}
+            self.log(f"⬆️ LarpCity {tag} is out (you have {installed}). Update it from Next up on the Play page.")
+
+    def _check_git_port_update(self, choice, folder):
+        try:
+            local = subprocess.run(["git", "-C", folder, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10)
+            remote = subprocess.run(["git", "-C", folder, "ls-remote", "origin", "HEAD"], capture_output=True, text=True, timeout=20,
+                                    env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        except (OSError, subprocess.SubprocessError):
+            return
+        newest = remote.stdout.split()[0] if remote.returncode == 0 and remote.stdout.split() else ""
+        if local.returncode == 0 and newest and newest != local.stdout.strip():
+            self._port_update = {"port": choice, "version": "A new version", "kind": "git"}
+            self.log(f"⬆️ {choice} has new changes. Update it from Next up on the Play page.")
+
+    def _play_port_update(self):
+        update = getattr(self, "_port_update", None)
+        if not update:
+            return self.switch_view("🧰 Setup", section="port")
+        with self.operation_lock:
+            if self.active_operation is not None:
+                return self.log("⚠️ Something else is running. Try the port update when it's done.")
+        self.switch_view("🧰 Setup", section="port")
+        self._port_update = None  # the install below shows its own progress and result
+        if update["kind"] == "release":
+            self.auto_setup_selected_port()  # installs the newest release next to the old one
+        else:
+            self.install_runner()  # git pull
 
     # ---------- Goop update notice ----------
     def _start_update_check(self):

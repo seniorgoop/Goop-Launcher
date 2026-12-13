@@ -167,19 +167,19 @@ After the first start, **Settings → Launch → Add to app menu** lets you star
   </tr>
   <tr>
     <td valign="top"><b>Less stutter</b><br>A dedicated <b>shader cache</b> with a size limit you choose, optional <b>shader precompiling</b> with Valve's Fossilize, <b>GameMode</b> support and an <b>NTSYNC check</b> after the game starts.</td>
-    <td valign="top"><b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, stutters, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. Each session says <b>what changed since the one before</b> (Proton, upscaler, port version, driver…), and you can <b>label</b> or <b>delete</b> sessions. FPS comes from <b>MangoHud</b>.</td>
+    <td valign="top"><b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, stutters, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. Each session says <b>what changed since the one before</b> (Proton, upscaler, port version, driver…). Goop also tells you which setting has <b>run best for you</b>, and you can <b>label</b> or <b>delete</b> sessions. FPS comes from <b>MangoHud</b>.</td>
   </tr>
   <tr>
     <td valign="top"><b>Mods and saves</b><br>Add, switch off, search and remove mods. <b>Back up your saves</b> with one click or automatically on every Play, and <b>restore</b> any earlier backup.</td>
     <td valign="top"><b>Ports</b><br>A live <b>Port status</b> board from <a href="https://portwatch-vi.xyz/">PortWatch</a>: which ports are playable right now, how many testers say they work, and Linux FPS where enough people reported it.</td>
   </tr>
   <tr>
-    <td valign="top"><b>Troubleshooting</b><br><b>Run checks</b> tests game files, port, Proton/UMU, Vulkan, audio, GameMode, MangoHud, Fossilize and NTSYNC, with a fix for every problem. <b>Explain an error message</b> tells you what an error means and whether it matters.</td>
+    <td valign="top"><b>Troubleshooting</b><br><b>Run checks</b> tests game files, port, Proton/UMU, Vulkan, audio, GameMode, MangoHud, Fossilize and NTSYNC, with a fix for every problem. If the game crashes, Goop tells you <b>what probably went wrong</b> right away. <b>Explain an error message</b> tells you what an error means and whether it matters.</td>
     <td valign="top"><b>Light on your PC</b><br><b>Minimize Goop while playing</b> is on by default. Animations run only while Goop is on screen and focused, so it uses no CPU while you play. A diagnostic report export strips your home folder path.</td>
   </tr>
   <tr>
-    <td valign="top"><b>Steam and updates</b><br>Add Goop to Steam with <code>--play --exit-on-close</code> for the overlay, controller settings and Remote Play. Goop checks for its own updates on startup and updates in one click.</td>
-    <td valign="top"><b>Themes and the slime pet</b><br>Five color themes: Slime, Bubblegum, Deep Sea, Ember and Royal, with a logo to match. A grumpy little slime on the Play page reacts to your sessions and mutters to himself.</td>
+    <td valign="top"><b>Steam and updates</b><br>Add Goop to Steam with <code>--play --exit-on-close</code> for the overlay, controller settings and Remote Play. Goop checks for its own updates on startup and updates in one click. It also tells you when your <b>port has a newer version</b>.</td>
+    <td valign="top"><b>Themes and the slime pet</b><br>Five color themes: Slime, Bubblegum, Deep Sea, Ember and Royal, with a logo to match, and a <b>TV text size</b> for the couch. A grumpy little slime on the Play page reacts to your sessions and mutters to himself.</td>
   </tr>
 </table>
 
@@ -259,6 +259,8 @@ If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` 
 ### Controller
 
 You can use all of Goop with a gamepad (Xbox, PlayStation, 8BitDo and most others). Press any button and a highlight appears. Move it around like on a console. Text boxes open an on-screen keyboard, menus open a list, and Browse opens a folder browser. Goop only listens while it is the window in front, so it never gets in the way of the game. Move the mouse and the highlight goes away.
+
+<img src="docs/screenshots/controller.png" alt="The controller highlight on the Play page, with button hints next to Settings" width="640">
 
 | Button | Action |
 |---|---|
