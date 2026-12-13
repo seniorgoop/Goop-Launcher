@@ -194,15 +194,17 @@ class PlayBanner:
         with self.operation_lock:
             token = self.active_operation
         running_game = token is not None and token.get("kind") == "launch"
+        other_game = None
         if running_game:
             with self.perf_lock:
                 session = self.perf_session or {}
                 started = session.get("started_monotonic")
+                other_game = session.get("port") if session.get("game") else None  # a Library game, not GTA VI
             elapsed = self._format_duration(time.monotonic() - started) if started else ""
-            status, color = f"Playing on {port}  ·  {elapsed}".rstrip(" ·"), SUCCESS
+            status, color = (f"{other_game} is running" if other_game else f"Playing on {port}  ·  {elapsed}".rstrip(" ·")), SUCCESS
             if getattr(self, "_precompiling", False):
                 status, color = "Compiling shaders first, the game starts right after", WARNING
-            play_text, play_state = "●   Running", "disabled"
+            play_text, play_state = ("▶   Play", "disabled") if other_game else ("●   Running", "disabled")
         elif token is not None:
             status, color = f"{str(token.get('kind', 'Working')).capitalize()} in progress…", ACCENT
             play_text, play_state = "▶   Play", "disabled"
@@ -222,8 +224,8 @@ class PlayBanner:
         if self.hero_play_btn.cget("text") != play_text or self.hero_play_btn.cget("state") != play_state:
             self.hero_play_btn.configure(
                 text=play_text, state=play_state,
-                fg_color=SUCCESS if running_game else ACCENT,
-                text_color_disabled=BLACK if running_game else TEXT_FAINT,
+                fg_color=SUCCESS if running_game and not other_game else ACCENT,
+                text_color_disabled=BLACK if running_game and not other_game else TEXT_FAINT,
             )
         stop_visible = self.hero_stop_btn.grid_info() != {}
         if (token is not None) != stop_visible:
@@ -233,7 +235,8 @@ class PlayBanner:
             else:
                 self.hero_stop_btn.grid_remove()
 
-        items = self.benchmark_history_items or []
+        # This page is GTA VI's: its stats leave out the Library's other games.
+        items = [item for item in self.benchmark_history_items or [] if (item.get("game") or "gta") == "gta"]
         latest = items[0] if items else None
         fps = latest.get("benchmark_fps_average") if latest else None
         total = sum(float(item.get("duration_seconds") or 0) for item in items)

@@ -10,7 +10,7 @@
   <img alt="Platform: Linux and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-b4e430?labelColor=1c2216">
   <img alt="Tested on Fedora" src="https://img.shields.io/badge/tested%20on-Fedora-b4e430?labelColor=1c2216">
   <img alt="Python 3" src="https://img.shields.io/badge/Python-3-b4e430?labelColor=1c2216">
-  <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 2.0.0" src="https://img.shields.io/badge/version-2.0.0-b4e430?labelColor=1c2216"></a>
+  <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 2.1.0" src="https://img.shields.io/badge/version-2.1.0-b4e430?labelColor=1c2216"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-b4e430?labelColor=1c2216"></a>
 </p>
 
@@ -191,7 +191,7 @@ MangoHud's in-game FPS overlay has no Windows version; the Steam overlay or your
 
 <table>
   <tr>
-    <td colspan="2" valign="top"><img src="docs/art/icon-game.png" width="22" align="top"> <b>Library</b><br>All your games on one page with their cover art and play time. <b>Add game</b> takes any program (a Linux game, or a Windows <code>.exe</code> run through <b>Proton</b> or <b>Wine</b>, each in its own prefix), with the Proton version, launch options and environment variables per game. <b>Find Steam games</b> adds the games you have installed in Steam. Sessions of every game show up on the Performance page.</td>
+    <td colspan="2" valign="top"><img src="docs/art/icon-game.png" width="22" align="top"> <b>Library</b><br>All your games on one page with their cover art and play time. <b>Add game</b> takes any program (a Linux game, or a Windows <code>.exe</code> run through <b>Proton</b> or <b>Wine</b>, each in its own prefix), with the Proton version, launch options and environment variables per game. <b>Find Steam games</b> adds the games you have installed in Steam. Every game gets <b>GameMode</b>, <b>FPS recording</b> and <b>save backups</b> (Settings → Playing), and its sessions show up on the Performance page.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/art/icon-play.png" width="22" align="top"> <b>Play</b><br>One <b>Play</b> button that starts the game with all your settings, and <b>Stop</b> to close it. <b>Quick settings</b> for console, resolution and graphics, your <b>GTA VI screenshots</b> (only ones taken while playing), <b>Last session</b> stats and a <b>Next up</b> list, like backing up your saves. An <b>activity log</b> explains what Goop is doing in plain language (Ctrl+L).</td>
@@ -206,8 +206,8 @@ MangoHud's in-game FPS overlay has no Windows version; the Steam overlay or your
     <td valign="top"><img src="docs/art/icon-chart.png" width="22" align="top"> <b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, stutters, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. Each session says <b>what changed since the one before</b> (Proton, upscaler, port version, driver…) and how much your FPS moved. Your <b>total play time</b> sits above the list. Goop also tells you which setting has <b>run best for you</b>, and you can <b>label</b>, <b>copy</b> (a short summary for asking for help) or <b>delete</b> sessions. FPS comes from <b>MangoHud</b> (<b>PresentMon</b> on Windows).</td>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/art/icon-saves.png" width="22" align="top"> <b>Mods and saves</b><br>Add, switch off, search and remove mods, and save <b>mod sets</b> to switch between in one pick. <b>Back up your saves</b> with one click (with an optional note, like “before the final mission”) or automatically on every Play and every 30 minutes while you play, and <b>restore</b> any earlier backup.</td>
-    <td valign="top"><img src="docs/art/icon-globe.png" width="22" align="top"> <b>Ports</b><br>A live <b>Port status</b> board from <a href="https://portwatch-vi.xyz/">PortWatch</a>: which ports are playable right now, how many testers say they work, and Linux FPS where enough people reported it.</td>
+    <td valign="top"><img src="docs/art/icon-saves.png" width="22" align="top"> <b>Mods and saves</b><br>For <b>every game</b>: pick the game at the top, and it gets its own mods folder, save folder, backups and mod sets. <b>Find</b> looks for a game's saves in its Proton folder and Steam Cloud. Add, switch off, search and remove mods, and save <b>mod sets</b> to switch between in one pick. <b>Back up your saves</b> with one click (with an optional note, like “before the final mission”) or automatically on every Play and every 30 minutes while you play, and <b>restore</b> any earlier backup.</td>
+    <td valign="top"><img src="docs/art/icon-globe.png" width="22" align="top"> <b>Ports</b><br>On the GTA VI page: a live <b>Port status</b> board from <a href="https://portwatch-vi.xyz/">PortWatch</a>: which ports are playable right now, how many testers say they work, and Linux FPS where enough people reported it.</td>
   </tr>
   <tr>
     <td valign="top"><img src="docs/art/icon-troubleshoot.png" width="22" align="top"> <b>Troubleshooting</b><br><b>Run checks</b> tests game files, port, Proton/UMU, Vulkan, audio, GameMode, MangoHud, Fossilize and NTSYNC, with a fix for every problem. If the game crashes, Goop tells you <b>what probably went wrong</b> right away, with a pop-up if Goop isn't in front. After a game update, Goop warns you before you play, since ports often need an update too. <b>Explain an error message</b> tells you what an error means and whether it matters.</td>
@@ -292,7 +292,7 @@ If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` 
 
 | Keys | Action |
 |---|---|
-| Ctrl+1 to Ctrl+5 | Switch tabs (Library, GTA VI, Performance, Mods, Ports) |
+| Ctrl+1 to Ctrl+4 | Switch tabs (Library, GTA VI, Performance, Mods) |
 | Ctrl+, | Open Settings |
 | Ctrl+L | Show or hide the activity log |
 

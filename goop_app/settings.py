@@ -105,7 +105,7 @@ class SettingsAndLog:
         self.build_theme_card(look, 2)
 
         view = self.setup_sections["launch"]
-        self.section_header(view, "Launch", "How the game starts. Changes are saved when you press Play or close Goop.")
+        self.section_header(view, "Launch", "How GTA VI starts. Changes are saved when you press Play or close Goop.")
 
         card1 = self.create_card(view, "Console & graphics", 2)
         card1.grid_columnconfigure(1, weight=1)
@@ -192,7 +192,9 @@ class SettingsAndLog:
 
         if IS_WINDOWS:
             card2.grid_remove()  # Proton and Wine prefixes are how Linux runs Windows games
-        tracking = self.create_card(view, "While you play", 5, "Goop can step aside and measure how the game runs. High priority and PresentMon are off by default." if IS_WINDOWS else
+        playing = self.setup_sections["playing"]
+        self.section_header(playing, "Playing", "These apply to every game you start from Goop, GTA VI included.")
+        tracking = self.create_card(playing, "While you play", 1, "Goop can step aside and measure how the game runs. High priority and PresentMon are off by default." if IS_WINDOWS else
                                     "Goop can step aside and measure how the game runs. GameMode and MangoHud are off by default.")
         tracking.grid_columnconfigure(1, weight=1)
         self.gamemode_var = ctk.BooleanVar(value=False)
@@ -654,8 +656,9 @@ class SettingsAndLog:
             "env": self.env_box.get("1.0", "end").strip(),
             "console": self.console_var.get(),
             "res": self.res_var.get(),
-            "save_path": self.save_path_entry.get().strip(),
-            "mods_path": self.mods_path_entry.get().strip(),
+            # GTA VI's own folders, even while Mods/Saves show another game.
+            "save_path": self.gta_path("save"),
+            "mods_path": self.gta_path("mods"),
             "path": self.path_entry.get().strip(),
             "build_cmd": self.build_cmd_entry.get().strip(),
             "custom_url": self.custom_url_entry.get().strip(),

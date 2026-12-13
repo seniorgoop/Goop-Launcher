@@ -397,8 +397,21 @@ class PerformancePage:
         played = f"{hours}h {minutes:02d}m" if hours else f"{minutes}m" if minutes else f"{int(total)}s"
         return f"{played} played · {count} session{'' if count == 1 else 's'}"
 
+    @staticmethod
+    def _session_game(item):
+        """Which game a session was: "gta" (also every session from before the Library) or a Library game id."""
+        return item.get("game") or "gta"
+
+    def _same_game_before(self, items, index):
+        """The newest session older than items[index] of the same game, or None."""
+        game = self._session_game(items[index])
+        return next((item for item in items[index + 1:] if self._session_game(item) == game), None)
+
     def _best_settings_text(self, items):
-        """Compare average FPS between the values of each setting, and name the biggest difference."""
+        """Compare average FPS between the values of each setting, and name the biggest difference.
+        Only sessions of the game played last count: different games run differently anyway."""
+        if items:
+            items = [item for item in items if self._session_game(item) == self._session_game(items[0])]
         rated = [(item.get("session") or {}, self._safe_number(item.get("benchmark_fps_average"))) for item in items]
         rated = [(session, fps) for session, fps in rated if isinstance(session, dict) and fps]
         if not items:
@@ -434,9 +447,10 @@ class PerformancePage:
     def _perf_changes_text(self, summary):
         items = getattr(self, "benchmark_history_items", [])
         index = next((i for i, item in enumerate(items) if item.get("path") == summary.get("path")), None)
-        if index is None or index + 1 >= len(items):
-            return ""  # the first session has nothing to compare with
-        session, before = summary.get("session") or {}, items[index + 1].get("session") or {}
+        earlier = self._same_game_before(items, index) if index is not None else None
+        if earlier is None:
+            return ""  # the first session of this game has nothing to compare with
+        session, before = summary.get("session") or {}, earlier.get("session") or {}
         if not isinstance(session, dict) or not isinstance(before, dict):
             return ""
         changes = self._session_changes(session, before)
@@ -713,18 +727,20 @@ class PerformancePage:
         hitches = view["hitches"]
         vram, ram = num(pc.get("gpu_vram_bytes")), num(pc.get("system_ram_bytes"))
         mode = launch.get("launch_mode")
+        title = "GTA VI session" if self._session_game(summary) == "gta" else f"{summary.get('port') or 'Game'} session"
         lines = [
-            ("GTA VI session", joined((when, self._short_duration(view["duration"]) if view["duration"] else None))),
+            (title, joined((when, self._short_duration(view["duration"]) if view["duration"] else None))),
             ("FPS", joined((f"avg {avg:.0f}" if avg is not None else None, f"1% low {low:.0f}" if low is not None else None,
                             f"{hitches} stutter{'' if hitches == 1 else 's'}" if view["fps"] else None))),
-            ("Port", " ".join(str(part) for part in (session.get("port"), session.get("port_version")) if part)),
+            ("Port", " ".join(str(part) for part in (session.get("port"), session.get("port_version")) if part)
+                     if title == "GTA VI session" else None),
             ("Settings", joined((launch.get("console"), launch.get("resolution"), launch.get("graphics_preset"),
                                  f"Launch: {mode}" + (f" ({launch.get('proton')})" if mode == "UMU / Proton" and launch.get("proton") else "")
                                  if mode else None))),
             ("PC", joined((f"{pc.get('gpu_model')}" + (f" ({vram / 1024 ** 3:.0f} GB)" if vram else "") if pc.get("gpu_model") else None,
                            pc.get("cpu_model"), f"{ram / 1024 ** 3:.0f} GB RAM" if ram else None, pc.get("os_name")))),
         ]
-        text = [f"{title}: {value}" if title != "GTA VI session" else f"{title} · {value}" for title, value in lines if value]
+        text = [f"{name} · {value}" if name == title else f"{name}: {value}" for name, value in lines if value]
         return "\n".join(text + ["Made with Goop Launcher"])
 
     def copy_session_summary(self):
@@ -743,9 +759,9 @@ class PerformancePage:
         items = getattr(self, "benchmark_history_items", [])
         path = view["summary"].get("path")
         index = next((i for i, item in enumerate(items) if item.get("path") == path), None)
-        if index is None or index + 1 >= len(items):
+        before = self._same_game_before(items, index) if index is not None else None
+        if before is None:
             return ""
-        before = items[index + 1]
         session, old = view["summary"].get("session") or {}, before.get("session") or {}
         if not isinstance(session, dict) or not isinstance(old, dict) or not self._session_changes(session, old):
             return ""  # same settings: nothing to credit or blame
@@ -858,7 +874,7 @@ class PerformancePage:
         headline = None
         if not enough_fps:
             headline = ("info", "Collecting frame-rate data…" if live else "Not enough frame-rate data",
-                        "FPS only appears when the port reports it, and the first warm-up seconds are skipped. "
+                        "FPS only appears when the port reports it or FPS recording is on (Settings → Playing), and the first warm-up seconds are skipped. "
                         + ("Keep playing for a few minutes." if live else "Play for a few minutes for FPS insights."))
         else:
             tone = "good" if avg >= 58 else "info" if avg >= 45 else "warn" if avg >= 30 else "bad"

@@ -121,7 +121,7 @@ class SetupPage:
         self.build_saves_view(self.setup_sections["saves"])
         self._build_setup_folders(self.setup_sections["folders"])
         self.build_compatibility_view(self.setup_sections["troubleshoot"])
-        self.show_setup_section("game")
+        self.show_setup_section("game" if not self.setup_complete else "playing")
 
     FOLDER_LABELS = ("Game", "Port", "Game saves", "Save backups", "Mods", "Wine prefix",
                      "Shader cache", "Play sessions", "Logs", "Goop")

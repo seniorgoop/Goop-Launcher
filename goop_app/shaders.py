@@ -384,12 +384,14 @@ class Shaders:
     # Sections of the Setup page: (key, group, title, caption). Groups are split by a line in the rail.
     SETUP_SECTIONS = (
         # Ordered from what everyone needs to what few people touch.
-        ("game", "GAME", "Game", "Where GTA VI is installed"),
-        ("port", "GAME", "Port", f"The {OS_NAME} version that runs it"),
-        ("launch", "GAME", "Launch", "Console, graphics, Steam" if IS_WINDOWS else "Console, Proton, Steam"),
-        ("shaders", "GAME", "Shaders", "Less stutter while you play"),
-        ("saves", "FILES", "Saves", "Save folder and backups"),
-        ("folders", "FILES", "Folders", "Open any Goop or game folder"),
+        # The first group applies to every game; the GTA VI group only to GTA VI and its ports.
+        ("playing", "ALL GAMES", "Playing", "Boost and FPS stats for every game"),
+        ("saves", "ALL GAMES", "Saves", "Save folders and backups, per game"),
+        ("game", "GTA VI", "Game", "Where GTA VI is installed"),
+        ("port", "GTA VI", "Port", f"The {OS_NAME} version that runs it"),
+        ("launch", "GTA VI", "Launch", "Console, graphics, Steam" if IS_WINDOWS else "Console, Proton, Steam"),
+        ("shaders", "GTA VI", "Shaders", "Less stutter in GTA VI"),
+        ("folders", "GOOP", "Folders", "Open any Goop or game folder"),
         ("look", "GOOP", "Appearance", "Colors, text style and size"),
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
         ("advanced", "HELP", "Advanced", "Build options and environment"),
@@ -397,6 +399,8 @@ class Shaders:
     SETUP_DOT_COLORS = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}
     # 12x12 pixel-art icons for the Setup rail ('#' = filled).
     SETUP_ICONS = {
+        "playing": ("............", "..##........", "..####......", "..######....", "..########..", "..##########",
+                    "..##########", "..########..", "..######....", "..####......", "..##........", "............"),
         "update": ("....####....", "....####....", "....####....", "....####....", "..########..", "...######...",
                    "....####....", ".....##.....", "............", "#..........#", "#..........#", "############"),
         "game": ("............", "............", "..########..", ".##########.", "##.#####.###", "#...###.#.##",

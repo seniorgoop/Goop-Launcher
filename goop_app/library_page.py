@@ -2,6 +2,8 @@
 import base64
 import io
 import os
+import shutil
+import uuid
 import subprocess
 import threading
 import time
@@ -27,7 +29,8 @@ from goop_app.common import (
     Image,
     _note_error,
 )
-from goop_app.system import new_group_kwargs
+from goop_app.system import IS_LINUX, IS_WINDOWS, new_group_kwargs
+from goop_app.common import APP_ROOT
 from goop_app import library
 
 
@@ -87,6 +90,12 @@ class LibraryPage:
             command=self.find_steam_games,
         )
         find_steam_btn.pack(side="left", padx=(0, 8))
+        # Shown once Goop knows there's a newer version (see updates.py).
+        self.library_update_btn = ctk.CTkButton(
+            actions_frame, text="Update Goop", width=130, height=40, fg_color="transparent",
+            text_color=ACCENT, hover_color=HOVER_BG, border_width=1, border_color=ACCENT,
+            font=(UI_FONT, 13, "bold"), command=self.update_goop)
+        self._library_actions = (actions_frame, find_steam_btn)
 
         add_game_btn = ctk.CTkButton(
             actions_frame,
@@ -120,6 +129,24 @@ class LibraryPage:
         view.bind("<Configure>", self._library_resized, add="+")
 
         self.refresh_library()
+        if any(g.get("steam_appid") and not g.get("install_dir") for g in self.library_games):
+            self.after(3000, self._fill_steam_folders)
+
+    def _fill_steam_folders(self):
+        """Steam games added by Goop 2.0.0 lack their folder (Mods and Saves need it): look it up quietly."""
+        def worker():
+            folders = {f["appid"]: f["install_dir"] for f in library.scan_steam()}
+
+            def apply():
+                changed = False
+                for game in self.library_games:
+                    folder = folders.get(game.get("steam_appid"))
+                    if folder and not game.get("install_dir"):
+                        game["install_dir"], changed = folder, True
+                if changed:
+                    self._save_library()
+            self._ui_call(apply)
+        threading.Thread(target=worker, daemon=True).start()
 
     def _library_resized(self, event):
         cols = max(1, (event.width - 10) // (self.TILE_W + 16))
@@ -167,6 +194,8 @@ class LibraryPage:
             self._library_tiles.append(tile)
 
         self._load_library_covers()
+        if hasattr(self, "_game_menus"):
+            self.refresh_game_pickers()  # games may have been added, renamed or removed
 
     def _make_tile(self, kind, game):
         frame = ctk.CTkFrame(
@@ -286,6 +315,11 @@ class LibraryPage:
         frame.cover_path = game["cover"] if kind == "game" else ""
         return frame
 
+    def show_library_update(self):
+        """Put the Update Goop button in the Library header (a newer Goop is out)."""
+        if not self.library_update_btn.winfo_ismapped():
+            self.library_update_btn.pack(side="left", padx=(0, 8), before=self._library_actions[1])
+
     def _open_gta(self):
         """GTA VI keeps its own page; until its setup is finished, open Setup instead."""
         if self.setup_complete:
@@ -354,6 +388,7 @@ class LibraryPage:
             self._request_operation_stop(self._library_running[1], announce=True)
             return
 
+        self.switch_active_game(game_id)  # Saves (auto backups) and Mods follow the game being played
         command, env_updates, cwd, error = library.build_command(game)
         if error:
             self._goop_dialog(
@@ -402,6 +437,13 @@ class LibraryPage:
                 self.log(f"❌ Couldn't create the game's Proton folder: {exc}")
                 self._finish_operation(token)
                 return
+        extras = self._library_launch_extras(command, env)
+        if extras is None:
+            self._finish_operation(token)
+            return
+        command, boost, csv_dir = extras
+        token["backup_dir"] = self.SAVE_BACKUP_DIR
+        save_folder = self._save_dir() if self.auto_backup_var.get() else None
 
         self._start_performance_session(
             game["exe"],
@@ -409,11 +451,15 @@ class LibraryPage:
             launch_configuration={
                 "launch_mode": game["run_with"],
                 "runner_entry": os.path.basename(game["exe"]),
+                "gamemode_requested": boost,
+                "mangohud_requested": csv_dir is not None,
+                "mangohud_csv_dir": csv_dir,
             },
         )
         with self.perf_lock:
             if self.perf_session:
                 self.perf_session["port"] = game["name"]
+                self.perf_session["game"] = game["id"]
 
         self._library_running = (game_id, token)
         self.refresh_library()
@@ -423,11 +469,27 @@ class LibraryPage:
             self.after(6000, lambda: self._minimize_for_game(token))
 
         def worker():
+            if save_folder:
+                try:
+                    backup = self.backup_saves("auto", save_folder, backup_dir=token["backup_dir"])
+                    if backup:
+                        self.log(f"💾 Saves backed up before launch: {os.path.basename(backup)}")
+                except Exception as exc:
+                    self.log(f"⚠️ Automatic save backup skipped: {exc}")
+                threading.Thread(target=self._backup_while_playing, args=(token, save_folder), daemon=True).start()
+            recorder = None
+            if csv_dir and IS_WINDOWS:
+                recorder = self._start_presentmon(token, csv_dir, {os.path.basename(game["exe"])})
+            priority_stop = threading.Event()
+            if boost and IS_WINDOWS:
+                threading.Thread(target=self._keep_game_high_priority, args=(token, priority_stop), daemon=True).start()
             started = time.monotonic()
             try:
-                code = self._run_tracked_command(
-                    token, command, cwd=cwd, env=env
-                )
+                try:
+                    code = self._run_tracked_command(token, command, cwd=cwd, env=env)
+                finally:
+                    priority_stop.set()
+                    self._stop_presentmon(recorder)
                 if code == 0:
                     self.log(f"⏹ {game['name']} closed.")
                 else:
@@ -446,6 +508,38 @@ class LibraryPage:
                 self._ui_call(lambda: self._library_game_closed(token))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _library_launch_extras(self, command, env):
+        """The Settings → Playing options that suit any game: GameMode (high priority on Windows) and
+        frame recording with MangoHud (PresentMon on Windows). Returns (command, boost, csv folder),
+        or None after logging why the launch can't go ahead."""
+        boost = bool(self.gamemode_var.get())
+        if boost and IS_LINUX:
+            gamemoderun = shutil.which("gamemoderun")
+            if not gamemoderun:
+                self.log("❌ GameMode is on but isn't installed. Install GameMode or turn it off in Settings → Playing.")
+                return None
+            command = [gamemoderun, *command]
+        csv_dir = None
+        if self.mangohud_var.get():
+            if IS_LINUX and not shutil.which("mangohud"):
+                self.log("❌ FPS recording (MangoHud) is on but isn't installed. Install MangoHud or turn it off in Settings → Playing.")
+                return None
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "_" + uuid.uuid4().hex[:8]
+            session_root = os.path.join(APP_ROOT, "performance", "mangohud", stamp)
+            csv_dir = os.path.join(session_root, "csv")
+            try:
+                os.makedirs(csv_dir, mode=0o700)
+                if not IS_WINDOWS:
+                    config = os.path.join(session_root, "MangoHud.conf")
+                    with open(config, "x", encoding="utf-8") as handle:
+                        handle.write(self._build_mangohud_config(csv_dir))
+                    env["MANGOHUD"] = "1"
+                    env["MANGOHUD_CONFIGFILE"] = config
+            except OSError as exc:
+                self.log(f"❌ Couldn't prepare the FPS recording folder: {exc}")
+                return None
+        return command, boost, csv_dir
 
     def _library_game_closed(self, token):
         if self._library_running and self._library_running[1] is token:
@@ -648,13 +742,18 @@ class LibraryPage:
                     game = library.new_game(f["name"], "", "Steam")
                     game["steam_appid"] = f["appid"]
                     game["cover"] = covers.get(f["appid"], "")
+                    game["install_dir"] = f["install_dir"]
                     self.library_games.append(game)
                     added += 1
+            folders = {f["appid"]: f["install_dir"] for f in found}
             for g in self.library_games:
                 if g.get("steam_appid") in covers and not g.get("cover"):
                     g["cover"] = covers[g["steam_appid"]]
-            if added:
+                if g.get("steam_appid") in folders:
+                    g["install_dir"] = folders[g["steam_appid"]]  # Steam may have moved it
+            if found:
                 self._save_library()
+            if added:
                 self.refresh_library()
                 games = f"{added} game" + ("s" if added != 1 else "")
                 self.log(f"📚 Added {games} from Steam.")

@@ -30,6 +30,9 @@ def new_game(name, exe="", run_with=None) -> dict:
         "env": "",
         "steam_appid": "",
         "cover": "",
+        "install_dir": "",  # Steam games: the game's folder (they have no program path)
+        "mods_dir": "",
+        "save_dir": "",
         "play_seconds": 0,
         "last_played": "",
         "added": time.time(),
@@ -170,8 +173,8 @@ def _read_vdf(path):
         return parse_vdf(handle.read())
 
 
-def scan_steam() -> list:
-    """Scan Steam libraries for installed games."""
+def steam_library_dirs() -> list:
+    """Every Steam library folder (the Steam folder itself plus any added drives)."""
     roots = steam_roots()
     libs = set()
     for root in roots:
@@ -187,9 +190,13 @@ def scan_steam() -> list:
                         libs.add(os.path.realpath(path))
             except Exception:
                 pass
+    return sorted(libs)
 
+
+def scan_steam() -> list:
+    """Scan Steam libraries for installed games."""
     games = {}
-    for lib in libs:
+    for lib in steam_library_dirs():
         appmanifest_pattern = os.path.join(lib, "steamapps", "appmanifest_*.acf")
         for afc in glob.glob(appmanifest_pattern):
             try:
@@ -325,6 +332,59 @@ def build_command(game, umu=None, wine=None):
         if key != "WINEPREFIX" or "WINEPREFIX" not in env_updates:
             env_updates[key] = value
     return command, env_updates, cwd, None
+
+
+def _compact(text):
+    return re.sub(r"[^a-z0-9]", "", str(text).casefold())
+
+
+SAVE_FOLDER_WORDS = ("save", "saves", "savegames", "savegame", "savedgames", "savedata")
+
+
+def find_save_candidates(game, max_depth=3) -> list:
+    """Folders that look like the game's saves, likeliest first: Steam Cloud's copy, then folders named
+    after the game in its Proton folder (Documents, Saved Games, AppData), ~/.local/share and ~/.config."""
+    wanted = _compact(game.get("name", ""))
+    if len(wanted) < 3:
+        return []
+    found = []
+    appid = game.get("steam_appid")
+    if appid:
+        for root in steam_roots():
+            for remote in glob.glob(os.path.join(root, "userdata", "*", appid, "remote")):
+                if os.path.isdir(remote) and os.listdir(remote):
+                    found.append(remote)
+    prefixes = [prefix_for(game)]
+    if appid:
+        prefixes = [os.path.join(lib, "steamapps", "compatdata", appid, "pfx") for lib in steam_library_dirs()]
+    bases = []
+    for prefix in prefixes:
+        for user in glob.glob(os.path.join(prefix, "drive_c", "users", "*")):
+            # Most likely first ("My Documents" is a link to Documents).
+            for sub in ("Saved Games", "Documents", os.path.join("AppData", "Roaming"),
+                        os.path.join("AppData", "LocalLow"), os.path.join("AppData", "Local")):
+                bases.append(os.path.join(user, sub))
+    if not IS_WINDOWS:
+        bases += [os.path.expanduser("~/.local/share"), os.path.expanduser("~/.config")]
+    for base in bases:
+        if not os.path.isdir(base):
+            continue
+        base_depth = base.rstrip(os.sep).count(os.sep)
+        for current, dirs, _files in os.walk(base):
+            if current.count(os.sep) - base_depth >= max_depth:
+                dirs[:] = []
+            folder = _compact(os.path.basename(current))
+            if current != base and (wanted in folder or (len(folder) >= 5 and folder in wanted)):
+                dirs[:] = []
+                inner = [os.path.join(current, d) for d in os.listdir(current)
+                         if _compact(d) in SAVE_FOLDER_WORDS and os.path.isdir(os.path.join(current, d))]
+                found.extend(inner or [current])
+    unique = []
+    for path in found:
+        if path not in unique:
+            unique.append(path)
+
+    return unique
 
 
 def format_play_time(seconds) -> str:

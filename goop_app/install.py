@@ -770,8 +770,7 @@ class Installing:
         self._ui_call(lambda: self._set_build_command(""))
 
         def set_saves():
-            self.save_path_entry.delete(0, "end")
-            self.save_path_entry.insert(0, saves)
+            self.set_gta_path("save", saves)
             self.save_config()
             self._update_saves_link(saves)
         self._ui_call(set_saves)

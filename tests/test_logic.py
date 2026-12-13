@@ -23,6 +23,7 @@ from goop_app.setup import SetupPage  # noqa: E402
 from goop_app.settings import _clean_config  # noqa: E402
 from goop_app.install import Installing  # noqa: E402
 from goop_app import library  # noqa: E402
+from goop_app.game_context import GameContext  # noqa: E402
 
 
 class TestMangohudNumber(unittest.TestCase):
@@ -695,6 +696,74 @@ class TestLibrary(unittest.TestCase):
     def test_play_time(self):
         self.assertEqual([library.format_play_time(t) for t in (0, None, 30, 600, 3600, 3725)],
                          ["Never played", "Never played", "< 1 min", "10 min", "1 h", "1 h 2 min"])
+
+
+class _Entry:
+    def __init__(self, text=""):
+        self.text = text
+
+    def get(self):
+        return self.text
+
+    def delete(self, *_args):
+        self.text = ""
+
+    def insert(self, _index, text):
+        self.text += text
+
+
+class _Var:
+    def __init__(self, value=""):
+        self.value = value
+
+    def set(self, value):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+
+class TestGameContext(unittest.TestCase):
+    """Mods and Saves switch between GTA VI and Library games without mixing their folders."""
+
+    def make(self):
+        app = types.SimpleNamespace()
+        for name in dir(GameContext):
+            if not name.startswith("__"):
+                raw = GameContext.__dict__.get(name)
+                attr = getattr(GameContext, name)
+                bind = callable(attr) and not isinstance(raw, staticmethod)
+                setattr(app, name, attr.__get__(app) if bind else attr)
+        app.active_game_id, app._gta_paths, app._game_menus = GameContext.GTA_ID, None, []
+        app.active_game_var = _Var("GTA VI")
+        app.mods_path_entry, app.save_path_entry = _Entry("/gta/mods"), _Entry("/gta/saves")
+        app.game_folder_entry = _Entry("/gta")
+        app.saved = 0
+        app._save_library = lambda: setattr(app, "saved", app.saved + 1)
+        game = library.new_game("Hollow Game", "/games/hollow/hollow.x86_64")
+        app.library_games = [game]
+        return app, game
+
+    def test_switching_keeps_each_games_folders(self):
+        app, game = self.make()
+        app.switch_active_game(game["id"])
+        self.assertEqual((app.mods_path_entry.get(), app.save_path_entry.get()), ("", ""))
+        self.assertEqual(app.gta_path("save"), "/gta/saves")  # what save_config writes for GTA VI
+        self.assertEqual(app.active_game_folder(), "/games/hollow")
+        self.assertIn("Other games", app.SAVE_BACKUP_DIR)
+        app.save_path_entry.insert(0, "/games/hollow/saves")
+        app.set_gta_path("save", "/gta/new-saves")  # e.g. a port install while another game is shown
+        app.switch_active_game(GameContext.GTA_ID)
+        self.assertEqual(game["save_dir"], "/games/hollow/saves")
+        self.assertEqual(app.save_path_entry.get(), "/gta/new-saves")
+        self.assertEqual(app.mods_path_entry.get(), "/gta/mods")
+        self.assertEqual(app.SAVE_BACKUP_DIR, GameContext.GTA_BACKUP_DIR)
+        app.switch_active_game(game["id"])
+        self.assertEqual(app.save_path_entry.get(), "/games/hollow/saves")
+        app.library_games.clear()  # the game was removed from the Library
+        app.refresh_game_pickers()
+        self.assertTrue(app.is_gta_active())
+        self.assertEqual(app.save_path_entry.get(), "/gta/new-saves")
 
 
 if __name__ == "__main__":

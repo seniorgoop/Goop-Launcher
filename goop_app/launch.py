@@ -61,7 +61,7 @@ class Launching:
             if token.get("cancel_requested") or self.closing:
                 return
             try:
-                backup = self.backup_saves("playing", folder)
+                backup = self.backup_saves("playing", folder, backup_dir=token.get("backup_dir"))
                 if backup:
                     self.log(f"💾 Saves backed up while playing: {os.path.basename(backup)}")
             except Exception as exc:
@@ -69,6 +69,7 @@ class Launching:
 
     def run_runner(self):
         """Validate the GTA VI setup and start the selected port in a managed process group."""
+        self.switch_active_game(self.GTA_ID)  # Saves (auto backups) and Mods follow the game being played
         runner_file = os.path.expanduser(self.launch_file_entry.get().strip())
         runner_dir = os.path.abspath(os.path.expanduser(self.path_entry.get().strip())) if self.path_entry.get().strip() else ""
         game_dir = os.path.abspath(os.path.expanduser(self.game_folder_entry.get().strip())) if self.game_folder_entry.get().strip() else ""
@@ -105,7 +106,7 @@ class Launching:
                 choice = self._goop_dialog(
                     "GTA VI was updated",
                     "The game changed since you last played. Ports often need an update after a game update, "
-                    "so if it won't start, check the Ports page.",
+                    "so if it won't start, check Port status on the GTA VI page.",
                     ("Play anyway", "Check Ports", "Cancel"), default=0, cancel=2)
                 if choice == 1:
                     self.switch_view("🌐 Port Status")
@@ -370,12 +371,14 @@ class Launching:
             if benchmark_warmup_seconds < 0 or benchmark_warmup_seconds > 1800:
                 raise ValueError("warm-up must be between 0 and 1800 seconds")
         except ValueError:
-            self.log("❌ “Skip the first … seconds” in Settings → Launch must be a whole number from 0 to 1800.")
+            self.log("❌ “Skip the first … seconds” in Settings → Playing must be a whole number from 0 to 1800.")
             if mangohud_csv_dir:
                 shutil.rmtree(os.path.dirname(mangohud_csv_dir), ignore_errors=True)
             return
         self.save_config()
         token = self._begin_operation("launch")
+        if token is not None:
+            token["backup_dir"] = self.SAVE_BACKUP_DIR  # GTA VI's (picked at the top)
         if token is None:
             self.log("⚠️ Something else is running (or the game already is). Stop it before launching again.")
             return
@@ -449,7 +452,7 @@ class Launching:
                         raise RuntimeError("Launch cancelled while precompiling shaders.")
                 if auto_backup_folder:
                     try:
-                        backup = self.backup_saves("auto", auto_backup_folder)
+                        backup = self.backup_saves("auto", auto_backup_folder, backup_dir=token.get("backup_dir"))
                         if backup:
                             self.log(f"💾 Saves backed up before launch: {os.path.basename(backup)}")
                     except Exception as exc:

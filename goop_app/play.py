@@ -253,6 +253,10 @@ class PlayPage:
         handy.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(handy, text="Next up", text_color=TEXT, anchor="w",
                      font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).grid(row=0, column=0, sticky="w", pady=(0, 8))
+        # GTA VI's ports live here rather than in a main tab, since they're only about this game.
+        ctk.CTkButton(handy, text="Port status  ›", width=10, height=26, fg_color="transparent", hover_color=HOVER_BG,
+                      text_color=ACCENT, font=(UI_FONT, 12, "bold"),
+                      command=lambda: self.switch_view("🌐 Port Status")).grid(row=0, column=0, sticky="e", pady=(0, 8))
         if not hasattr(self, "_icon_zoom"):
             try:
                 scale = ctk.ScalingTracker.get_window_scaling(self)
@@ -732,7 +736,7 @@ class PlayPage:
                     pass  # an old backup pruned while we looked
             self._backup_scan = (stamp, max(times, default=None))
         newest = self._backup_scan[1]
-        items = self.benchmark_history_items or []
+        items = [item for item in self.benchmark_history_items or [] if (item.get("game") or "gta") == "gta"]
         last = dict(items[0]) if items else None
         insights = []
         if last is not None:

@@ -3,6 +3,7 @@ import customtkinter as ctk
 import glob
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -35,11 +36,19 @@ from goop_app.common import (
     WARNING,
 )
 from goop_app.system import IS_WINDOWS, user_data_dir
+from goop_app import library
 
 
 class ModsAndSaves:
     def _game_related_roots(self):
-        roots = [APP_ROOT, PORTS_DIR, RUNNERS_DIR, os.path.expanduser("~/.local/share/larp"),
+        roots = []
+        game = self._active_library_game()
+        if game is not None:
+            # The picked Library game's own folder and Proton folder come first (Browse starts there).
+            roots += [self.active_game_folder(), library.prefix_for(game)]
+            if game.get("steam_appid"):
+                roots += [os.path.join(lib, "steamapps", "compatdata", game["steam_appid"]) for lib in library.steam_library_dirs()]
+        roots += [APP_ROOT, PORTS_DIR, RUNNERS_DIR, os.path.expanduser("~/.local/share/larp"),
                  os.path.expanduser("~/.local/share/GoopLauncher")]
         for entry_name in ("game_folder_entry", "path_entry", "wineprefix_entry"):
             entry = getattr(self, entry_name, None)
@@ -63,7 +72,7 @@ class ModsAndSaves:
 
     def _is_game_related_folder(self, folder):
         """True when folder is inside a game/port/prefix/Goop folder, or its own path
-        (below your home folder) names GTA VI, Rockstar or a known port."""
+        (below your home folder) names GTA VI, Rockstar, a known port or the picked Library game."""
         folder = os.path.abspath(os.path.expanduser(folder))
         home = os.path.abspath(os.path.expanduser("~"))
         if folder in self._personal_folders():
@@ -78,7 +87,13 @@ class ModsAndSaves:
         if any("drive_c" == part.casefold() for part in parts):
             return True  # Somewhere inside a Wine/Proton prefix.
         compact = [part.casefold().replace(" ", "").replace("_", "").replace("-", "") for part in parts]
-        return any(marker.replace(" ", "") in part for part in compact for marker in self.GAME_PATH_MARKERS)
+        markers = list(self.GAME_PATH_MARKERS)
+        game = self._active_library_game()
+        if game is not None:
+            name = re.sub(r"[^a-z0-9]", "", game["name"].casefold())
+            if len(name) >= 4:
+                markers.append(name)
+        return any(marker.replace(" ", "") in part for part in compact for marker in markers)
 
     # ==================== VIEW: MODS ====================
     MOD_SCAN_FILE_LIMIT = 20000
@@ -98,6 +113,7 @@ class ModsAndSaves:
         ).grid(row=1, column=0, sticky="w", pady=(2, 0))
         actions = ctk.CTkFrame(header, fg_color="transparent")
         actions.grid(row=0, column=1, rowspan=2, sticky="e")
+        self.game_picker(actions).pack(side="left", padx=(0, 12))
         ctk.CTkButton(actions, text="Add folder", width=110, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=lambda: self.add_mods(folder=True)).pack(side="left", padx=(0, 8))
         ctk.CTkButton(actions, text="+  Add mod files", width=150, height=40, fg_color=ACCENT, text_color=BLACK, hover_color=ACCENT_HOVER,
@@ -266,7 +282,7 @@ class ModsAndSaves:
         return switched_on, switched_off, missing, problems
 
     def _browse_mods_folder(self):
-        self._browse_game_folder_into(self.mods_path_entry, "Choose your GTA VI mods folder")
+        self._browse_game_folder_into(self.mods_path_entry, f"Choose the mods folder for {self.active_game_var.get()}")
         self.refresh_mods()
 
     def _browse_game_folder_into(self, entry, title):
@@ -276,9 +292,11 @@ class ModsAndSaves:
         if not chosen:
             return False
         if not self._is_game_related_folder(chosen):
+            name = self.active_game_var.get()
             messagebox.showwarning(
-                "Not a GTA VI folder",
-                f"{chosen} isn't part of GTA VI, a port, {'' if IS_WINDOWS else 'a Wine prefix '}or Goop.\n\n"
+                f"Not a {name} folder",
+                (f"{chosen} isn't part of GTA VI, a port, {'' if IS_WINDOWS else 'a Wine prefix '}or Goop.\n\n" if self.is_gta_active() else
+                 f"{chosen} isn't inside {name}'s folder or its Proton folder, and its path doesn't name the game.\n\n") +
                 "Goop only manages saves and mods inside game folders, so it never touches unrelated files.",
             )
             return False
@@ -294,12 +312,12 @@ class ModsAndSaves:
             return None, "Choose your mods folder first."
         folder = os.path.abspath(os.path.expanduser(raw))
         home = os.path.abspath(os.path.expanduser("~"))
-        game_dir = os.path.abspath(os.path.expanduser(self.game_folder_entry.get().strip())) if self.game_folder_entry.get().strip() else ""
+        game_dir = self.active_game_folder()
         if folder in {"/", home} or folder == game_dir or os.path.isfile(os.path.join(folder, "game_scarlett_master.exe")):
             # Switching mods off moves items; never do that in home, / or the game's own folder.
             return None, "Use a dedicated mods folder, not your home folder, / or the main game folder."
         if not self._is_game_related_folder(folder):
-            return None, (f"{folder} isn't part of GTA VI, a port or Goop. Choose the mods folder inside your game "
+            return None, (f"{folder} isn't part of {self.active_game_var.get()}{', a port' if self.is_gta_active() else ''} or Goop. Choose the mods folder inside your game "
                           "or port folder (for example …/mods) so Goop never touches unrelated files.")
         disabled = os.path.join(os.path.dirname(folder), os.path.basename(folder) + " (disabled)")
         return folder, disabled
@@ -561,7 +579,8 @@ class ModsAndSaves:
 
     def build_saves_view(self, view):
         """Setup > Saves: the game's save folder, recent saves and backups."""
-        actions = self.section_header(view, "Saves", "Your progress, backed up.")
+        actions = self.section_header(view, "Saves", "Your progress, backed up. Pick the game first.")
+        self.game_picker(actions).pack(side="left", padx=(0, 12))
         ctk.CTkButton(actions, text="Open folder", width=110, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=self._open_goop_saves_folder).pack(side="left", padx=(0, 8))
         self.backup_now_btn = ctk.CTkButton(actions, text="Back up now", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
@@ -597,9 +616,36 @@ class ModsAndSaves:
         self.backups_list.grid_columnconfigure(1, weight=1)
         self._saves_busy = False
 
+    def _find_library_save_folder(self, game):
+        """Find for a Library game: look in its Proton folder, Steam Cloud and the usual places."""
+        def worker():
+            candidates = library.find_save_candidates(game)
+
+            def done():
+                if self._active_library_game() is not game:
+                    return  # the player picked another game meanwhile
+                if not candidates:
+                    messagebox.showinfo(
+                        "No save folder found yet",
+                        f"Goop didn't find a save folder for {game['name']}. Games usually make it the first time they save. "
+                        "Play once and try again, or use Browse.")
+                    return
+                self.save_path_entry.delete(0, "end")
+                self.save_path_entry.insert(0, candidates[0])
+                self._stash_active_paths()
+                self.log(f"💾 Found the save folder of {game['name']}: {candidates[0]}")
+                for other in candidates[1:4]:
+                    self.log(f"   Also found: {other}")
+                self.refresh_saves()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
     def _browse_save_folder(self):
-        if self._browse_game_folder_into(self.save_path_entry, "Choose your GTA VI save folder"):
-            self._update_saves_link(self._save_dir())
+        if self._browse_game_folder_into(self.save_path_entry, f"Choose the save folder for {self.active_game_var.get()}"):
+            if self.is_gta_active():
+                self._update_saves_link(self._save_dir())
+            else:
+                self._stash_active_paths()
         self.refresh_saves()
 
     SAVE_FOLDER_NAMES = ("gtavi", "gta6", "grandtheftautovi")
@@ -660,6 +706,9 @@ class ModsAndSaves:
         return found
 
     def find_save_folder(self):
+        game = self._active_library_game()
+        if game is not None:
+            return self._find_library_save_folder(game)
         candidates = self._find_save_folder_candidates()
         if not candidates:
             messagebox.showinfo(
@@ -687,7 +736,7 @@ class ModsAndSaves:
     def _save_dir_status(self):
         raw = self.save_path_entry.get().strip()
         if not raw:
-            return None, "Click Find automatically, or Browse to your GTA VI save folder."
+            return None, f"Click Find, or Browse to the save folder of {self.active_game_var.get()}."
         folder = os.path.abspath(os.path.expanduser(raw))
         goop_saves = os.path.realpath(GOOP_SAVES_DIR)
         real = os.path.realpath(folder)
@@ -696,6 +745,9 @@ class ModsAndSaves:
             return None, ("That's Goop's own Saves folder, not the game's save folder. "
                           "Click Find automatically, or Browse to the GTA VI save folder"
                           + (" inside your port's folder." if IS_WINDOWS else " inside your Wine prefix."))
+        if not self._is_game_related_folder(folder) and not self.is_gta_active():
+            return None, (f"{folder} isn't inside {self.active_game_var.get()}'s folder or its Proton folder. "
+                          "Goop only backs up saves inside the game's own folders. Click Find or Browse to fix it.")
         if not self._is_game_related_folder(folder):
             return None, (f"{folder} isn't a GTA VI save folder. Goop only backs up and lists saves inside the game, "
                           + ("a port or Goop." if IS_WINDOWS else "a port, a Wine prefix or Goop.")
@@ -704,11 +756,17 @@ class ModsAndSaves:
 
     BACKUP_NOTE_MAX = 60  # characters
 
-    def backup_saves(self, kind="manual", folder=None, note=""):
+    def backup_saves(self, kind="manual", folder=None, note="", backup_dir=None):
         """Zip the save folder. Returns the backup path, or None when there is nothing to back up.
-        A note is kept as the zip's comment. Safe to call from a worker thread (it touches no widgets)."""
-        folder = folder or self._save_dir()
-        if not folder or not os.path.isdir(folder) or not self._is_game_related_folder(folder):
+        A note is kept as the zip's comment. Safe to call from a worker thread (it touches no widgets).
+        A launch passes the folder it checked at Play and that game's backup_dir, so picking another
+        game on the Saves page meanwhile can't send the backups to the wrong place."""
+        if backup_dir is None:
+            folder = folder or self._save_dir()
+            if folder and not self._is_game_related_folder(folder):
+                return None
+        backup_dir = backup_dir or self.SAVE_BACKUP_DIR
+        if not folder or not os.path.isdir(folder):
             return None
         files, total = [], 0
         for current, dirs, names in os.walk(folder):
@@ -726,13 +784,13 @@ class ModsAndSaves:
                 files.append(path)
         if not files:
             return None
-        os.makedirs(self.SAVE_BACKUP_DIR, mode=0o700, exist_ok=True)
+        os.makedirs(backup_dir, mode=0o700, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        final = os.path.join(self.SAVE_BACKUP_DIR, f"{kind}-{stamp}.zip")
+        final = os.path.join(backup_dir, f"{kind}-{stamp}.zip")
         counter = 1
         while os.path.exists(final):
             counter += 1
-            final = os.path.join(self.SAVE_BACKUP_DIR, f"{kind}-{stamp}-{counter}.zip")
+            final = os.path.join(backup_dir, f"{kind}-{stamp}-{counter}.zip")
         temp = final + ".part"
         try:
             skipped = []
@@ -764,7 +822,7 @@ class ModsAndSaves:
                     return os.path.getmtime(path), path
                 except OSError:
                     return 0.0, path
-            autos = sorted(glob.glob(os.path.join(self.SAVE_BACKUP_DIR, f"{kind}-*.zip")), key=age)
+            autos = sorted(glob.glob(os.path.join(backup_dir, f"{kind}-*.zip")), key=age)
             for old in autos[:-kept]:
                 try:
                     os.remove(old)
@@ -813,7 +871,7 @@ class ModsAndSaves:
         with self.operation_lock:
             playing = self.active_operation is not None and self.active_operation.get("kind") == "launch"
         if playing:
-            messagebox.showwarning("Game is running", "Close GTA VI before restoring saves.")
+            messagebox.showwarning("Game is running", "Close the game before restoring saves.")
             return
         if not messagebox.askyesno(
             "Restore this backup?",

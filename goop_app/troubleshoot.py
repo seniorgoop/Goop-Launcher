@@ -397,7 +397,7 @@ class Troubleshoot:
             "Install wireplumber so Goop can help diagnose sound problems.")
         if inputs.get("gamemode"):
             add("ok" if shutil.which("gamemoderun") else "fail", "GameMode", "gamemoderun found" if shutil.which("gamemoderun") else "Turned on, but gamemoderun is missing",
-                "Install it (sudo dnf install gamemode) or turn it off in Settings → Launch.")
+                "Install it (sudo dnf install gamemode) or turn it off in Settings → Playing.")
         if inputs.get("mangohud") and IS_WINDOWS:
             allowed = self._presentmon_allowed()
             add("ok" if allowed else "warn", "Frame recording (PresentMon)",
@@ -405,7 +405,7 @@ class Troubleshoot:
                 "Turn Measure every frame off and on in Settings → Launch, say yes to Windows' prompt, then sign out and back in.")
         if inputs.get("mangohud"):
             add("ok" if shutil.which("mangohud") else "fail", "MangoHud", "mangohud found" if shutil.which("mangohud") else "Turned on, but mangohud is missing",
-                "Install it (sudo dnf install mangohud) or turn it off in Settings → Launch.")
+                "Install it (sudo dnf install mangohud) or turn it off in Settings → Playing.")
         if IS_LINUX:
             ntsync_status, ntsync_detail, ntsync_fix = self._ntsync_check(inputs)
             add(ntsync_status, "Faster thread syncing (NTSYNC)", ntsync_detail, ntsync_fix)

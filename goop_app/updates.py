@@ -93,10 +93,14 @@ class Updates:
             else:
                 self.install_runner()  # git pull
 
+        gta_saves = os.path.abspath(os.path.expanduser(self.gta_path("save"))) if self.gta_path("save") else None
+
         def backup_then_install():
             """Keep a copy of the saves first, in case the new version treats them differently."""
             try:
-                backup = self.backup_saves("before-update", note=f"Before {update['port']} {update['version']}")
+                # GTA VI's saves, even if the Saves page shows another game right now.
+                backup = self.backup_saves("before-update", gta_saves, note=f"Before {update['port']} {update['version']}",
+                                           backup_dir=self.GTA_BACKUP_DIR) if gta_saves else None
                 if backup:
                     self.log(f"💾 Saves backed up before the update: {os.path.basename(backup)}")
             except Exception as exc:
@@ -129,7 +133,8 @@ class Updates:
         if count:
             self._goop_update_count = count
             self.log(f"⬆️ A Goop update is available ({count} new change{'s' if count != 1 else ''}). "
-                     "Click Update Goop on the GTA VI page.")
+                     "Click Update Goop on the Library page.")
+            self._ui_call(self.show_library_update)
             self._ui_call(lambda: self.status_version_label.configure(
                 text=f"Goop {GOOP_VERSION}  ·  update available"))
 

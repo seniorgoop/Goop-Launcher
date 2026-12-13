@@ -993,7 +993,9 @@ class Metrics:
             "started_at": session.get("started_at", "Unknown date"),
             "ended_at": session.get("ended_at", ""),
             "port": session.get("port", "Unknown port"),
-            "port_version": session.get("port_version") or config.get("runner_version") or "Unknown version",
+            "game": session.get("game", "gta"),  # "gta", or the Library game's id (its name is in "port")
+            "port_version": (session.get("port_version") or config.get("runner_version") or "Unknown version")
+                            if session.get("game", "gta") == "gta" else "",
             "profile": str(session.get("benchmark_profile") or "").strip(),
             "scenario": str(session.get("benchmark_scenario") or "").strip(),
             "warmup_seconds": warmup,

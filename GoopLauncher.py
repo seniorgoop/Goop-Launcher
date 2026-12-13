@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from goop_app.play import PlayPage  # noqa: E402
 from goop_app.library_page import LibraryPage  # noqa: E402
+from goop_app.game_context import GameContext  # noqa: E402
 from goop_app.shaders import Shaders  # noqa: E402
 from goop_app.setup import SetupPage  # noqa: E402
 from goop_app.banner import PlayBanner  # noqa: E402
@@ -79,13 +80,14 @@ from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
 from goop_app.system import link_folder
 
 
-class GoopLauncher(LibraryPage, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
+class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
     def __init__(self):
         _install_goo_skin()
         _install_auto_scrollbars()
         super().__init__()
         _resolve_fonts(self)
         _install_pixel_text()
+        self._init_game_context()
 
         self.title("Goop Launcher")
         self.geometry("1240x860")
@@ -179,7 +181,6 @@ class GoopLauncher(LibraryPage, PlayPage, Shaders, SetupPage, PlayBanner, Perfor
             ("🏠 Dashboard", "GTA VI"),
             ("📊 Performance", "Performance"),
             ("🧩 Mods", "Mods"),
-            ("🌐 Port Status", "Ports"),
         ]
         for view_name, label in nav_items:
             btn = ctk.CTkButton(
@@ -430,6 +431,8 @@ class GoopLauncher(LibraryPage, PlayPage, Shaders, SetupPage, PlayBanner, Perfor
                 candidates = []
 
             def apply():
+                if not self.is_gta_active():
+                    return  # the Saves page shows another game; GTA VI is checked again next time
                 current = self._save_dir()
                 if (current is None or not os.path.isdir(current)) and candidates:
                     self.save_path_entry.delete(0, "end")
@@ -457,15 +460,17 @@ class GoopLauncher(LibraryPage, PlayPage, Shaders, SetupPage, PlayBanner, Perfor
             self.log(f"⚠️ Could not create the Game Saves shortcut: {result}")
 
     def _use_goop_mods_folder(self):
+        folder = self.default_mods_folder()
         self.mods_path_entry.delete(0, "end")
-        self.mods_path_entry.insert(0, GOOP_MODS_DIR)
-        os.makedirs(GOOP_MODS_DIR, exist_ok=True)
-        self.save_config()
+        self.mods_path_entry.insert(0, folder)
+        os.makedirs(folder, exist_ok=True)
+        self._stash_active_paths() if not self.is_gta_active() else self.save_config()
         self.refresh_mods()
 
     def _open_goop_saves_folder(self):
         os.makedirs(GOOP_SAVES_DIR, exist_ok=True)
-        self._update_saves_link(self._save_dir())
+        if self.is_gta_active():
+            self._update_saves_link(self._save_dir())
         self._open_with_desktop(GOOP_SAVES_DIR)
 
     # ---------- Mouse-wheel scrolling ----------
@@ -596,7 +601,7 @@ class GoopLauncher(LibraryPage, PlayPage, Shaders, SetupPage, PlayBanner, Perfor
             token = self.active_operation
         if token is not None:
             kind = token.get("kind", "task")
-            what = "GTA VI is still running" if kind == "launch" else f"A {kind} is still running"
+            what = "A game is still running" if kind == "launch" else f"A {kind} is still running"
             try:
                 if not messagebox.askyesno("Exit Goop Launcher", f"{what}.\n\nStop it and exit?"):
                     return
@@ -671,8 +676,8 @@ class GoopLauncher(LibraryPage, PlayPage, Shaders, SetupPage, PlayBanner, Perfor
                 print(f"Could not restart Goop Launcher: {exc}", file=sys.stderr)
 
     def _install_shortcuts(self):
-        """Ctrl+1–5 switch tabs, Ctrl+, opens Settings, Ctrl+L shows the activity log."""
-        tabs = ("📚 Library", "🏠 Dashboard", "📊 Performance", "🧩 Mods", "🌐 Port Status")
+        """Ctrl+1–4 switch tabs, Ctrl+, opens Settings, Ctrl+L shows the activity log."""
+        tabs = ("📚 Library", "🏠 Dashboard", "📊 Performance", "🧩 Mods")
         for number, view in enumerate(tabs, start=1):
             self.bind_all(f"<Control-Key-{number}>", lambda _e, v=view: self.switch_view(v))
         self.bind_all("<Control-comma>", lambda _e: self.switch_view("🧰 Setup"))
@@ -928,7 +933,7 @@ class GoopLauncher(LibraryPage, PlayPage, Shaders, SetupPage, PlayBanner, Perfor
         if name in self.SETUP_SECTION_ALIASES:
             name, section = "🧰 Setup", section or self.SETUP_SECTION_ALIASES[name]
         if name == "🧰 Setup" and hasattr(self, "setup_sections"):
-            self.show_setup_section(section or self._setup_section or "game")
+            self.show_setup_section(section or self._setup_section or ("game" if not self.setup_complete else "playing"))
         for btn_name, btn in self.nav_buttons.items():
             # Active tab: raised pill with bright text (Epic-style); others stay flat.
             btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == name else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
