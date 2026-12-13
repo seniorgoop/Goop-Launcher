@@ -286,6 +286,8 @@ If `config.json` ever gets corrupted, Goop keeps a copy as `config.json.broken` 
 
 You can use all of Goop with a gamepad (Xbox, PlayStation, 8BitDo and most others). Press any button and a highlight appears. Move it around like on a console. Text boxes open an on-screen keyboard, menus open a list, and Browse opens a folder browser. Goop only listens while it is the window in front, so it never gets in the way of the game. Move the mouse and the highlight goes away.
 
+On Windows, Goop reads controllers through XInput, so Xbox controllers work right away. A PlayStation or other controller works once Steam Input (with Steam open) or DS4Windows makes it look like an Xbox one.
+
 <img src="docs/screenshots/controller.png" alt="The controller highlight on the Play page, with button hints next to Settings" width="640">
 
 | Button | Action |

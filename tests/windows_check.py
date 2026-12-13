@@ -129,6 +129,18 @@ def run_checks():
             screenshot(f"page-{index}")
         except Exception:
             errors.append(f"page {view}\n" + traceback.format_exc())
+    # The page loop above takes well over the 1 s Goop waits before it starts watching for pads.
+    import ctypes
+    import threading
+    try:
+        ctypes.WinDLL("xinput1_4.dll")
+        xinput_dll = "xinput1_4.dll"
+    except OSError:
+        xinput_dll = ""
+    reader = [t for t in threading.enumerate() if getattr(t, "_target", None) == app._xinput_scan_loop]
+    check("controller: XInput loads and Goop watches for pads",
+          xinput_dll and reader and reader[0].is_alive() and app._gamepads == {},
+          f"dll={xinput_dll or 'missing'} reader={'running' if reader else 'not running'} pads={app._gamepads}")
     for key in ("port", "launch", "saves", "look", "troubleshoot"):
         try:
             app.switch_view("🧰 Setup", key)

@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from goop_app import common  # noqa: E402
 from goop_app.metrics import Metrics  # noqa: E402
 from goop_app.updates import Updates  # noqa: E402
+from goop_app.controller import Controller  # noqa: E402
 
 
 class TestMangohudNumber(unittest.TestCase):
@@ -256,6 +257,82 @@ class TestUpdatesCheckLarpUpdate(unittest.TestCase):
         fake = self._make_fake("v1.3.0", http_json_func=raise_os)
         Updates._check_larp_update(fake, "v1.1.12", "stable")
         self.assertFalse(hasattr(fake, "_port_update"))
+
+
+class TestXInput(unittest.TestCase):
+    """The Windows controller reader, fed by a fake XInput that plays back pad states."""
+
+    def run_frames(self, frames):
+        import ctypes
+        calls = []
+
+        class FakePad(Controller):
+            closing = False
+            _gamepads = {}
+
+            def _ui_call(self, func):
+                func()
+
+            def log(self, text):
+                calls.append(("log", text))
+                self.closing = True  # an unplugged slot is only checked again after 3 s: stop here
+
+            def _gamepad_connected(self, name):
+                calls.append(("connected", name))
+
+            def _gamepad_button(self, code):
+                calls.append(("button", code))
+
+            def _gamepad_axis(self, code, direction):
+                calls.append(("axis", code, direction))
+
+        pad = FakePad.__new__(FakePad)
+        pad._gamepads = {}
+        frames = list(frames)
+
+        def get_state(slot, state_ref):
+            if slot != 0:
+                return 1167  # ERROR_DEVICE_NOT_CONNECTED
+            if not frames:
+                pad.closing = True
+                return 1167
+            frame = frames.pop(0)
+            if frame is None:
+                return 1167
+            gamepad = state_ref._obj.Gamepad
+            gamepad.wButtons, gamepad.sThumbLX, gamepad.sThumbLY = frame
+            return 0
+
+        fake_dll = types.SimpleNamespace(XInputGetState=get_state)
+        had = hasattr(ctypes, "WinDLL")
+        old = getattr(ctypes, "WinDLL", None)
+        ctypes.WinDLL = lambda name: fake_dll
+        try:
+            pad._xinput_scan_loop()
+        finally:
+            if had:
+                ctypes.WinDLL = old
+            else:
+                del ctypes.WinDLL
+        return calls
+
+    def test_press_move_and_unplug(self):
+        calls = self.run_frames([
+            (0x1000, 0, 0),       # connect with A already held: not a press
+            (0, 0, 0),            # A released
+            (0x1000, 0, 0),       # A pressed
+            (0x1000, 0, 32767),   # left stick pushed up
+            (0x0008, 0, 0),       # stick back, D-pad right, A released
+            None,                 # unplugged
+        ])
+        self.assertEqual(calls, [
+            ("connected", "Xbox controller 1"),
+            ("button", Controller.PAD_A),
+            ("axis", 0x01, -1),
+            ("axis", 0x10, 1),
+            ("axis", 0x01, 0),
+            ("log", "🎮 Xbox controller 1 disconnected."),
+        ])
 
 
 if __name__ == "__main__":

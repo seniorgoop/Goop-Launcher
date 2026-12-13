@@ -3,7 +3,6 @@ import customtkinter as ctk
 import fnmatch
 import glob
 import os
-import sys
 import threading
 import time
 import tkinter
@@ -26,7 +25,7 @@ from goop_app.common import (
     UI_FONT,
     WARNING,
 )
-from goop_app.system import IS_LINUX
+from goop_app.system import IS_LINUX, IS_WINDOWS
 
 
 class Controller:
@@ -110,7 +109,7 @@ class Controller:
 
     # ---------- Controller ----------
     # A gamepad can drive all of Goop from the couch (see "Controller: a highlight" below).
-    # It reads Linux's joystick devices (/dev/input/js*) and only listens while Goop is the
+    # It reads Linux's joystick devices (/dev/input/js*), or XInput on Windows, and only listens while Goop is the
     # window in front, so the game never shares the pad with it.
     GAMEPAD_PAGES = ("🏠 Dashboard", "📊 Performance", "🧩 Mods", "🌐 Port Status", "🧰 Setup")
     # Linux key codes of gamepad buttons (input-event-codes.h).
@@ -118,10 +117,11 @@ class Controller:
     JSIOCGAXMAP, JSIOCGBTNMAP = 0x80406A32, 0x84006A34
 
     def _start_gamepad_watch(self):
-        if not sys.platform.startswith("linux") or getattr(self, "_gamepads", None) is not None:
+        if not (IS_LINUX or IS_WINDOWS) or getattr(self, "_gamepads", None) is not None:
             return
-        self._gamepads = {}  # device path -> name, while it is open
-        threading.Thread(target=self._gamepad_scan_loop, daemon=True).start()
+        self._gamepads = {}  # device path (Linux) or XInput slot (Windows) -> name, while it is open
+        loop = self._xinput_scan_loop if IS_WINDOWS else self._gamepad_scan_loop
+        threading.Thread(target=loop, daemon=True).start()
 
     def _gamepad_scan_loop(self):
         """Look for newly plugged-in controllers every few seconds. Worker thread."""
@@ -164,6 +164,81 @@ class Controller:
         self._gamepads[path] = name
         self._ui_call(lambda: self._gamepad_connected(name))
         threading.Thread(target=self._gamepad_read_loop, args=(path, handle, bytes(axes), button_codes), daemon=True).start()
+
+    # Windows: XInput (Xbox pads, and others through Steam Input or DS4Windows), polled.
+    XINPUT_BUTTONS = {0x1000: "PAD_A", 0x2000: "PAD_B", 0x4000: "PAD_X", 0x8000: "PAD_Y",
+                      0x0100: "PAD_LB", 0x0200: "PAD_RB", 0x0020: "PAD_BACK", 0x0010: "PAD_START"}
+
+    @staticmethod
+    def _xinput_axes(pad):
+        """The XInput state as the Linux axis codes above: -1, 0 or 1 each (down and right are 1)."""
+        def stick(value):
+            return -1 if value < -20000 else (1 if value > 20000 else 0)
+        buttons = pad.wButtons
+        return {
+            0x10: -1 if buttons & 0x0004 else (1 if buttons & 0x0008 else 0),  # D-pad left / right
+            0x11: -1 if buttons & 0x0001 else (1 if buttons & 0x0002 else 0),  # D-pad up / down
+            0x00: stick(pad.sThumbLX), 0x01: stick(-pad.sThumbLY),  # XInput's y points up
+            0x03: stick(pad.sThumbRX), 0x04: stick(-pad.sThumbRY),
+        }
+
+    def _xinput_scan_loop(self):
+        """Poll the four XInput slots. Worker thread."""
+        import ctypes
+        xinput = None
+        for dll in ("xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"):
+            try:
+                xinput = ctypes.WinDLL(dll)
+                break
+            except OSError:
+                continue
+        if xinput is None:
+            return
+
+        class XINPUT_GAMEPAD(ctypes.Structure):
+            _fields_ = [("wButtons", ctypes.c_ushort), ("bLeftTrigger", ctypes.c_ubyte),
+                        ("bRightTrigger", ctypes.c_ubyte), ("sThumbLX", ctypes.c_short),
+                        ("sThumbLY", ctypes.c_short), ("sThumbRX", ctypes.c_short), ("sThumbRY", ctypes.c_short)]
+
+        class XINPUT_STATE(ctypes.Structure):
+            _fields_ = [("dwPacketNumber", ctypes.c_uint), ("Gamepad", XINPUT_GAMEPAD)]
+
+        get_state = xinput.XInputGetState
+        get_state.argtypes = (ctypes.c_uint, ctypes.POINTER(XINPUT_STATE))
+        get_state.restype = ctypes.c_uint
+        button_codes = {bit: getattr(self, name) for bit, name in self.XINPUT_BUTTONS.items()}
+        last = {}        # slot -> (buttons, axes) while connected
+        next_check = {}  # slot -> when to look at an empty slot again (that call is slow)
+        state = XINPUT_STATE()
+        while not self.closing:
+            now = time.monotonic()
+            for slot in range(4):
+                if slot not in last and now < next_check.get(slot, 0):
+                    continue
+                if get_state(slot, ctypes.byref(state)) != 0:
+                    next_check[slot] = now + 3
+                    if slot in last:
+                        del last[slot]
+                        name = self._gamepads.pop(slot, None)
+                        if name and not self.closing:
+                            self._ui_call(lambda n=name: self.log(f"🎮 {n} disconnected."))
+                    continue
+                buttons, axes = state.Gamepad.wButtons, self._xinput_axes(state.Gamepad)
+                if slot not in last:
+                    # Only record the state: buttons already held are not presses.
+                    name = f"Xbox controller {slot + 1}"
+                    self._gamepads[slot] = name
+                    self._ui_call(lambda n=name: self._gamepad_connected(n))
+                else:
+                    old_buttons, old_axes = last[slot]
+                    for bit, code in button_codes.items():
+                        if buttons & bit and not old_buttons & bit:
+                            self._ui_call(lambda c=code: self._gamepad_button(c))
+                    for code, direction in axes.items():
+                        if direction != old_axes[code]:  # releases (0) too, to stop the hold-repeat
+                            self._ui_call(lambda c=code, d=direction: self._gamepad_axis(c, d))
+                last[slot] = (buttons, axes)
+            time.sleep(0.016)
 
     def _gamepad_connected(self, name):
         if not getattr(self, "_gamepad_hint_shown", False):
