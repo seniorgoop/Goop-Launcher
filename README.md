@@ -164,6 +164,7 @@ Goop also runs on Windows 10 and 11, with ports made for Windows: LarpCity, Vodk
 | GameMode | **Run the game at high priority** |
 | Proton, Wine prefix, NTSYNC | Not needed: the game runs directly on Windows |
 | Shader precompiling | Not needed: your graphics driver keeps its own shader cache |
+| Desktop notifications | **Windows notifications**: when a port finishes installing while Goop is in the background, a Goop Launcher pop-up says it is ready |
 
 MangoHud's in-game FPS overlay has no Windows version Goop can start; the Steam overlay or your graphics driver's overlay (AMD Adrenalin, NVIDIA app) can show FPS instead. The Performance page shows graphics card temperature for NVIDIA cards only, because Windows doesn't report it for other cards.
 

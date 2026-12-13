@@ -1,11 +1,9 @@
 name: Windows test
 
-# Runs only when started by hand (Actions → Windows test → Run workflow) or on a push
-# to the windows-port branch, so it never uses Actions minutes on everyday pushes.
+# Runs only when started by hand (Actions → Windows test → Run workflow, or
+# `gh workflow run "Windows test" -r <branch>`), so it never uses Actions minutes on everyday pushes.
 on:
   workflow_dispatch:
-  push:
-    branches: [windows-port]
 
 jobs:
   windows:
