@@ -8,6 +8,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from goop_app import common  # noqa: E402
+# Errors the tests cause on purpose go to a throwaway file, not the real logs/hidden-errors.log.
+_ERRORS_DIR = tempfile.mkdtemp(prefix="goop-test-errors-")
+common.HIDDEN_ERRORS_FILE = os.path.join(_ERRORS_DIR, "hidden-errors.log")
 from goop_app.metrics import Metrics  # noqa: E402
 from goop_app.updates import Updates  # noqa: E402
 from goop_app.controller import Controller  # noqa: E402
@@ -482,4 +485,7 @@ class TestPresentMonCsv(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    try:
+        unittest.main()
+    finally:
+        shutil.rmtree(_ERRORS_DIR, ignore_errors=True)
