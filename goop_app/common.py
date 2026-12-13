@@ -225,6 +225,18 @@ LOG_FILE = os.path.join(LOG_DIR, "goop.log")
 _NOTED_ERRORS = set()
 HIDDEN_ERRORS_FILE = os.path.join(LOG_DIR, 'hidden-errors.log')
 
+class GitHubUnreachable(ConnectionError):
+    """GitHub couldn't be reached (offline, DNS, timeout). An OSError, so quiet retries catch it."""
+
+
+class GitHubHTTPError(RuntimeError):
+    """GitHub answered with an HTTP error; .code holds the status (404, 403, ...)."""
+
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
+
+
 def _note_error():
     """Note the error being handled in logs/hidden-errors.log, so problems Goop carries on from still leave a trace."""
     exc_type, exc_value, tb = sys.exc_info()

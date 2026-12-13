@@ -66,7 +66,8 @@ class Updates:
         try:
             local = subprocess.run(["git", "-C", folder, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10)
             remote = subprocess.run(["git", "-C", folder, "ls-remote", "origin", "HEAD"], capture_output=True, text=True, timeout=20,
-                                    env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+                                    stdin=subprocess.DEVNULL, env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="",
+                                                                       SSH_ASKPASS="", GIT_SSH_COMMAND="ssh -o BatchMode=yes"))
         except (OSError, subprocess.SubprocessError):
             return
         if remote.returncode != 0:

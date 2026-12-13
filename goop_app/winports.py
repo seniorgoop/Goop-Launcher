@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from goop_app.common import DOWNLOADS_DIR, GOOP_VERSION, PORTS_DIR, require_free_space
-from goop_app.common import SUCCESS
+from goop_app.common import SUCCESS, GitHubHTTPError
 
 
 class WindowsPorts:
@@ -280,7 +280,7 @@ class WindowsPorts:
         self.log("🔎 Checking FoxHound's latest release...")
         try:
             release = self._http_json(self.FOXHOUND_RELEASE_API)
-        except urllib.error.HTTPError as exc:
+        except GitHubHTTPError as exc:
             if exc.code != 404:  # 404: the repository has no release at all
                 raise
             release = None

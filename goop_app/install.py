@@ -34,6 +34,7 @@ from goop_app.system import IS_WINDOWS, windows_gpu_vendor
 from goop_app.system import OS_NAME
 from goop_app.system import user_data_dir
 from goop_app.common import LARP_PRESET, TEST_CHANNEL
+from goop_app.common import GitHubHTTPError, GitHubUnreachable
 
 
 class Installing:
@@ -220,10 +221,11 @@ class Installing:
                 when = ""
                 if reset and reset.isdigit():
                     when = " Try again after " + datetime.fromtimestamp(int(reset)).strftime("%H:%M") + "."
-                raise RuntimeError("GitHub's API rate limit for your network has been reached (60 requests per hour without sign-in)." + when) from None
-            raise RuntimeError(f"GitHub answered HTTP {exc.code} for {url}.") from None
-        except urllib.error.URLError as exc:
-            raise RuntimeError(f"Could not reach GitHub: {exc.reason}. Check your internet connection.") from None
+                raise GitHubHTTPError("GitHub's API rate limit for your network has been reached (60 requests per hour without sign-in)." + when,
+                                      exc.code) from None
+            raise GitHubHTTPError(f"GitHub answered HTTP {exc.code} for {url}.", exc.code) from None
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            raise GitHubUnreachable(f"Could not reach GitHub: {getattr(exc, 'reason', exc)}. Check your internet connection.") from None
 
     @staticmethod
     def _safe_extract_zip(archive_path, destination):
