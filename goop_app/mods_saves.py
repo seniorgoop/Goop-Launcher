@@ -143,7 +143,7 @@ class ModsAndSaves:
         if not self._is_game_related_folder(chosen):
             messagebox.showwarning(
                 "Not a GTA VI folder",
-                f"{chosen} isn't part of GTA VI, a port, a Wine prefix or Goop.\n\n"
+                f"{chosen} isn't part of GTA VI, a port, {'' if IS_WINDOWS else 'a Wine prefix '}or Goop.\n\n"
                 "Goop only manages saves and mods inside game folders, so it never touches unrelated files.",
             )
             return False
@@ -545,10 +545,12 @@ class ModsAndSaves:
         if real == goop_saves or os.path.commonpath([real, os.path.realpath(self.SAVE_BACKUP_DIR)]) == os.path.realpath(self.SAVE_BACKUP_DIR):
             # Backups live in here, so backing it up would zip the backups into themselves.
             return None, ("That's Goop's own Saves folder, not the game's save folder. "
-                          "Click Find automatically, or Browse to the GTA VI save folder inside your Wine prefix.")
+                          "Click Find automatically, or Browse to the GTA VI save folder"
+                          + (" inside your port's folder." if IS_WINDOWS else " inside your Wine prefix."))
         if not self._is_game_related_folder(folder):
             return None, (f"{folder} isn't a GTA VI save folder. Goop only backs up and lists saves inside the game, "
-                          "a port, a Wine prefix or Goop. Click Find automatically or Browse to fix it.")
+                          + ("a port or Goop." if IS_WINDOWS else "a port, a Wine prefix or Goop.")
+                          + " Click Find automatically or Browse to fix it.")
         return folder, None
 
     def backup_saves(self, kind="manual", folder=None):

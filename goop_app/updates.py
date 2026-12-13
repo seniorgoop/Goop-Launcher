@@ -5,6 +5,7 @@ import shlex
 import shutil
 import subprocess
 import threading
+from goop_app.system import IS_WINDOWS
 from goop_app.common import (
     _note_error,
     APP_ROOT,
@@ -130,6 +131,7 @@ class Updates:
             else:
                 detail = (result.stderr.strip().splitlines() or [""])[-1] if result is not None else error
                 self.log(f"❌ Couldn't update Goop automatically: {detail}\n"
-                         f"   Run this in a terminal instead: cd {shlex.quote(APP_ROOT)} && git pull")
+                         + (f'   Run this in PowerShell instead: git -C "{APP_ROOT}" pull' if IS_WINDOWS else
+                            f"   Run this in a terminal instead: cd {shlex.quote(APP_ROOT)} && git pull"))
 
         threading.Thread(target=worker, daemon=True).start()

@@ -595,7 +595,9 @@ COMPATIBILITY_KNOWLEDGE = [
         "severity": "Error",
         "details": "The Vulkan loader could not create an instance. This usually means no working Vulkan driver (ICD) is installed or visible to the game.",
         "actions": [
+            "Install the newest driver from your graphics card maker (AMD, NVIDIA or Intel) and restart the PC." if IS_WINDOWS else
             "Run `vulkaninfo --summary` in a terminal. If it also fails, install your GPU's Vulkan driver (Mesa/RADV for AMD, the proprietary driver for NVIDIA) and reboot.",
+            "On a PC with two graphics cards, set GTA VI to the one you expect in Windows Settings → Display → Graphics." if IS_WINDOWS else
             "On a multi-GPU system, confirm the GPU you expect is listed by vulkaninfo.",
         ],
     },
@@ -639,6 +641,7 @@ COMPATIBILITY_KNOWLEDGE = [
         "severity": "Error",
         "details": "Something tried to write a file but the target filesystem is out of space.",
         "actions": [
+            "Open This PC in File Explorer and check the free space on the drive holding the game and on C:." if IS_WINDOWS else
             "Run `df -h` and check the drives holding the game, the Wine prefix (~/.local/share) and ~/.cache.",
             "Free up space, then try again.",
         ],
@@ -662,7 +665,8 @@ COMPATIBILITY_KNOWLEDGE = [
         "details": "A program in the launch chain crashed. The cause is usually not visible from this line alone.",
         "actions": [
             "Look at the 30-50 log lines before the crash for the first real error.",
-            "Try a lighter graphics profile and an up-to-date Proton/driver; include the log when reporting it to the port's maintainers.",
+            "Try a lighter graphics profile and an up-to-date " + ("graphics driver" if IS_WINDOWS else "Proton/driver")
+            + "; include the log when reporting it to the port's maintainers.",
         ],
     },
 ]

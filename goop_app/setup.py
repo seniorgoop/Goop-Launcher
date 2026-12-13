@@ -124,6 +124,8 @@ class SetupPage:
 
     FOLDER_LABELS = ("Game", "Port", "Game saves", "Save backups", "Mods", "Wine prefix",
                      "Shader cache", "Play sessions", "Logs", "Goop")
+    if IS_WINDOWS:  # Wine prefixes and the shader cache are Linux things
+        FOLDER_LABELS = tuple(label for label in FOLDER_LABELS if label not in ("Wine prefix", "Shader cache"))
 
     def _folder_targets(self):
         """(label, path) for every folder worth opening; paths come from current settings."""
@@ -131,7 +133,7 @@ class SetupPage:
             raw = entry.get().strip()
             return os.path.abspath(os.path.expanduser(raw)) if raw else ""
         mods, _problem = self._mods_dirs()
-        return (  # Same order as FOLDER_LABELS.
+        return tuple(target for target in (  # Same order as FOLDER_LABELS.
             ("Game", entry_path(self.game_folder_entry)),
             ("Port", entry_path(self.path_entry)),
             ("Game saves", self._save_dir() or ""),
@@ -142,7 +144,7 @@ class SetupPage:
             ("Play sessions", self._benchmark_history_directory()),
             ("Logs", LOG_DIR),
             ("Goop", APP_ROOT),
-        )
+        ) if target[0] in self.FOLDER_LABELS)
 
     def _build_setup_folders(self, view):
         self.section_header(view, "Folders", "Everything Goop uses, one click away.")
@@ -168,7 +170,7 @@ class SetupPage:
         home = os.path.expanduser("~")
         for (label, path), (path_label, button) in zip(self._folder_targets(), self.folder_rows):
             exists = bool(path) and os.path.isdir(path)
-            shown = ("~" + path[len(home):]) if path.startswith(home + os.sep) else path
+            shown = ("~" + path[len(home):]) if path.startswith(home + os.sep) and not IS_WINDOWS else path
             if len(shown) > 70:
                 shown = shown[:30] + "…" + shown[-39:]
             path_label.configure(text=shown if exists else (f"{shown} (not created yet)" if path else "Not set"),

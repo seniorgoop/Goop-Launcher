@@ -818,7 +818,8 @@ class Installing:
         if not url or not re.match(r"^https://", url, re.IGNORECASE):
             raise RuntimeError("Enter an HTTPS Git repository URL first.")
         if not shutil.which("git"):
-            raise RuntimeError("Git is required. Install it (sudo dnf install git), then try again.")
+            raise RuntimeError("Git is required. Install Git for Windows from git-scm.com, then restart Goop." if IS_WINDOWS else
+                               "Git is required. Install it (sudo dnf install git), then try again.")
         name = url.rstrip("/").split("/")[-1].split("?")[0].removesuffix(".git")
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", name) or "CustomPort"
         folder = os.path.join(PORTS_DIR, name)
@@ -1278,7 +1279,8 @@ class Installing:
         )
         self.runner_status.configure(text="🚀 Starting GTA VI…", text_color=WARNING)
         self.log(f"🚀 Launching via {launch_mode}: {shlex.join(command)}")
-        self.log(f"📁 WINEPREFIX: {prefix}")
+        if not IS_WINDOWS:  # the game runs directly on Windows, with no Wine prefix
+            self.log(f"📁 WINEPREFIX: {prefix}")
         if launch_mode == "UMU / Proton":
             self.log(f"🧩 UMU GAMEID: {gameid} | Proton: {proton}")
         if gamemode_enabled:
@@ -1289,7 +1291,7 @@ class Installing:
 
         auto_backup_folder = self._save_dir() if self.auto_backup_var.get() else None  # None if not a game folder
         shader_env = self._apply_shader_launch_env(env, user_env)
-        if shader_env:
+        if shader_env and not IS_WINDOWS:  # the graphics driver keeps its own cache on Windows
             self.log("🧱 Shader cache: " + ("dedicated GTA VI cache" if "MESA_SHADER_CACHE_DIR" in shader_env else "system default")
                      + (" · recording shaders with Fossilize" if "FOSSILIZE_DUMP_PATH" in shader_env else ""))
         precompile_files = self._pending_recordings() if (self.shader_auto_var.get() and self._find_fossilize_replay()) else []
@@ -1446,19 +1448,27 @@ class Installing:
         threading.Thread(target=worker, daemon=True).start()
 
     def check_deps(self):
-        self.log("🔍 Checking GTA VI port dependencies on this Linux system...")
+        self.log(f"🔍 Checking GTA VI port dependencies on this {OS_NAME} system...")
         checks = [
             ("git", "Downloading and updating ports"),
             ("cargo", "Building Rust-based ports"),
             ("rustup", "Rust toolchain management"),
-            ("wine", "Direct Wine launch backend"),
-            ("wineboot", "Wine prefix initialization"),
-            ("umu-run", "Recommended Proton launch backend"),
+        ]
+        if not IS_WINDOWS:  # Windows runs the game directly, with no Wine, Proton, GameMode or MangoHud
+            checks += [
+                ("wine", "Direct Wine launch backend"),
+                ("wineboot", "Wine prefix initialization"),
+                ("umu-run", "Recommended Proton launch backend"),
+            ]
+        checks += [
             ("pwsh", "PowerShell-based port wrappers"),
             ("vulkaninfo", "Vulkan diagnostics"),
-            ("gamemoderun", "Optional GameMode integration"),
-            ("mangohud", "Optional performance overlay"),
         ]
+        if not IS_WINDOWS:
+            checks += [
+                ("gamemoderun", "Optional GameMode integration"),
+                ("mangohud", "Optional performance overlay"),
+            ]
         for command, purpose in checks:
             location = shutil.which(command)
             if location:

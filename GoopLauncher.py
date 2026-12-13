@@ -4,6 +4,7 @@ import sys
 # Goop's code lives in goop_app/ next to this file.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from goop_app.system import IS_WINDOWS  # noqa: E402
 from goop_app.play import PlayPage  # noqa: E402
 from goop_app.shaders import Shaders  # noqa: E402
 from goop_app.setup import SetupPage  # noqa: E402
@@ -334,8 +335,9 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         GOOP_SAVES_DIR: (
             "Goop Launcher - Saves\n"
             "=====================\n\n"
-            "Game Saves  -> a shortcut to GTA VI's real save folder inside your Wine prefix.\n"
-            "               Goop finds it for you and re-checks every time the game closes.\n"
+            "Game Saves  -> a shortcut to GTA VI's real save folder"
+            + (" inside your port's folder.\n" if IS_WINDOWS else " inside your Wine prefix.\n")
+            + "               Goop finds it for you and re-checks every time the game closes.\n"
             "               It appears after the game has saved at least once.\n"
             "Backups     -> zip backups of your saves (made automatically each time you press Play,\n"
             "               and whenever you click 'Back up now'). Restore them from Settings → Saves in Goop.\n"
