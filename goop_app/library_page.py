@@ -36,6 +36,7 @@ from goop_app.system import IS_LINUX, IS_WINDOWS, new_group_kwargs, open_path
 from goop_app.system import create_windows_shortcut, windowless_python
 from goop_app.common import APP_ROOT, GOOP_SCRIPT
 from goop_app import library
+from goop_app.goo import cover_goo_frames
 
 
 class LibraryPage:
@@ -839,12 +840,62 @@ class LibraryPage:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _bind_cover_hover(self, frame, data):
+        frame._cover_data = data
+        frame._cover_frames = None
+        frame._cover_step = 0
+        frame._cover_target = 0
+        frame._cover_job = None
+
+        def _on_enter(event):
+            frame._cover_target = 6  # cover_goo_frames' last step
+            if frame._cover_job is None:
+                self._animate_cover(frame)
+
+        def _on_leave(event):
+            frame._cover_target = 0
+            if frame._cover_job is None:
+                self._animate_cover(frame)
+
+        frame.cover.bind("<Enter>", _on_enter, add="+")
+        frame.cover.bind("<Leave>", _on_leave, add="+")
+
+    def _animate_cover(self, frame):
+        if frame._cover_frames is None:
+            try:
+                img = Image.open(io.BytesIO(base64.b64decode(frame._cover_data))).convert("RGB")
+                frames = cover_goo_frames(img, ACCENT, seed=zlib.crc32(frame._cover_data[:64]))
+                photo_frames = []
+                for f in frames:
+                    buf = io.BytesIO()
+                    f.save(buf, format="PNG")
+                    photo_frames.append(tkinter.PhotoImage(data=base64.b64encode(buf.getvalue())))
+                frame._cover_frames = photo_frames
+            except Exception:
+                _note_error()
+                return
+
+        frame._cover_job = None
+        if not frame.winfo_exists():
+            return
+
+        if frame._cover_step < frame._cover_target:
+            frame._cover_step += 1
+        elif frame._cover_step > frame._cover_target:
+            frame._cover_step -= 1
+
+        frame.cover.configure(image=frame._cover_frames[frame._cover_step])
+
+        if frame._cover_step != frame._cover_target:
+            frame._cover_job = frame.after(30, self._animate_cover, frame)
+
     def _apply_cover_results(self, results):
         for frame, data in results:
             if frame.winfo_exists():  # the grid may have been redrawn meanwhile
                 img = tkinter.PhotoImage(data=data)
                 self._library_images.append(img)
                 frame.cover.configure(image=img, text="")
+                self._bind_cover_hover(frame, data)
 
     def play_library_game(self, game_id):
         game = library.find_game(self.library_games, game_id)

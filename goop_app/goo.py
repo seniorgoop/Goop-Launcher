@@ -5,7 +5,7 @@ import random
 import tkinter
 import zlib
 try:
-    from PIL import Image, ImageDraw, ImageFilter, ImageChops
+    from PIL import Image, ImageDraw, ImageFilter, ImageChops, ImageEnhance
 except ImportError:  # the banner falls back to a still picture
     Image = None
 from goop_app.common import (
@@ -602,6 +602,107 @@ class GooCel:
         frame.paste(outline_color or pal["out"], mask=outline)
         frame.paste(pal["base"], mask=m)
         return frame  # flat 2D goo: solid slime and its outline, no light or shadow
+
+
+def cover_goo_frames(cover, accent, seed=0, steps=6, cell=3):
+    """
+    Generate a list of frames showing a goo effect on a cover image.
+
+    Parameters
+    ----------
+    cover : PIL.Image.Image
+        The original cover image (RGB, ~164x240).
+    accent : str or tuple
+        Accent color for the goo.
+    seed : int, optional
+        Random seed for drip generation.
+    steps : int, optional
+        Number of goo frames (excluding the original).
+    cell : int, optional
+        Cell size for the goo grid.
+
+    Returns
+    -------
+    list of PIL.Image.Image
+        Frames from 0 to steps inclusive.
+    """
+    w, h = cover.size
+    cols = -(-w // cell)
+    rows = -(-h // cell)
+    ss = GooCel.SS
+
+    # Prepare random drip parameters once
+    rng = random.Random(seed)
+    drips = []
+    x = rng.uniform(3, 8)
+    while x < cols - 3:
+        width = rng.uniform(2.4, 4.2)
+        length = rng.uniform(4, 12)
+        drips.append((x, width, length))
+        x += rng.uniform(9, 16)
+
+    # Create GooCel once
+    cel = GooCel(accent, BLACK)
+
+    frames = []
+    for k in range(steps + 1):
+        if k == 0:
+            frames.append(cover.copy())
+            continue
+
+        # eased t
+        t = k / steps
+        t = 1 - (1 - t) ** 2
+
+        # Brighten cover
+        bright = ImageEnhance.Brightness(cover).enhance(1 + 0.12 * t)
+
+        # Canvas for goo shapes
+        soft, draw = cel.canvas((cols, rows))
+
+        # Draw top band
+        band_bottom = 1.2 + 1.6 * t
+        rect_bottom = int((band_bottom) * ss)
+        draw.rectangle([0, -2 * ss, cols * ss, rect_bottom], fill=255)
+
+        # Draw drips
+        for x, width, length in drips:
+            if length * t < 0.5:
+                continue
+            y0 = band_bottom - 2
+            y1 = band_bottom + length * t
+            left = int((x - width / 2) * ss)
+            top = int(y0 * ss)
+            right = int((x + width / 2) * ss)
+            bottom = int(y1 * ss)
+            draw.ellipse([left, top, right, bottom], fill=255)
+
+        # Shade goo onto small backdrop
+        backdrop_small = bright.resize((cols, rows), Image.BOX)
+        small = cel.shade(soft, backdrop_small)
+
+        # Build mask for goo
+        mask_small = (
+            soft.filter(ImageFilter.GaussianBlur(GooCel.SS * 1.1))
+            .resize((cols, rows), Image.BOX)
+            .point(GooCel.THRESH)
+        )
+        mask_small = mask_small.filter(ImageFilter.MaxFilter(3))
+
+        # Scale up to original size
+        big_small = small.resize((cols * cell, rows * cell), Image.NEAREST)
+        big_mask = mask_small.resize((cols * cell, rows * cell), Image.NEAREST)
+
+        # Crop to original dimensions
+        big_small = big_small.crop((0, 0, w, h))
+        big_mask = big_mask.crop((0, 0, w, h))
+
+        # Paste goo onto brightened cover
+        bright.paste(big_small, mask=big_mask)
+
+        frames.append(bright)
+
+    return frames
 
 
 SLIME_BAR_ROWS = 5.2
