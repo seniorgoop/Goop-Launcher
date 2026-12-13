@@ -35,7 +35,7 @@ import importlib.util, json, os, sys, traceback
 root = sys.argv[1]
 spec = importlib.util.spec_from_file_location("goop", os.path.join(root, "GoopLauncher.py"))
 goop = importlib.util.module_from_spec(spec); sys.modules["goop"] = goop; spec.loader.exec_module(goop)
-App = [c for c in vars(goop).values() if isinstance(c, type) and hasattr(c, "_fold_cards")][0]
+App = goop.GoopLauncher
 errors = []
 App.report_callback_exception = lambda self, et, ev, tb: errors.append("".join(traceback.format_exception(et, ev, tb)))
 App._goop_dialog = lambda self, *a, **k: 0          # "Yes" in Goop's own message boxes
@@ -112,6 +112,8 @@ def run(label, setup=None, sizes=SIZES):
         os.makedirs(os.path.join(root, "performance", "sessions"))
         shutil.copy(os.path.join(REPO, "GoopLauncher.py"), root)
         shutil.copytree(os.path.join(REPO, "assets"), os.path.join(root, "assets"))
+        shutil.copytree(os.path.join(REPO, "goop_app"), os.path.join(root, "goop_app"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
         sessions = os.path.join(root, "performance", "sessions")
         for name, data in (("a.json", fake_session("2026-12-10T20:00:00+00:00", 1500, "9", "fsr")),
                            ("b.json", fake_session("2026-12-11T20:00:00+00:00", 2400, "10", "dlss"))):

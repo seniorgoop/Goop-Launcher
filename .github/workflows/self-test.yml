@@ -21,6 +21,6 @@ jobs:
           sudo apt-get install -y xvfb
           python -m pip install customtkinter pyflakes
       - name: Look for mistakes in the code
-        run: python -m pyflakes GoopLauncher.py tests/smoke.py | grep -v "imported but unused" && exit 1 || true
+        run: python -m pyflakes GoopLauncher.py goop_app/*.py tests/smoke.py | grep -v "imported but unused" && exit 1 || true
       - name: Run the self-test
         run: xvfb-run -a python tests/smoke.py

@@ -1,0 +1,729 @@
+"""The Mods page and save backups. Part of the GoopLauncher window class."""
+import customtkinter as ctk
+import glob
+import os
+import shutil
+import stat
+import subprocess
+import threading
+import zipfile
+from datetime import datetime
+from tkinter import filedialog, messagebox
+from goop_app.common import (
+    ACCENT,
+    ACCENT_HOVER,
+    APP_ROOT,
+    BLACK,
+    BORDER_COLOR,
+    CARD_BG,
+    CARD_BORDER,
+    DANGER_SOFT,
+    DIVIDER,
+    GOOP_MODS_DIR,
+    GOOP_SAVES_DIR,
+    HOVER_BG,
+    INPUT_BG,
+    PORTS_DIR,
+    RUNNERS_DIR,
+    SURFACE_2,
+    TEXT,
+    TEXT_FAINT,
+    TEXT_MUTED,
+    UI_FONT,
+    WARNING,
+)
+
+
+class ModsAndSaves:
+    def _game_related_roots(self):
+        roots = [APP_ROOT, PORTS_DIR, RUNNERS_DIR, os.path.expanduser("~/.local/share/larp"),
+                 os.path.expanduser("~/.local/share/GoopLauncher")]
+        for entry_name in ("game_folder_entry", "path_entry", "wineprefix_entry"):
+            entry = getattr(self, entry_name, None)
+            value = entry.get().strip() if entry is not None else ""
+            if value:
+                roots.append(value)
+        blocked = self._personal_folders()
+        result = []
+        for root in roots:
+            root = os.path.abspath(os.path.expanduser(root))
+            if root not in blocked and root not in result:
+                result.append(root)
+        return result
+
+    @staticmethod
+    def _personal_folders():
+        """/, home and the standard personal folders are never treated as game folders."""
+        home = os.path.abspath(os.path.expanduser("~"))
+        names = ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Public", "Templates")
+        return {"/", home, *(os.path.join(home, name) for name in names)}
+
+    def _is_game_related_folder(self, folder):
+        """True when folder is inside a game/port/prefix/Goop folder, or its own path
+        (below your home folder) names GTA VI, Rockstar or a known port."""
+        folder = os.path.abspath(os.path.expanduser(folder))
+        home = os.path.abspath(os.path.expanduser("~"))
+        if folder in self._personal_folders():
+            return False
+        for root in self._game_related_roots():
+            try:
+                if os.path.commonpath([folder, root]) == root:
+                    return True
+            except ValueError:
+                continue
+        parts = os.path.relpath(folder, home).split(os.sep) if os.path.commonpath([folder, home]) == home else folder.split(os.sep)
+        if any("drive_c" == part.casefold() for part in parts):
+            return True  # Somewhere inside a Wine/Proton prefix.
+        compact = [part.casefold().replace(" ", "").replace("_", "").replace("-", "") for part in parts]
+        return any(marker.replace(" ", "") in part for part in compact for marker in self.GAME_PATH_MARKERS)
+
+    # ==================== VIEW: MODS ====================
+    MOD_SCAN_FILE_LIMIT = 20000
+
+    def build_mods_view(self):
+        view = ctk.CTkScrollableFrame(self.content_area, fg_color="transparent", corner_radius=0)
+        self.views["🧩 Mods"] = view
+        view.grid_columnconfigure(0, weight=1)
+
+        header = ctk.CTkFrame(view, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 16))
+        header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(header, text="Mods", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"), text_color=TEXT, anchor="w").grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(
+            header, text="Add, switch off or remove mods.",
+            font=(UI_FONT, 13), text_color=TEXT_MUTED, anchor="w"
+        ).grid(row=1, column=0, sticky="w", pady=(2, 0))
+        actions = ctk.CTkFrame(header, fg_color="transparent")
+        actions.grid(row=0, column=1, rowspan=2, sticky="e")
+        ctk.CTkButton(actions, text="Add folder", width=110, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      font=(UI_FONT, 13, "bold"), command=lambda: self.add_mods(folder=True)).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(actions, text="+  Add mod files", width=150, height=40, fg_color=ACCENT, text_color=BLACK, hover_color=ACCENT_HOVER,
+                      font=(UI_FONT, 13, "bold"), command=self.add_mods).pack(side="left")
+
+        folder_card = self.create_card(view, None, 1)
+        folder_card.grid_columnconfigure(0, weight=1)
+        self.mods_path_entry = ctk.CTkEntry(folder_card, placeholder_text="Choose your mods folder…", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.mods_path_entry.grid(row=1, column=0, padx=(18, 10), pady=(18, 10), sticky="ew")
+        ctk.CTkButton(folder_card, text="Browse", width=90, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=self._browse_mods_folder).grid(row=1, column=1, padx=(0, 8), pady=(18, 10))
+        ctk.CTkButton(folder_card, text="Open", width=76, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=lambda: self.open_custom_folder(self.mods_path_entry)).grid(row=1, column=2, padx=(0, 18), pady=(18, 10))
+        facts = self.fact_row(folder_card, (("total", "Installed"), ("enabled", "Switched on"), ("size", "Total size")))
+        facts.grid(row=2, column=0, sticky="w", padx=18, pady=(0, 16))
+        self.mod_stats = facts.labels
+        ctk.CTkButton(folder_card, text="Use Goop's folder", width=10, height=28, fg_color="transparent", hover_color=HOVER_BG,
+                      text_color=TEXT_FAINT, font=(UI_FONT, 12), command=self._use_goop_mods_folder).grid(
+                          row=2, column=1, columnspan=2, sticky="e", padx=(0, 14), pady=(0, 16))
+
+        list_card = self.create_card(view, "Installed", 3)
+        list_card.grid_columnconfigure(0, weight=1)
+        # No textvariable: customtkinter hides the placeholder hint when one is set.
+        self.mods_search_entry = ctk.CTkEntry(list_card, placeholder_text="Search mods…", width=260, height=34,
+                                              fg_color=INPUT_BG, border_color=BORDER_COLOR)
+        self.mods_search_entry.grid(row=0, column=0, sticky="e", padx=18, pady=(14, 6))
+        self.mods_search_entry.bind("<KeyRelease>", lambda _event: self._render_mods())
+        self.mods_list = ctk.CTkFrame(list_card, fg_color="transparent", height=1)
+        self.mods_list.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 14))
+        self.mods_list.grid_columnconfigure(0, weight=1)
+        self._mods_items = []
+        self._mods_scanning = False
+        self._mods_busy = False
+
+    def _browse_mods_folder(self):
+        self._browse_game_folder_into(self.mods_path_entry, "Choose your GTA VI mods folder")
+        self.refresh_mods()
+
+    def _browse_game_folder_into(self, entry, title):
+        """Folder picker that only accepts game/port/prefix/Goop folders."""
+        start = next((root for root in self._game_related_roots() if os.path.isdir(root)), os.path.expanduser("~"))
+        chosen = filedialog.askdirectory(title=title, initialdir=start)
+        if not chosen:
+            return False
+        if not self._is_game_related_folder(chosen):
+            messagebox.showwarning(
+                "Not a GTA VI folder",
+                f"{chosen} isn't part of GTA VI, a port, a Wine prefix or Goop.\n\n"
+                "Goop only manages saves and mods inside game folders, so it never touches unrelated files.",
+            )
+            return False
+        entry.delete(0, "end")
+        entry.insert(0, chosen)
+        self.save_config()
+        return True
+
+    def _mods_dirs(self):
+        """Return (mods folder, disabled folder) or (None, reason) when unusable."""
+        raw = self.mods_path_entry.get().strip()
+        if not raw:
+            return None, "Choose your mods folder first."
+        folder = os.path.abspath(os.path.expanduser(raw))
+        home = os.path.abspath(os.path.expanduser("~"))
+        game_dir = os.path.abspath(os.path.expanduser(self.game_folder_entry.get().strip())) if self.game_folder_entry.get().strip() else ""
+        if folder in {"/", home} or folder == game_dir or os.path.isfile(os.path.join(folder, "game_scarlett_master.exe")):
+            # Switching mods off moves items; never do that in home, / or the game's own folder.
+            return None, "Use a dedicated mods folder, not your home folder, / or the main game folder."
+        if not self._is_game_related_folder(folder):
+            return None, (f"{folder} isn't part of GTA VI, a port or Goop. Choose the mods folder inside your game "
+                          "or port folder (for example …/mods) so Goop never touches unrelated files.")
+        disabled = os.path.join(os.path.dirname(folder), os.path.basename(folder) + " (disabled)")
+        return folder, disabled
+
+    def _scan_mod_entry(self, path):
+        try:
+            info = os.lstat(path)
+        except OSError:
+            return None
+        if stat.S_ISLNK(info.st_mode):
+            size, kind = 0, "LINK"
+        elif stat.S_ISDIR(info.st_mode):
+            size, counted = 0, 0
+            for current, _dirs, files in os.walk(path):
+                for name in files:
+                    counted += 1
+                    if counted > self.MOD_SCAN_FILE_LIMIT:
+                        break
+                    try:
+                        size += os.lstat(os.path.join(current, name)).st_size
+                    except OSError:
+                        pass
+                if counted > self.MOD_SCAN_FILE_LIMIT:
+                    break
+            kind = "FOLDER"
+        else:
+            size = info.st_size
+            ext = os.path.splitext(path)[1].lstrip(".").upper()
+            kind = ext[:6] if ext else "FILE"
+        return {"path": path, "name": os.path.basename(path), "size": size, "modified": info.st_mtime, "kind": kind}
+
+    def refresh_mods(self):
+        if not hasattr(self, "mods_list") or self._mods_scanning:
+            return
+        folder, disabled = self._mods_dirs()
+        if folder is None:
+            self._mods_items = []
+            self._mods_message = disabled
+            self._render_mods()
+            return
+        self._mods_scanning = True
+
+        def worker():
+            items = []
+            for directory, enabled in ((folder, True), (disabled, False)):
+                if not os.path.isdir(directory):
+                    continue
+                try:
+                    names = sorted(os.listdir(directory), key=str.casefold)
+                except OSError:
+                    continue
+                for name in names:
+                    if name.startswith("."):
+                        continue
+                    if name == "README.txt" and os.path.abspath(directory) == os.path.abspath(GOOP_MODS_DIR):
+                        continue  # Goop's own help file, not a mod.
+                    entry = self._scan_mod_entry(os.path.join(directory, name))
+                    if entry:
+                        entry["enabled"] = enabled
+                        items.append(entry)
+            items.sort(key=lambda item: item["name"].casefold())
+            message = None if os.path.isdir(folder) else f"The folder {folder} doesn't exist yet. It will be created when you add a mod."
+
+            def done():
+                self._mods_scanning = False
+                self._mods_items = items
+                self._mods_message = message
+                self._render_mods()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    @staticmethod
+    def _human_size(size):
+        size = float(size or 0)
+        for unit in ("B", "KB", "MB", "GB"):
+            if size < 1024 or unit == "GB":
+                return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+            size /= 1024
+        return f"{size:.1f} GB"
+
+    def _render_mods(self):
+        if not hasattr(self, "mods_list"):
+            return
+        for widget in self.mods_list.winfo_children():
+            widget.destroy()
+        items = self._mods_items
+        enabled = [item for item in items if item["enabled"]]
+        values = {"total": str(len(items)), "enabled": f"{len(enabled)} of {len(items)}" if items else "0",
+                  "size": self._human_size(sum(item["size"] for item in items)) if items else "—"}
+        for key, value in values.items():
+            self.mod_stats[key].configure(text=value)
+        query = self.mods_search_entry.get().strip().casefold()
+        shown = [item for item in items if query in item["name"].casefold()] if query else items
+        if not shown:
+            message = getattr(self, "_mods_message", None) or (
+                "No mods match your search." if query else "No mods yet. Click Add mod files to install one."
+            )
+            ctk.CTkLabel(self.mods_list, text=message, text_color=TEXT_FAINT, font=(UI_FONT, 13), wraplength=760, justify="left").grid(row=0, column=0, sticky="w", padx=6, pady=(6, 10))
+            return
+        for index, item in enumerate(shown):
+            row = ctk.CTkFrame(self.mods_list, fg_color=INPUT_BG, corner_radius=12)
+            row.grid(row=index, column=0, sticky="ew", pady=(0, 8))
+            row.grid_columnconfigure(1, weight=1)
+            ctk.CTkLabel(
+                row, text=item["kind"], width=64, height=30, corner_radius=8, fg_color=SURFACE_2 if item["enabled"] else CARD_BG,
+                text_color=ACCENT if item["enabled"] else TEXT_FAINT, font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold")
+            ).grid(row=0, column=0, rowspan=2, padx=(12, 12), pady=12)
+            ctk.CTkLabel(
+                row, text=item["name"], anchor="w", text_color=TEXT if item["enabled"] else TEXT_FAINT,
+                font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold")
+            ).grid(row=0, column=1, sticky="sw", pady=(10, 0))
+            when = datetime.fromtimestamp(item["modified"]).strftime("%b %d, %Y")
+            ctk.CTkLabel(
+                row, text=f"{self._human_size(item['size'])}  ·  updated {when}" + ("" if item["enabled"] else "  ·  switched off"),
+                anchor="w", text_color=TEXT_FAINT, font=(UI_FONT, 11)
+            ).grid(row=1, column=1, sticky="nw", pady=(0, 10))
+            switch = ctk.CTkSwitch(row, text="", width=46, progress_color=ACCENT, command=lambda it=item: self.toggle_mod(it))
+            switch.grid(row=0, column=2, rowspan=2, padx=(8, 4))
+            if item["enabled"]:
+                switch.select()
+            else:
+                switch.deselect()
+            ctk.CTkButton(
+                row, text="Remove", width=82, height=32, fg_color="transparent", text_color=TEXT_MUTED,
+                hover_color=DANGER_SOFT, border_width=1, border_color=CARD_BORDER, command=lambda it=item: self.remove_mod(it)
+            ).grid(row=0, column=3, rowspan=2, padx=(8, 12))
+
+    def toggle_mod(self, item):
+        folder, disabled = self._mods_dirs()
+        if folder is None:
+            messagebox.showwarning("Mods folder", disabled)
+            self._render_mods()
+            return
+        source = item["path"]
+        target_dir = disabled if item["enabled"] else folder
+        if os.path.dirname(source) not in {folder, disabled}:
+            self._render_mods()
+            return
+        target = os.path.join(target_dir, item["name"])
+        if os.path.lexists(target):
+            messagebox.showwarning("Name already in use", f"Another item called \"{item['name']}\" is already in {target_dir}. Rename or remove one of them first.")
+            self._render_mods()
+            return
+        try:
+            os.makedirs(target_dir, exist_ok=True)
+            os.replace(source, target)
+            self.log(f"🧩 {'Switched off' if item['enabled'] else 'Switched on'} mod: {item['name']}")
+        except OSError as exc:
+            messagebox.showerror("Could not change the mod", str(exc))
+        self.refresh_mods()
+
+    def remove_mod(self, item):
+        folder, disabled = self._mods_dirs()
+        if folder is None or os.path.dirname(item["path"]) not in {folder, disabled}:
+            return
+        if not messagebox.askyesno("Remove mod", f"Remove \"{item['name']}\"?\n\nIt will be moved to your Trash, so you can still get it back."):
+            return
+        gio = shutil.which("gio")
+        moved = False
+        if gio:
+            result = subprocess.run([gio, "trash", "--", item["path"]], capture_output=True, text=True)
+            moved = result.returncode == 0
+        if not moved:
+            if not messagebox.askyesno("Delete permanently?", f"Goop couldn't move \"{item['name']}\" to the Trash.\n\nDelete it permanently instead? This can't be undone."):
+                return
+            try:
+                if os.path.isdir(item["path"]) and not os.path.islink(item["path"]):
+                    shutil.rmtree(item["path"])
+                else:
+                    os.remove(item["path"])
+            except OSError as exc:
+                messagebox.showerror("Could not remove the mod", str(exc))
+                return
+        self.log(f"🗑 Removed mod: {item['name']}")
+        self.refresh_mods()
+
+    def add_mods(self, folder=False):
+        mods_folder, problem = self._mods_dirs()
+        if mods_folder is None:
+            messagebox.showwarning("Mods folder", problem)
+            return
+        if self._mods_busy:
+            return
+        if folder:
+            chosen = filedialog.askdirectory(title="Choose a mod folder to add")
+            sources = [chosen] if chosen else []
+        else:
+            sources = list(filedialog.askopenfilenames(title="Choose mod files to add"))
+        if not sources:
+            return
+        plan = []
+        for source in sources:
+            name = os.path.basename(source.rstrip(os.sep))
+            if source.lower().endswith(".zip") and os.path.isfile(source):
+                answer = messagebox.askyesnocancel(
+                    "Extract the archive?",
+                    f"{name} is a ZIP archive.\n\nYes: extract it into its own folder (most mods expect this)\nNo: copy the .zip as it is",
+                )
+                if answer is None:
+                    continue
+                plan.append((source, "extract" if answer else "copy"))
+            else:
+                plan.append((source, "copy"))
+        if not plan:
+            return
+        self._mods_busy = True
+
+        def worker():
+            added = []
+            for source, action in plan:
+                name = os.path.basename(source.rstrip(os.sep))
+                try:
+                    os.makedirs(mods_folder, exist_ok=True)
+                    if action == "extract":
+                        target = os.path.join(mods_folder, os.path.splitext(name)[0])
+                        if os.path.lexists(target):
+                            raise RuntimeError(f"{os.path.basename(target)} already exists in the mods folder")
+                        self._safe_extract_zip(source, target)
+                        # Many archives wrap everything in one folder; unwrap it.
+                        inner = [entry for entry in os.listdir(target) if not entry.startswith("__MACOSX")]
+                        if len(inner) == 1 and os.path.isdir(os.path.join(target, inner[0])):
+                            wrapper = os.path.join(target, inner[0])
+                            for entry in os.listdir(wrapper):
+                                os.replace(os.path.join(wrapper, entry), os.path.join(target, entry))
+                            os.rmdir(wrapper)
+                    else:
+                        target = os.path.join(mods_folder, name)
+                        if os.path.lexists(target):
+                            raise RuntimeError(f"{name} already exists in the mods folder")
+                        if os.path.isdir(source):
+                            shutil.copytree(source, target, symlinks=True)
+                        else:
+                            shutil.copy2(source, target)
+                    added.append(os.path.basename(target))
+                    self.log(f"🧩 Added mod: {os.path.basename(target)}")
+                except Exception as exc:
+                    self.log(f"❌ Could not add {name}: {exc}")
+                    self._ui_call(lambda n=name, e=str(exc): messagebox.showerror("Could not add mod", f"{n}: {e}"))
+
+            def done():
+                self._mods_busy = False
+                self.refresh_mods()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ==================== VIEW: SAVES ====================
+    SAVE_BACKUP_DIR = os.path.join(GOOP_SAVES_DIR, "Backups")
+    AUTO_BACKUPS_KEPT = 10
+    SAVE_BACKUP_MAX_BYTES = 2 * 1024 * 1024 * 1024
+
+    def build_saves_view(self, view):
+        """Setup > Saves: the game's save folder, recent saves and backups."""
+        actions = self.section_header(view, "Saves", "Your progress, backed up.")
+        ctk.CTkButton(actions, text="Open folder", width=110, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      font=(UI_FONT, 13, "bold"), command=self._open_goop_saves_folder).pack(side="left", padx=(0, 8))
+        self.backup_now_btn = ctk.CTkButton(actions, text="Back up now", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
+                                            hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.backup_saves_now)
+        self.backup_now_btn.pack(side="left")
+
+        folder_card = self.create_card(view, None, 1)
+        folder_card.grid_columnconfigure(0, weight=1)
+        self.save_path_entry = ctk.CTkEntry(folder_card, placeholder_text="Choose your save folder…", fg_color=INPUT_BG, border_color=BORDER_COLOR, height=38)
+        self.save_path_entry.grid(row=1, column=0, padx=(18, 10), pady=(18, 10), sticky="ew")
+        ctk.CTkButton(folder_card, text="Find", width=80, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=self.find_save_folder).grid(row=1, column=1, padx=(0, 8), pady=(18, 10))
+        ctk.CTkButton(folder_card, text="Browse", width=90, height=38, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      command=self._browse_save_folder).grid(row=1, column=2, padx=(0, 18), pady=(18, 10))
+        facts = self.fact_row(folder_card, (("files", "Save files"), ("last", "Last saved"), ("backups", "Backups")))
+        facts.grid(row=2, column=0, columnspan=3, sticky="w", padx=18, pady=(0, 16))
+        self.save_stats = facts.labels
+        # Only used for problems (wrong folder, no saves yet).
+        self.saves_list = ctk.CTkFrame(folder_card, fg_color="transparent", height=1)
+        self.saves_list.grid(row=3, column=0, columnspan=3, sticky="ew", padx=12)
+        self.saves_list.grid_columnconfigure(0, weight=1)
+
+        head = ctk.CTkFrame(view, fg_color="transparent")
+        head.grid(row=2, column=0, sticky="ew", pady=(6, 4))
+        head.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(head, text="Backups", text_color=TEXT, anchor="w",
+                     font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).grid(row=0, column=0, sticky="w")
+        self.auto_backup_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(head, text="Back up when I press Play", variable=self.auto_backup_var, command=self.save_config,
+                        fg_color=ACCENT, hover_color=ACCENT_HOVER).grid(row=0, column=1, sticky="e")
+        self.backups_list = ctk.CTkFrame(view, fg_color="transparent", height=1)
+        self.backups_list.grid(row=3, column=0, sticky="ew")
+        self.backups_list.grid_columnconfigure(1, weight=1)
+        self._saves_busy = False
+
+    def _browse_save_folder(self):
+        if self._browse_game_folder_into(self.save_path_entry, "Choose your GTA VI save folder"):
+            self._update_saves_link(self._save_dir())
+        self.refresh_saves()
+
+    SAVE_FOLDER_NAMES = ("gtavi", "gta6", "grandtheftautovi")
+
+    def _find_save_folder_candidates(self, current_prefix=None):
+        """Look for a GTA VI save folder inside the Wine prefixes Goop and the ports use."""
+        if current_prefix is None:
+            current_prefix = self.wineprefix_entry.get().strip()
+        prefixes = []
+        for candidate in [current_prefix, "~/.local/share/larp/pfx",
+                          *glob.glob(os.path.join(APP_ROOT, "prefixes", "*")),
+                          *glob.glob(os.path.expanduser("~/.local/share/GoopLauncher/prefixes/*"))]:
+            if candidate:
+                path = os.path.abspath(os.path.expanduser(candidate))
+                if os.path.isdir(os.path.join(path, "drive_c")) and path not in prefixes:
+                    prefixes.append(path)
+        found = []
+        for prefix in prefixes:
+            for user in glob.glob(os.path.join(prefix, "drive_c", "users", "*")):
+                if os.path.basename(user).casefold() == "public":
+                    continue
+                for base in ("Documents", "My Documents", "Saved Games", os.path.join("AppData", "Local"), os.path.join("AppData", "Roaming")):
+                    start = os.path.join(user, base)
+                    if not os.path.isdir(start):
+                        continue
+                    for current, dirs, _files in os.walk(start):
+                        depth = os.path.relpath(current, start).count(os.sep)
+                        if depth >= 3:
+                            dirs[:] = []
+                        name = os.path.basename(current).casefold().replace(" ", "").replace("_", "").replace("-", "")
+                        if any(marker in name for marker in self.SAVE_FOLDER_NAMES):
+                            found.append(current)
+                            dirs[:] = []
+        found.sort(key=lambda path: os.path.getmtime(path), reverse=True)
+        return self._port_save_folders() + [path for path in found if path not in self._port_save_folders()]
+
+    @staticmethod
+    def _port_save_folders():
+        """Save folders ports keep outside the Wine prefix, e.g. LarpCity's
+        ~/.local/share/larp/data/<title id>/saves (or $LARP_HOME/data/...)."""
+        homes = [os.environ.get("LARP_HOME", ""), "~/.local/share/larp", os.path.join(PORTS_DIR, "VIctory-xmem", "local")]
+        found = []
+        for home in homes:
+            if not home:
+                continue
+            for path in glob.glob(os.path.join(os.path.abspath(os.path.expanduser(home)), "data", "*", "saves")):
+                if os.path.isdir(path) and not os.path.islink(path) and path not in found:
+                    found.append(path)
+        return found
+
+    def find_save_folder(self):
+        candidates = self._find_save_folder_candidates()
+        if not candidates:
+            messagebox.showinfo(
+                "No save folder found yet",
+                "Goop looked in the port's data folder (~/.local/share/larp/data) and inside your Wine prefixes "
+                "(under Documents, Saved Games and AppData) and didn't find a GTA VI save folder.\n\n"
+                "The game usually creates it the first time it saves. Play once, then try again, or use Browse.",
+            )
+            return
+        self.save_path_entry.delete(0, "end")
+        self.save_path_entry.insert(0, candidates[0])
+        self.save_config()
+        self.log(f"💾 Found GTA VI save folder: {candidates[0]}")
+        self._update_saves_link(candidates[0])
+        for other in candidates[1:4]:
+            self.log(f"   Also found: {other}")
+        self.refresh_saves()
+
+    def _save_dir(self):
+        """The save folder, or None when unset or not part of GTA VI/a port/Goop."""
+        folder, _problem = self._save_dir_status()
+        return folder
+
+    def _save_dir_status(self):
+        raw = self.save_path_entry.get().strip()
+        if not raw:
+            return None, "Click Find automatically, or Browse to your GTA VI save folder."
+        folder = os.path.abspath(os.path.expanduser(raw))
+        goop_saves = os.path.realpath(GOOP_SAVES_DIR)
+        real = os.path.realpath(folder)
+        if real == goop_saves or os.path.commonpath([real, os.path.realpath(self.SAVE_BACKUP_DIR)]) == os.path.realpath(self.SAVE_BACKUP_DIR):
+            # Backups live in here, so backing it up would zip the backups into themselves.
+            return None, ("That's Goop's own Saves folder, not the game's save folder. "
+                          "Click Find automatically, or Browse to the GTA VI save folder inside your Wine prefix.")
+        if not self._is_game_related_folder(folder):
+            return None, (f"{folder} isn't a GTA VI save folder. Goop only backs up and lists saves inside the game, "
+                          "a port, a Wine prefix or Goop. Click Find automatically or Browse to fix it.")
+        return folder, None
+
+    def backup_saves(self, kind="manual", folder=None):
+        """Zip the save folder. Returns the backup path, or None when there is nothing to back up.
+        Safe to call from a worker thread (it touches no widgets)."""
+        folder = folder or self._save_dir()
+        if not folder or not os.path.isdir(folder) or not self._is_game_related_folder(folder):
+            return None
+        files, total = [], 0
+        for current, dirs, names in os.walk(folder):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and not os.path.islink(os.path.join(current, d))]
+            for name in names:
+                path = os.path.join(current, name)
+                if name.startswith(".") or os.path.islink(path):
+                    continue
+                try:
+                    total += os.path.getsize(path)
+                except OSError:
+                    continue
+                if total > self.SAVE_BACKUP_MAX_BYTES:
+                    raise RuntimeError("The save folder is larger than 2 GB. Check that it really is the save folder.")
+                files.append(path)
+        if not files:
+            return None
+        os.makedirs(self.SAVE_BACKUP_DIR, mode=0o700, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        final = os.path.join(self.SAVE_BACKUP_DIR, f"{kind}-{stamp}.zip")
+        counter = 1
+        while os.path.exists(final):
+            counter += 1
+            final = os.path.join(self.SAVE_BACKUP_DIR, f"{kind}-{stamp}-{counter}.zip")
+        temp = final + ".part"
+        try:
+            with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for path in files:
+                    archive.write(path, os.path.relpath(path, folder))
+            os.chmod(temp, 0o600)
+            os.replace(temp, final)
+        finally:
+            if os.path.exists(temp):
+                os.remove(temp)
+        if kind == "auto":
+            autos = sorted(glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "auto-*.zip")))
+            for old in autos[:-self.AUTO_BACKUPS_KEPT]:
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+        return final
+
+    def backup_saves_now(self):
+        folder, problem = self._save_dir_status()
+        if not folder or not os.path.isdir(folder):
+            messagebox.showwarning("Save folder", problem or f"{folder} doesn't exist.")
+            return
+        if self._saves_busy:
+            return
+        self._saves_busy = True
+        self.backup_now_btn.configure(state="disabled", text="Backing up…")
+
+        def worker():
+            try:
+                path = self.backup_saves("manual", folder)
+                self.log(f"💾 Saves backed up: {path}" if path else "ℹ️ The save folder is empty; nothing to back up.")
+                if path:
+                    self._pal_react("Saves tucked in!")
+            except Exception as exc:
+                self.log(f"❌ Save backup failed: {exc}")
+                self._ui_call(lambda e=str(exc): messagebox.showerror("Backup failed", e))
+
+            def done():
+                self._saves_busy = False
+                self.backup_now_btn.configure(state="normal", text="Back up now")
+                self.refresh_saves()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def restore_backup(self, backup):
+        folder, problem = self._save_dir_status()
+        if not folder:
+            messagebox.showwarning("Save folder", problem)
+            return
+        if self._saves_busy:
+            return
+        with self.operation_lock:
+            playing = self.active_operation is not None and self.active_operation.get("kind") == "launch"
+        if playing:
+            messagebox.showwarning("Game is running", "Close GTA VI before restoring saves.")
+            return
+        if not messagebox.askyesno(
+            "Restore this backup?",
+            f"Restore saves from {backup['label']}?\n\nFiles in the backup replace the ones with the same name in your save folder. "
+            "Goop backs up your current saves first, so you can undo this.",
+        ):
+            return
+        self._saves_busy = True
+
+        def worker():
+            try:
+                safety = self.backup_saves("before-restore", folder)
+                if safety:
+                    self.log(f"💾 Current saves backed up first: {safety}")
+                os.makedirs(folder, exist_ok=True)
+                self._safe_extract_zip(backup["path"], folder)
+                self.log(f"✅ Restored saves from {os.path.basename(backup['path'])}")
+            except Exception as exc:
+                self.log(f"❌ Restore failed: {exc}")
+                self._ui_call(lambda e=str(exc): messagebox.showerror("Restore failed", e))
+
+            def done():
+                self._saves_busy = False
+                self.refresh_saves()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def refresh_saves(self):
+        if not hasattr(self, "saves_list"):
+            return
+        folder, problem = self._save_dir_status()
+
+        def worker():
+            saves = []
+            if folder and os.path.isdir(folder):
+                for current, dirs, names in os.walk(folder):
+                    dirs[:] = [d for d in dirs if not d.startswith(".")]
+                    for name in names:
+                        if name.startswith("."):
+                            continue  # Hidden helper files (.directory etc.) are not saves.
+                        path = os.path.join(current, name)
+                        try:
+                            info = os.stat(path)
+                        except OSError:
+                            continue
+                        saves.append({"name": os.path.relpath(path, folder), "size": info.st_size, "modified": info.st_mtime})
+                    if len(saves) > 5000:
+                        break
+            saves.sort(key=lambda item: item["modified"], reverse=True)
+            backups = []
+            labels = {"auto": "Automatic", "manual": "Manual", "before-restore": "Before restore"}
+            for path in glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "*.zip")):
+                try:
+                    info = os.stat(path)
+                except OSError:
+                    continue
+                kind = next((key for key in ("before-restore", "manual", "auto") if os.path.basename(path).startswith(key + "-")), "manual")
+                when = datetime.fromtimestamp(info.st_mtime)
+                backups.append({"path": path, "size": info.st_size, "modified": info.st_mtime, "kind": labels[kind],
+                                "label": when.strftime("%b %d, %Y at %H:%M")})
+            backups.sort(key=lambda item: item["modified"], reverse=True)
+            self._ui_call(lambda: self._render_saves(folder, saves, backups, problem))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_saves(self, folder, saves, backups, problem=None):
+        self._set_setup_state("saves", "ok" if folder and os.path.isdir(folder) else "warn")
+        for widget in self.saves_list.winfo_children() + self.backups_list.winfo_children():
+            widget.destroy()
+        self.save_stats["files"].configure(text=str(len(saves)) if folder else "—")
+        self.save_stats["last"].configure(text=datetime.fromtimestamp(saves[0]["modified"]).strftime("%b %d, %H:%M") if saves else "—")
+        self.save_stats["backups"].configure(text=str(len(backups)))
+        if not folder:
+            message = problem or "Choose your save folder above to see your saves."
+        elif not os.path.isdir(folder):
+            message = f"{folder} doesn't exist. Check the path."
+        elif not saves:
+            message = "This folder has no save files yet."
+        else:
+            message = None
+        if message:
+            ctk.CTkLabel(self.saves_list, text=message, text_color=WARNING if problem and not folder and self.save_path_entry.get().strip() else TEXT_FAINT,
+                         font=(UI_FONT, 12), wraplength=620, justify="left").grid(row=0, column=0, sticky="w", padx=6, pady=(0, 14))
+        if not backups:
+            ctk.CTkLabel(self.backups_list, text="None yet. Back up now, or just press Play.",
+                         text_color=TEXT_FAINT, font=(UI_FONT, 13)).grid(row=0, column=0, columnspan=4, sticky="w", pady=9)
+        for index, backup in enumerate(backups[:8]):
+            ctk.CTkLabel(self.backups_list, text=backup["label"], anchor="w", text_color=TEXT,
+                         font=(UI_FONT, 13)).grid(row=index * 2, column=0, sticky="w", pady=7)
+            ctk.CTkLabel(self.backups_list, text=backup["kind"], anchor="w", text_color=TEXT_FAINT,
+                         font=(UI_FONT, 12)).grid(row=index * 2, column=1, sticky="w", padx=18)
+            ctk.CTkLabel(self.backups_list, text=self._human_size(backup["size"]), text_color=TEXT_FAINT,
+                         font=(UI_FONT, 12)).grid(row=index * 2, column=2, padx=12)
+            ctk.CTkButton(self.backups_list, text="Restore", width=80, height=30, fg_color="transparent", border_width=1,
+                          border_color=BORDER_COLOR, text_color=TEXT_MUTED, hover_color=HOVER_BG,
+                          command=lambda b=backup: self.restore_backup(b)).grid(row=index * 2, column=3, pady=7)
+            ctk.CTkFrame(self.backups_list, height=1, fg_color=DIVIDER).grid(row=index * 2 + 1, column=0, columnspan=4, sticky="ew")
