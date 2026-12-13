@@ -1,0 +1,262 @@
+"""Fast checks of Goop's number crunching and parsing. Run: python3 tests/test_logic.py"""
+import os
+import sys
+import types
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from goop_app import common  # noqa: E402
+from goop_app.metrics import Metrics  # noqa: E402
+from goop_app.updates import Updates  # noqa: E402
+
+
+class TestMangohudNumber(unittest.TestCase):
+    """Test Metrics._mangohud_number with various inputs."""
+
+    def test_none_and_empty(self):
+        self.assertIsNone(Metrics._mangohud_number(None))
+        self.assertIsNone(Metrics._mangohud_number(""))
+        self.assertIsNone(Metrics._mangohud_number("   "))
+
+    def test_invalid_strings(self):
+        for val in ("N/A", "na", "none", "-", "nan", "inf", "infinity"):
+            self.assertIsNone(Metrics._mangohud_number(val))
+
+    def test_valid_numbers(self):
+        self.assertEqual(Metrics._mangohud_number("42.5"), 42.5)
+        self.assertEqual(Metrics._mangohud_number("  42.5  "), 42.5)
+        self.assertEqual(Metrics._mangohud_number(42), 42.0)
+        self.assertIsNone(Metrics._mangohud_number("abc"))
+
+
+class TestPercentileNearestRank(unittest.TestCase):
+    """Test Metrics._percentile_nearest_rank with sorted and unsorted inputs."""
+
+    def test_empty(self):
+        self.assertIsNone(Metrics._percentile_nearest_rank([], 0.5))
+
+    def test_basic(self):
+        values = [3, 1, 4, 1, 5]
+        self.assertEqual(Metrics._percentile_nearest_rank(values, 0.0), 1)
+        self.assertEqual(Metrics._percentile_nearest_rank(values, 0.5), 3)
+        self.assertEqual(Metrics._percentile_nearest_rank(values, 1.0), 5)
+
+
+class TestSafeNumber(unittest.TestCase):
+    """Test Metrics._safe_number for numeric and non-numeric inputs."""
+
+    def test_numeric(self):
+        self.assertEqual(Metrics._safe_number(10), 10)
+        self.assertEqual(Metrics._safe_number(3.14), 3.14)
+
+    def test_non_numeric_and_bool(self):
+        self.assertIsNone(Metrics._safe_number("10"))
+        self.assertIsNone(Metrics._safe_number(True))
+        self.assertIsNone(Metrics._safe_number(False))
+
+    def test_infinite_and_nan(self):
+        self.assertIsNone(Metrics._safe_number(float("inf")))
+        self.assertIsNone(Metrics._safe_number(float("nan")))
+
+
+class TestOnePercentLow(unittest.TestCase):
+    """Test Metrics._one_percent_low priority and edge cases."""
+
+    def test_mangohud_source(self):
+        mango = {"confidence_eligible": True, "one_percent_low_fps": 55}
+        fps, src = Metrics._one_percent_low([], [], mango)
+        self.assertAlmostEqual(fps, 55)
+        self.assertEqual(src, "MangoHud")
+
+    def test_p99_source(self):
+        p99_ms = [10, 20, 30]
+        fps, src = Metrics._one_percent_low(p99_ms, [])
+        expected = 1000.0 / (sum(p99_ms) / len(p99_ms))
+        self.assertAlmostEqual(fps, expected)
+        self.assertEqual(src, "the port's frame times")
+
+    def test_p99_source_with_non_positive(self):
+        p99_ms = [0, -5, 10]
+        fps, src = Metrics._one_percent_low(p99_ms, [])
+        self.assertAlmostEqual(fps, 1000.0 / 10.0)
+        self.assertEqual(src, "the port's frame times")
+
+    def test_fps_readings_source(self):
+        fps_values = list(range(1, 31))  # 30 values
+        fps, src = Metrics._one_percent_low([], fps_values)
+        slowest = sorted(fps_values)[:max(1, len(fps_values) // 100)]
+        expected = sum(slowest) / len(slowest)
+        self.assertAlmostEqual(fps, expected)
+        self.assertEqual(src, "FPS readings")
+
+    def test_fps_readings_insufficient(self):
+        fps_values = list(range(1, 20))  # 19 values
+        fps, src = Metrics._one_percent_low([], fps_values)
+        self.assertIsNone(fps)
+        self.assertIsNone(src)
+
+    def test_no_data(self):
+        fps, src = Metrics._one_percent_low([], [])
+        self.assertIsNone(fps)
+        self.assertIsNone(src)
+
+
+class TestSessionWasPlayed(unittest.TestCase):
+    """Test Metrics._session_was_played for duration and sample checks."""
+
+    def test_too_short(self):
+        session = {"duration_seconds": 100, "fps_samples": [], "hardware_samples": []}
+        self.assertFalse(Metrics._session_was_played(session))
+
+    def test_long_with_fps(self):
+        session = {"duration_seconds": 200,
+                   "fps_samples": [{"fps": 60}],
+                   "hardware_samples": []}
+        self.assertTrue(Metrics._session_was_played(session))
+
+    def test_long_with_game_memory(self):
+        session = {"duration_seconds": 200,
+                   "fps_samples": [],
+                   "hardware_samples": [{"game_memory_bytes": 2 * 1024**3}]}
+        self.assertTrue(Metrics._session_was_played(session))
+
+    def test_long_with_neither(self):
+        session = {"duration_seconds": 200,
+                   "fps_samples": [],
+                   "hardware_samples": [{"game_memory_bytes": 512 * 1024**2}]}
+        self.assertFalse(Metrics._session_was_played(session))
+
+
+class TestNaturalKey(unittest.TestCase):
+    """Test common._natural_key sorting behavior."""
+
+    def test_sorting(self):
+        items = ["GE-Proton10-1", "GE-Proton9-2"]
+        sorted_items = sorted(items, key=common._natural_key)
+        self.assertEqual(sorted_items, ["GE-Proton9-2", "GE-Proton10-1"])
+
+
+class TestScrubHome(unittest.TestCase):
+    """Test common._scrub_home for strings, lists, and dicts."""
+
+    def test_string(self):
+        home = os.path.expanduser("~")
+        path = f"{home}/Documents"
+        scrubbed = common._scrub_home(path)
+        self.assertEqual(scrubbed, f"~{path[len(home):]}")
+
+    def test_list(self):
+        home = os.path.expanduser("~")
+        data = [f"{home}/a", "b", f"{home}/c"]
+        scrubbed = common._scrub_home(data)
+        expected = [f"~{home[len(home):]}/a", "b", f"~{home[len(home):]}/c"]
+        self.assertEqual(scrubbed, expected)
+
+    def test_dict(self):
+        home = os.path.expanduser("~")
+        data = {"key1": f"{home}/x", "key2": "y"}
+        scrubbed = common._scrub_home(data)
+        expected = {"key1": f"~{home[len(home):]}/x", "key2": "y"}
+        self.assertEqual(scrubbed, expected)
+
+    def test_non_string(self):
+        data = 42
+        self.assertEqual(common._scrub_home(data), 42)
+
+
+class TestParseEnvText(unittest.TestCase):
+    """Test common._parse_env_text for various line formats and warnings."""
+
+    def test_basic_parsing(self):
+        text = """
+        export PATH="/usr/bin"
+        NOEQUALS
+        # comment
+        KEY='value'
+        1BAD=1
+        """
+        vars_, warnings = common._parse_env_text(text)
+        self.assertIn("PATH", vars_)
+        self.assertEqual(vars_["PATH"], "/usr/bin")
+        self.assertIn("KEY", vars_)
+        self.assertEqual(vars_["KEY"], "value")
+        self.assertIn("Ignored malformed environment entry: NOEQUALS", warnings)
+        self.assertIn("Ignored invalid environment variable name: 1BAD", warnings)
+        self.assertNotIn("NOEQUALS", vars_)
+        self.assertNotIn("1BAD", vars_)
+
+    def test_quotes_and_spaces(self):
+        text = "VAR='quoted value'\nANOTHER=\"double quoted\""
+        vars_, warnings = common._parse_env_text(text)
+        self.assertEqual(vars_["VAR"], "quoted value")
+        self.assertEqual(vars_["ANOTHER"], "double quoted")
+        self.assertEqual(warnings, [])
+
+
+class TestParseLaunchOptions(unittest.TestCase):
+    """Test common._parse_launch_options for known and unknown flags."""
+
+    def test_empty(self):
+        opts = common._parse_launch_options([])
+        self.assertFalse(opts["play"])
+        self.assertIsNone(opts["console"])
+        self.assertFalse(opts["exit_on_close"])
+
+    def test_known_flags(self):
+        opts = common._parse_launch_options(["--play", "--console", "x", "--exit-on-close"])
+        self.assertTrue(opts["play"])
+        self.assertEqual(opts["console"], "Series X")
+        self.assertTrue(opts["exit_on_close"])
+
+    def test_unknown_flags(self):
+        opts = common._parse_launch_options(["--unknown", "--play"])
+        self.assertTrue(opts["play"])
+        self.assertIsNone(opts["console"])
+        self.assertFalse(opts["exit_on_close"])
+
+
+class TestUpdatesCheckLarpUpdate(unittest.TestCase):
+    """Test Updates._check_larp_update for tag comparison and error handling."""
+
+    def _make_fake(self, tag, http_json_func=None):
+        fake = types.SimpleNamespace(
+            _http_json=lambda url: [],
+            _select_larp_release=lambda releases, channel: ({"tag_name": tag}, {"name": "x.zip"}),
+            log=lambda text: None
+        )
+        if http_json_func:
+            fake._http_json = http_json_func
+        return fake
+
+    def test_no_update_when_tag_smaller(self):
+        fake = self._make_fake("v1.1.12")
+        Updates._check_larp_update(fake, "v1.3.0", "stable")
+        self.assertFalse(hasattr(fake, "_port_update"))
+
+    def test_update_when_tag_larger(self):
+        fake = self._make_fake("v1.3.0")
+        Updates._check_larp_update(fake, "v1.1.12", "stable")
+        self.assertTrue(hasattr(fake, "_port_update"))
+        self.assertEqual(fake._port_update["version"], "v1.3.0")
+
+    def test_no_update_when_same_version(self):
+        fake = self._make_fake("v1.3.0")
+        Updates._check_larp_update(fake, "v1.3.0", "stable")
+        self.assertFalse(hasattr(fake, "_port_update"))
+
+    def test_update_numeric_comparison(self):
+        fake = self._make_fake("v1.10.0")
+        Updates._check_larp_update(fake, "v1.9.0", "stable")
+        self.assertTrue(hasattr(fake, "_port_update"))
+        self.assertEqual(fake._port_update["version"], "v1.10.0")
+
+    def test_http_json_error(self):
+        def raise_os(url):
+            raise OSError("network")
+        fake = self._make_fake("v1.3.0", http_json_func=raise_os)
+        Updates._check_larp_update(fake, "v1.1.12", "stable")
+        self.assertFalse(hasattr(fake, "_port_update"))
+
+
+if __name__ == "__main__":
+    unittest.main()

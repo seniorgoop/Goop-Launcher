@@ -19,6 +19,7 @@ import zipfile
 from datetime import datetime
 from tkinter import filedialog, messagebox
 from goop_app.common import (
+    _note_error,
     APP_ROOT,
     DANGER,
     DOWNLOADS_DIR,
@@ -446,6 +447,7 @@ class Installing:
                     raise RuntimeError(f"Download size mismatch: received {downloaded} bytes, expected {expected_size} bytes.")
                 os.replace(part_path, archive_path)
             except Exception:
+                _note_error()
                 try:
                     if os.path.exists(part_path):
                         os.remove(part_path)

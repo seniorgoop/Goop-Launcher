@@ -33,6 +33,7 @@ try:
 except ImportError:  # the banner falls back to a still picture
     Image = None
 from goop_app.common import (
+    _note_error,
     ACCENT,
     ACCENT_HOVER,
     APP_ROOT,
@@ -316,6 +317,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
             try:
                 scaling = ctk.ScalingTracker.get_window_scaling(self)
             except Exception:
+                _note_error()
                 scaling = 1.0
             self._topbar_logo = self._window_icons[1] if scaling >= 1.5 else self._window_icons[2]
         except (tkinter.TclError, OSError):
@@ -475,6 +477,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                         # 1px so wheel and scrollbar movement are smooth and exact.
                         canvas.configure(yscrollincrement=1)
                     except Exception:
+                        _note_error()
                         pass
                     for part in (widget, canvas, getattr(widget, "_parent_frame", None), getattr(widget, "_scrollbar", None)):
                         if part is not None:
@@ -482,6 +485,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
             try:
                 pending.extend(widget.winfo_children())
             except Exception:
+                _note_error()
                 pass
         for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.bind_all(sequence, self._on_mouse_wheel)
@@ -504,6 +508,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
             try:
                 widget = self.nametowidget(widget)
             except Exception:
+                _note_error()
                 return
         while widget is not None:
             if isinstance(widget, tkinter.Menu):
@@ -565,6 +570,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
             top = canvas.yview()[0] + pixels / total
             canvas.yview_moveto(min(max(0.0, top), 1.0 - visible / total))
         except Exception:
+            _note_error()
             return
 
     def on_closing(self):
@@ -581,16 +587,19 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                 if not messagebox.askyesno("Exit Goop Launcher", f"{what}.\n\nStop it and exit?"):
                     return
             except Exception:
+                _note_error()
                 pass
         self._exit_in_progress = True
         try:
             self.save_config()  # Keep settings typed since the last save.
         except Exception:
+            _note_error()
             pass
         if self._perf_refresh_after is not None:
             try:
                 self.after_cancel(self._perf_refresh_after)
             except Exception:
+                _note_error()
                 pass
             self._perf_refresh_after = None
         if token is None:
@@ -599,6 +608,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         try:
             self.withdraw()  # Hide the window while children are being stopped.
         except Exception:
+            _note_error()
             pass
         self._request_operation_stop(token, announce=False)
         self._exit_wait_started = time.monotonic()
@@ -620,6 +630,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         try:
             self.after(100, lambda: self._wait_for_exit(token))
         except Exception:
+            _note_error()
             self._final_destroy()
 
     def _final_destroy(self):
@@ -634,6 +645,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         try:
             self.destroy()
         except Exception:
+            _note_error()
             pass
         if getattr(self, "_restart_after_exit", False):
             # Start a fresh Goop so every widget picks up the new theme.
@@ -676,10 +688,12 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         try:
             shown = self.state() not in ("iconic", "withdrawn") and bool(self.winfo_viewable())
         except Exception:
+            _note_error()
             shown = True
         try:
             focused = self.focus_displayof() is not None
         except Exception:
+            _note_error()
             focused = True  # Tk can't name some popup menus; they belong to Goop anyway
         active = shown and focused
         if active == self._window_active:
@@ -720,6 +734,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                     bar._goo_phase = (bar._goo_phase + 1) % 16
                     _goo_paint_progressbar(bar)
         except Exception:
+            _note_error()
             pass
         self._ceiling_after = self.after(self.CEILING_FRAME_MS, self._ceiling_tick)
 
@@ -732,6 +747,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                 self._refresh_dashboard_hero()
             self._refresh_status_bar()
         except Exception:
+            _note_error()
             pass
 
     def _ui_call(self, callback):
@@ -741,6 +757,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
         try:
             self.after(0, callback)
         except Exception:
+            _note_error()
             pass
 
     def _begin_operation(self, kind):
@@ -929,6 +946,7 @@ class GoopLauncher(PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Tr
                 self._render_performance_metrics(self._last_perf_metrics or {})
                 self._update_insights_panel()
             except Exception:
+                _note_error()
                 pass
 
 

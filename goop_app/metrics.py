@@ -12,6 +12,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from goop_app.common import (
+    _note_error,
     MANGOHUD_MIN_FRAME_SAMPLES_FOR_CONFIDENT_STATS,
     SESSIONS_DIR,
 )
@@ -306,12 +307,6 @@ class Metrics:
         return not name or name in {"unknown gpu", "amd gpu", "nvidia gpu", "intel gpu"} or bool(
             re.fullmatch(r"(?:amd|nvidia|intel) gpu (?:0x)?[0-9a-f]+", name)
         )
-
-    @staticmethod
-    def _format_bytes_gib(value):
-        if value is None:
-            return "Unavailable"
-        return f"{value / (1024 ** 3):.1f} GB"
 
     @staticmethod
     def _format_duration(seconds):
@@ -848,6 +843,7 @@ class Metrics:
         try:
             self._perf_refresh_after = self.after(1000, self._performance_refresh_tick)
         except Exception:
+            _note_error()
             self._perf_refresh_after = None
 
     def _performance_refresh_tick(self):
@@ -879,15 +875,6 @@ class Metrics:
             # Telemetry failures should not crash the launcher.
             self.log(f"⚠️ Performance monitor read failed: {exc}")
         self._schedule_performance_refresh()
-
-    def open_performance_history(self):
-        folder = SESSIONS_DIR
-        os.makedirs(folder, mode=0o700, exist_ok=True)
-        try:
-            os.chmod(folder, 0o700)
-        except OSError:
-            pass
-        self._open_with_desktop(folder)
 
     def _open_with_desktop(self, path):
         """Open a file or folder with the desktop's default app (xdg-open)."""

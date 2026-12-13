@@ -9,6 +9,7 @@ import time
 import tkinter
 from tkinter import filedialog, messagebox
 from goop_app.common import (
+    _note_error,
     ACCENT,
     ACCENT_HOVER,
     APP_ROOT,
@@ -64,6 +65,7 @@ class SetupPage:
         try:
             scale = ctk.ScalingTracker.get_window_scaling(self)
         except Exception:
+            _note_error()
             scale = 1.0
         self._icon_zoom = 3 if scale >= 1.5 else 2
         row, group = 0, None
@@ -231,6 +233,7 @@ class SetupPage:
                 try:
                     color = widget.cget("fg_color")
                 except Exception:
+                    _note_error()
                     color = None
                 if isinstance(color, (list, tuple)):
                     color = color[-1]
@@ -296,6 +299,7 @@ class SetupPage:
                 frames.append(tkinter.PhotoImage(data=base64.b64encode(buffer.getvalue()).decode("ascii"), format="png"))
             self._setup_tip_frames[cache_key] = frames
         except Exception:
+            _note_error()
             frames = None
         return frames
 
@@ -358,6 +362,7 @@ class SetupPage:
             try:
                 self.setup_scroll._parent_canvas.yview_moveto(0)  # start each section at the top
             except Exception:
+                _note_error()
                 pass
         for name, section in self.setup_sections.items():
             item = self.setup_nav[name]
@@ -715,7 +720,6 @@ class SetupPage:
                     break
 
     # ---------- Play page banner: pixel-art slime dripping down (animated) ----------
-    BAYER_4 = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
     HERO_FRAME_MS = 50   # 20 frames a second, like the slime ceiling; paused while the Play page isn't showing
     PAL_DOZE_SECONDS = 180
 

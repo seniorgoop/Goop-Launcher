@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import threading
 from goop_app.common import (
+    _note_error,
     APP_ROOT,
     GOOP_VERSION,
     LARP_RELEASES_API,
@@ -36,6 +37,7 @@ class Updates:
             releases = self._http_json(LARP_RELEASES_API)
             release, asset = self._select_larp_release(releases if isinstance(releases, list) else [], channel)
         except Exception:
+            _note_error()
             return  # offline or GitHub busy: try again next start
         if not release or not asset:
             return

@@ -3,6 +3,7 @@ import customtkinter as ctk
 import os
 import json
 import sys
+import time
 import re
 try:
     from PIL import Image
@@ -101,6 +102,7 @@ def _resolve_fonts(root):
         from tkinter import font as tkfont
         installed = {name.casefold(): name for name in tkfont.families(root)}
     except Exception:
+        _note_error()
         return
     UI_FONT = next((installed[c.casefold()] for c in UI_FONT_CANDIDATES if c.casefold() in installed), UI_FONT)
     MONO_FONT = next((installed[c.casefold()] for c in MONO_FONT_CANDIDATES if c.casefold() in installed), MONO_FONT)
@@ -198,6 +200,44 @@ def _rgb(hex_color, alpha=255):
 # Goop keeps everything next to this file, so it runs from wherever it was downloaded.
 APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GOOP_SCRIPT = os.path.join(APP_ROOT, "GoopLauncher.py")
+LOG_DIR = os.path.join(APP_ROOT, "logs")
+LOG_FILE = os.path.join(LOG_DIR, "goop.log")
+# Errors Goop catches and carries on from are noted here, once per spot per run.
+_NOTED_ERRORS = set()
+HIDDEN_ERRORS_FILE = os.path.join(LOG_DIR, 'hidden-errors.log')
+
+def _note_error():
+    """Note the error being handled in logs/hidden-errors.log, so problems Goop carries on from still leave a trace."""
+    exc_type, exc_value, tb = sys.exc_info()
+    if exc_type is None or tb is None:
+        return
+    import traceback
+    frames = traceback.extract_tb(tb)
+    if not frames:
+        return
+    filename, lineno = frames[0].filename, frames[0].lineno  # the line in Goop that caught it
+    file_rel = os.path.relpath(filename, APP_ROOT)
+    key = (file_rel, lineno, exc_type.__name__)
+    if len(_NOTED_ERRORS) >= 500:
+        return
+    if key in _NOTED_ERRORS:
+        return
+    _NOTED_ERRORS.add(key)
+    try:
+        os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
+        if os.path.exists(HIDDEN_ERRORS_FILE) and os.path.getsize(HIDDEN_ERRORS_FILE) > 256 * 1024:
+            mode = 'w'
+        else:
+            mode = 'a'
+        with open(HIDDEN_ERRORS_FILE, mode, encoding='utf-8') as f:
+            timestamp = time.strftime('%Y-%m-%d %H:%M:%S')
+            exc_str = str(exc_value)[:300]
+            line = f"{timestamp} | {file_rel}:{lineno} | {exc_type.__name__} | {exc_str}\n"
+            f.write(line)
+    except OSError:
+        pass
+
+
 CONFIG_FILE = os.path.join(APP_ROOT, "config.json")
 RUNNERS_DIR = os.path.join(APP_ROOT, "runners")
 PORTS_DIR = os.path.join(APP_ROOT, "ports")
@@ -422,6 +462,7 @@ def _themed_logo_files():
             tinted.save(dst)
         return themed
     except Exception:
+        _note_error()
         return originals
 
 # Goop's own, easy-to-find folders. Created automatically at startup.
@@ -434,8 +475,6 @@ GOOP_MODS_DIR = os.path.join(APP_ROOT, "Mods")
 LEGACY_SAVE_BACKUP_DIR = os.path.join(APP_ROOT, "backups", "saves")
 
 # Persistent activity log and on-screen console limits.
-LOG_DIR = os.path.join(APP_ROOT, "logs")
-LOG_FILE = os.path.join(LOG_DIR, "goop.log")
 LOG_FILE_MAX_START_BYTES = 2 * 1024 * 1024      # rotate to goop.log.1 at startup above this
 LOG_FILE_MAX_SESSION_BYTES = 20 * 1024 * 1024   # stop writing for this run above this
 LOG_CONSOLE_MAX_LINES = 4000

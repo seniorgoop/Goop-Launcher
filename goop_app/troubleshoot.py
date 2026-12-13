@@ -13,6 +13,8 @@ import tkinter
 from datetime import datetime, timezone
 from tkinter import filedialog
 from goop_app.common import (
+    HIDDEN_ERRORS_FILE,
+    _note_error,
     ACCENT,
     ACCENT_HOVER,
     BLACK,
@@ -273,6 +275,7 @@ class Troubleshoot:
             try:
                 items, report = self._compute_compatibility_checks(inputs)
             except Exception as exc:
+                _note_error()
                 items = [{"status": "fail", "title": "Checks could not run", "detail": str(exc), "fix": ""}]
                 report = None
 
@@ -487,6 +490,12 @@ class Troubleshoot:
         )
         if not path:
             return
+        report = dict(report)
+        try:
+            with open(HIDDEN_ERRORS_FILE, encoding="utf-8") as handle:
+                report["hidden_errors"] = handle.read().splitlines()[-50:]
+        except OSError:
+            report["hidden_errors"] = []
         try:
             # Home-folder paths are written as ~ so the file is safer to share.
             with open(path, "w", encoding="utf-8") as handle:

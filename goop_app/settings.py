@@ -8,6 +8,7 @@ import sys
 import time
 from datetime import datetime
 from goop_app.common import (
+    _note_error,
     GOOP_SCRIPT,
     ACCENT,
     ACCENT_HOVER,
@@ -391,17 +392,6 @@ class SettingsAndLog:
         card._goop_open, card._goop_folded = opened, []
         card.after_idle(lambda: paint(opened))  # the title's height is known once Tk has laid it out
 
-    def page_header(self, view, title, subtitle, row=0):
-        """Large page title plus a muted one-line description."""
-        ctk.CTkLabel(
-            view, text=title, font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"),
-            text_color=TEXT, anchor="w"
-        ).grid(row=row, column=0, sticky="w", pady=(2, 0))
-        ctk.CTkLabel(
-            view, text=subtitle, font=(UI_FONT, 13), text_color=TEXT_MUTED,
-            anchor="w", justify="left", wraplength=860
-        ).grid(row=row + 1, column=0, sticky="w", pady=(2, 18))
-
     @staticmethod
     def _os_pretty_name():
         try:
@@ -456,6 +446,7 @@ class SettingsAndLog:
             self.clipboard_append(text)
             self.log_summary_label.configure(text=f"Copied {len(text.splitlines())} log lines to the clipboard.")
         except Exception as exc:
+            _note_error()
             self.log_summary_label.configure(text=f"Could not copy the log: {exc}")
 
     def open_log_file(self):
@@ -514,6 +505,7 @@ class SettingsAndLog:
         try:
             self._capture_runner_telemetry(text)
         except Exception:
+            _note_error()
             pass
         self._write_log_file(text)
         self._log_queue.append(text)
@@ -532,6 +524,7 @@ class SettingsAndLog:
             if batch:
                 self._log_ui_batch(batch)
         except Exception:
+            _note_error()
             pass
         # Check often only while lines are arriving; Goop idles quietly otherwise.
         delay = 1000 if not active else (100 if batch else 300)
@@ -643,6 +636,7 @@ class SettingsAndLog:
             if state == "normal":
                 self._saved_geometry = self.geometry()
         except Exception:
+            _note_error()
             pass
         return getattr(self, "_saved_geometry", "")
 
@@ -663,6 +657,7 @@ class SettingsAndLog:
             else:
                 self.geometry(f"{width}x{height}")
         except Exception:
+            _note_error()
             pass
 
     def load_config(self):

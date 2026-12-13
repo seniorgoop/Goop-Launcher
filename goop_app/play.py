@@ -17,6 +17,7 @@ try:
 except ImportError:  # the banner falls back to a still picture
     Image = None
 from goop_app.common import (
+    _note_error,
     ACCENT,
     ACCENT_HOVER,
     APP_ROOT,
@@ -227,6 +228,7 @@ class PlayPage:
             try:
                 scale = ctk.ScalingTracker.get_window_scaling(self)
             except Exception:
+                _note_error()
                 scale = 1.0
             self._icon_zoom = 3 if scale >= 1.5 else 2
         self._play_tiles = {}
@@ -589,17 +591,6 @@ class PlayPage:
         self.switch_view("🛠 Compatibility")
         self.run_compatibility_check()
 
-    @staticmethod
-    def _ago(timestamp):
-        seconds = max(0, time.time() - timestamp)
-        if seconds < 90:
-            return "just now"
-        if seconds < 3600:
-            return f"{seconds // 60:.0f} min ago"
-        if seconds < 86400 * 2:
-            return f"{seconds // 3600:.0f} h ago"
-        return f"{seconds // 86400:.0f} days ago"
-
     def _update_play_extras(self, running_game, ready, setup_missing, last_fps, total_seconds):
         """Statuses on the shortcut tiles and the buddy's mood (from _refresh_dashboard_hero)."""
         tiles = getattr(self, "_play_tiles", None)
@@ -625,6 +616,7 @@ class PlayPage:
             try:
                 insights = self._compute_session_insights(items[0], self._previous_sessions_for(items[0]))
             except Exception:
+                _note_error()
                 insights = []
         todo = self._play_todo(newest, last, insights, getattr(self, "_shader_info", {}) or {},
                                getattr(self, "_precompiling", False), setup_missing)
@@ -938,6 +930,7 @@ class PlayPage:
                 image.save(buffer, format="PNG")
                 return base64.b64encode(buffer.getvalue())
         except Exception:
+            _note_error()
             return None
 
     def _render_shots(self, key, thumbs, big_w, big_h, small_h):

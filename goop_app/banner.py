@@ -6,6 +6,7 @@ try:
 except ImportError:  # the banner falls back to a still picture
     Image = None
 from goop_app.common import (
+    _note_error,
     ACCENT,
     BLACK,
     BORDER_COLOR,
@@ -73,6 +74,7 @@ class PlayBanner:
             try:
                 self._render_hero_frame()
             except Exception:
+                _note_error()
                 pass
         self._resume_animations()
 
@@ -100,6 +102,7 @@ class PlayBanner:
                 self.goo_pal.render()
                 self._pal_chatter()
         except Exception:
+            _note_error()
             pass  # one bad frame must never stop the animation for good
         # While the buddy dozes nobody is watching, so a third of the frame rate is plenty.
         self._hero_anim_after = self.after(self.HERO_FRAME_MS * (6 if self._dozing else 1), self._hero_tick)

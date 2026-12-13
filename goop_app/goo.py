@@ -9,6 +9,7 @@ try:
 except ImportError:  # the banner falls back to a still picture
     Image = None
 from goop_app.common import (
+    _note_error,
     ACCENT,
     BLACK,
     TEXT_FAINT,
@@ -269,6 +270,7 @@ def _goo_paint_segmented(seg):
             image = _goo_cached(key + (x, bw), lambda x=x, bw=bw, bh=bh: whole.crop((x, 0, x + bw, min(height, bh))))
             _goo_place(button._canvas, image)
     except Exception:
+        _note_error()
         pass
 
 
@@ -277,6 +279,7 @@ def _goo_queue_segmented(seg):
         try:
             seg._goo_pending = seg.after_idle(_goo_paint_segmented, seg)
         except Exception:
+            _note_error()
             pass
 
 
@@ -305,6 +308,7 @@ def _goo_skin_paint(widget, fill, border_color=None, border_width=0):
         radius = round(widget._apply_widget_scaling(widget._corner_radius))
         _goo_place(canvas, _goo_skin_image(width, height, fill_color, border, bg, radius, rims=fill not in ("transparent", None)))
     except Exception:
+        _note_error()
         pass  # never let the skin break a widget; it just keeps the plain look
 
 
@@ -419,6 +423,7 @@ def _goo_animate_pill(w):
         _goo_paint_pill(w)
         w._goo_anim = w.after(35, _goo_animate_pill, w)
     except Exception:
+        _note_error()
         pass
 
 
@@ -519,6 +524,7 @@ def _install_goo_skin():
                 _goo_center_text(w)
                 return
         except Exception:
+            _note_error()
             pass
         _goo_skin_paint(w, button_fill(w), w._border_color, w._border_width)
     wrap(ctk.CTkButton, button)
@@ -537,6 +543,7 @@ def _install_goo_skin():
             try:
                 paint(w)
             except Exception:
+                _note_error()
                 pass  # never let the skin break a widget
         return run
     wrap(ctk.CTkProgressBar, safe(_goo_paint_progressbar))
