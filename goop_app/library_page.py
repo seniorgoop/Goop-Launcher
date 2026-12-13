@@ -39,6 +39,8 @@ from goop_app import library
 class LibraryPage:
     TILE_W = 180
     COVER_H = 240
+    LIBRARY_SHOW = ["All games", "Favorites", "Steam", "Epic", "GOG", "Other", "Hidden"]
+    LIBRARY_SORT = ["Recently played", "Name", "Play time", "Recently added"]
     LIBRARY_VIEW = "📚 Library"
     DETAIL_VIEW = "🎮 Game"  # one game's page (no tab of its own)
 
@@ -121,17 +123,30 @@ class LibraryPage:
         )
         add_game_btn.pack(side="left")
 
-        # Search
+        # Search, filter and sort
+        filter_row = ctk.CTkFrame(view, fg_color="transparent")
+        filter_row.grid(row=1, column=0, sticky="w", pady=(0, 14))
         self.library_search = ctk.CTkEntry(
-            view,
+            filter_row,
             placeholder_text="Search your games…",
             width=280,
             height=34,
             fg_color=INPUT_BG,
             border_color=BORDER_COLOR,
         )
-        self.library_search.grid(row=1, column=0, sticky="w", pady=(0, 14))
+        self.library_search.pack(side="left")
         self.library_search.bind("<KeyRelease>", lambda e: self.refresh_library())
+        saved = getattr(self, "_library_view_prefs", {})
+        self.library_show_var = ctk.StringVar(value=saved.get("show", "All games"))
+        self.library_sort_var = ctk.StringVar(value=saved.get("sort", "Recently played"))
+        for var, values, width in (
+            (self.library_show_var, self.LIBRARY_SHOW, 130),
+            (self.library_sort_var, self.LIBRARY_SORT, 160),
+        ):
+            ctk.CTkOptionMenu(
+                filter_row, variable=var, values=values, width=width, height=34, fg_color=INPUT_BG,
+                button_color=SURFACE_2, command=lambda _v: (self.refresh_library(), self.save_config()),
+            ).pack(side="left", padx=(10, 0))
 
         # Grid
         self.library_grid = ctk.CTkFrame(view, fg_color="transparent")
@@ -173,15 +188,12 @@ class LibraryPage:
         cols = self._library_cols or 4
         query = self.library_search.get().strip().lower()
 
+        show = self.library_show_var.get()
         tiles = []
-        if not query or query in "gta vi grand theft auto":
+        if show == "All games" and (not query or query in "gta vi grand theft auto"):
             tiles.append(("builtin", None))
-        # Most recently played first, then A to Z.
-        games = sorted(self.library_games, key=lambda g: g["name"].lower())
-        games.sort(key=lambda g: g.get("last_played") or "", reverse=True)
-        for g in games:
-            if query in g["name"].lower():
-                tiles.append(("game", g))
+        for g in library.filter_games(self.library_games, query, show, self.library_sort_var.get()):
+            tiles.append(("game", g))
 
         if not self.library_games:
             no_games_lbl = ctk.CTkLabel(
@@ -191,6 +203,11 @@ class LibraryPage:
                 text_color=TEXT_MUTED,
             )
             no_games_lbl.grid(row=99, column=0, columnspan=cols, pady=18, sticky="w")
+        elif not tiles:
+            ctk.CTkLabel(
+                self.library_grid, text="No games match. Try another search or set the filter to All games.",
+                font=(UI_FONT, 13), text_color=TEXT_MUTED,
+            ).grid(row=99, column=0, columnspan=cols, pady=18, sticky="w")
 
         self._library_tiles = []
         for index, (kind, game) in enumerate(tiles):
@@ -208,6 +225,12 @@ class LibraryPage:
         if hasattr(self, "_game_menus"):
             self.refresh_game_pickers()  # games may have been added, renamed or removed
         self._refresh_game_detail()
+
+    def _toggle_game_flag(self, game, key):
+        """Favorite/unfavorite or hide/unhide a game from its game page."""
+        game[key] = not game.get(key)
+        self._save_library()
+        self.refresh_library()  # also redraws the game page
 
     def _make_tile(self, kind, game):
         frame = ctk.CTkFrame(
@@ -239,7 +262,7 @@ class LibraryPage:
         cover.grid(row=0, padx=8, pady=(8, 6))
         frame.cover = cover
 
-        name_text = "GTA VI" if kind == "builtin" else game["name"]
+        name_text = "GTA VI" if kind == "builtin" else ("★ " if game.get("favorite") else "") + game["name"]
         name_label = ctk.CTkLabel(
             frame,
             text=name_text,
@@ -487,6 +510,9 @@ class LibraryPage:
             btn.pack(side="left", padx=(8, 0))
 
         add_secondary("Edit", lambda: self.add_game_dialog(game))
+        add_secondary("★ Favorite" if game.get("favorite") else "☆ Favorite",
+                      lambda: self._toggle_game_flag(game, "favorite"))
+        add_secondary("Unhide" if game.get("hidden") else "Hide", lambda: self._toggle_game_flag(game, "hidden"))
         add_secondary("Mods", lambda: self._detail_open(game_id, "🧩 Mods"))
         add_secondary("Saves", lambda: self._detail_open(game_id, "💾 Saves"))
         add_secondary("Fix problems", lambda: self._detail_open(game_id, "🛠 Compatibility"))

@@ -680,6 +680,8 @@ class SettingsAndLog:
             "ui_size": self.ui_size_var.get() if hasattr(self, "ui_size_var") else UI_SIZE_SETTING,
             "window_geometry": self._current_window_geometry(),
             "setup_complete": bool(self.setup_complete),
+            "library_view": {"show": self.library_show_var.get(), "sort": self.library_sort_var.get()}
+            if hasattr(self, "library_sort_var") else getattr(self, "_library_view_prefs", {}),
             # Poked him 8+ times this run: he greets you coldly next time.
             "pal_grudge": getattr(self, "_pal_pokes", 0) >= 8,
         }
@@ -752,6 +754,15 @@ class SettingsAndLog:
 
             self._restore_window_geometry(cfg.get("window_geometry"))
             self._pal_grudge = bool(cfg.get("pal_grudge", False))
+            prefs = cfg.get("library_view")
+            if isinstance(prefs, dict):
+                self._library_view_prefs = prefs
+                if hasattr(self, "library_sort_var"):
+                    if prefs.get("show") in self.LIBRARY_SHOW:
+                        self.library_show_var.set(prefs["show"])
+                    if prefs.get("sort") in self.LIBRARY_SORT:
+                        self.library_sort_var.set(prefs["sort"])
+                    self.refresh_library()
             gf = cfg.get("game_folder", "")
             if gf:
                 self.game_folder_entry.insert(0, gf)

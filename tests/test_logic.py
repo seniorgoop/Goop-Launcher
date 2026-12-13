@@ -698,6 +698,118 @@ class TestLibrary(unittest.TestCase):
                          ["Never played", "Never played", "< 1 min", "10 min", "1 h", "1 h 2 min"])
 
 
+class LibraryFilterTests(unittest.TestCase):
+    def _g(self, name, run_with="Native", favorite=False, hidden=False,
+           play=0, last="", added=0.0):
+        return {
+            "name": name,
+            "run_with": run_with,
+            "favorite": favorite,
+            "hidden": hidden,
+            "play_seconds": play,
+            "last_played": last,
+            "added": added,
+        }
+
+    def test_show_all_and_hidden(self):
+        games = [
+            self._g("Game A", hidden=False),
+            self._g("Game B", hidden=True),
+            self._g("Game C", hidden=False),
+        ]
+        all_games = library.filter_games(games, show="All games")
+        hidden_games = library.filter_games(games, show="Hidden")
+        self.assertEqual([g["name"] for g in all_games], ["Game A", "Game C"])
+        self.assertEqual([g["name"] for g in hidden_games], ["Game B"])
+
+    def test_show_steam_and_other(self):
+        games = [
+            self._g("Steam Game", run_with="Steam"),
+            self._g("Epic Game", run_with="Epic"),
+            self._g("GOG Game", run_with="GOG"),
+            self._g("Native Game", run_with="Native"),
+        ]
+        steam_games = library.filter_games(games, show="Steam")
+        other_games = library.filter_games(games, show="Other")
+        self.assertEqual([g["name"] for g in steam_games], ["Steam Game"])
+        self.assertEqual([g["name"] for g in other_games], ["Native Game"])
+
+    def test_show_favorites(self):
+        games = [
+            self._g("Fav Game", favorite=True, hidden=False),
+            self._g("Hidden Fav", favorite=True, hidden=True),
+            self._g("Non Fav", favorite=False, hidden=False),
+        ]
+        fav_games = library.filter_games(games, show="Favorites")
+        self.assertEqual([g["name"] for g in fav_games], ["Fav Game"])
+
+    def test_query_case_insensitive(self):
+        games = [
+            self._g("Dark Souls"),
+            self._g("light"),
+            self._g("DARKNESS"),
+        ]
+        result = library.filter_games(games, query=" DARK ")
+        self.assertEqual([g["name"] for g in result], ["Dark Souls", "DARKNESS"])
+
+    def test_sort_name(self):
+        games = [
+            self._g("alpha"),
+            self._g("Beta"),
+            self._g("gamma"),
+        ]
+        result = library.filter_games(games, sort="Name")
+        self.assertEqual([g["name"] for g in result], ["alpha", "Beta", "gamma"])
+
+    def test_sort_play_time(self):
+        games = [
+            self._g("Game1", play=100),
+            self._g("Game2", play=300),
+            self._g("Game3", play=200),
+        ]
+        result = library.filter_games(games, sort="Play time")
+        self.assertEqual([g["name"] for g in result],
+                         ["Game2", "Game3", "Game1"])
+
+    def test_sort_recently_played(self):
+        games = [
+            self._g("Never", last=""),
+            self._g("Older", last="2026-12-01T09:00:00"),
+            self._g("Newer", last="2026-12-13T10:00:00.123456"),
+        ]
+        result = library.filter_games(games, sort="Recently played")
+        self.assertEqual([g["name"] for g in result],
+                         ["Newer", "Older", "Never"])
+
+    def test_sort_recently_added(self):
+        games = [
+            self._g("Oldest", added=1000.0),
+            self._g("Newest", added=2000.0),
+            self._g("Middle", added=1500.0),
+        ]
+        result = library.filter_games(games, sort="Recently added")
+        self.assertEqual([g["name"] for g in result],
+                         ["Newest", "Middle", "Oldest"])
+
+    def test_favorites_first_in_any_sort(self):
+        games = [
+            self._g("Zed", favorite=True),
+            self._g("Alpha", favorite=False),
+        ]
+        result = library.filter_games(games, sort="Name")
+        self.assertEqual([g["name"] for g in result], ["Zed", "Alpha"])
+
+    def test_input_list_not_modified(self):
+        games = [
+            self._g("Game1"),
+            self._g("Game2"),
+            self._g("Game3"),
+        ]
+        original = list(games)
+        library.filter_games(games, query="Game")
+        self.assertEqual(games, original)
+
+
 class _Entry:
     def __init__(self, text=""):
         self.text = text

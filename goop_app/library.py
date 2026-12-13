@@ -41,6 +41,8 @@ def new_game(name, exe="", run_with=None) -> dict:
         "play_seconds": 0,
         "last_played": "",
         "added": time.time(),
+        "favorite": False,
+        "hidden": False,
     }
 
 
@@ -89,6 +91,63 @@ def load_library(path=LIBRARY_FILE) -> list:
                 game[key] = entry[key]
         games.append(game)
     return games
+
+
+def filter_games(games, query="", show="All games", sort="Recently played") -> list:
+    """Games to show in the Library grid, filtered and sorted."""
+    # Normalize query
+    query = query.strip().lower()
+
+    # Filtering
+    filtered = []
+    for g in games:
+        name = g.get("name", "")
+        run_with = g.get("run_with", "")
+        favorite = g.get("favorite", False)
+        hidden = g.get("hidden", False)
+
+        # Query match
+        if query and query not in name.lower():
+            continue
+
+        # Show filter
+        if show == "All games":
+            if hidden:
+                continue
+        elif show == "Favorites":
+            if hidden or not favorite:
+                continue
+        elif show in STORE_RUNS:
+            if hidden or run_with != show:
+                continue
+        elif show == "Other":
+            if hidden or run_with in STORE_RUNS:
+                continue
+        elif show == "Hidden":
+            if not hidden:
+                continue
+        else:  # unknown show value
+            if hidden:
+                continue
+
+        filtered.append(g)
+
+    # Sorting (ISO dates sort as text; never-played "" ends up last)
+    sorted_games = sorted(filtered, key=lambda g: g.get("name", "").casefold())
+    if sort == "Play time":
+        sorted_games.sort(key=lambda g: g.get("play_seconds", 0) or 0, reverse=True)
+    elif sort == "Recently added":
+        sorted_games.sort(key=lambda g: g.get("added", 0) or 0, reverse=True)
+    elif sort != "Name":
+        sorted_games.sort(key=lambda g: g.get("last_played") or "", reverse=True)
+
+    # Favorites first (stable) unless show is Hidden
+    if show != "Hidden":
+        favs = [g for g in sorted_games if g.get("favorite", False)]
+        others = [g for g in sorted_games if not g.get("favorite", False)]
+        sorted_games = favs + others
+
+    return sorted_games
 
 
 def save_library(games, path=LIBRARY_FILE):
