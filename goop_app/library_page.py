@@ -2,6 +2,7 @@
 import base64
 import io
 import os
+import random
 import shutil
 import sys
 import uuid
@@ -887,7 +888,11 @@ class LibraryPage:
         frame._cover_job = None
 
         def _on_enter(event):
-            frame._cover_target = 6  # cover_goo_frames' last step
+            # Every hover drips a fresh pattern: the old drips snap back in and new ones run out.
+            frame._cover_seed = random.getrandbits(32)
+            frame._cover_frames = None
+            frame._cover_step = 0
+            frame._cover_target = 10  # cover_goo_frames' last step
             if frame._cover_job is None:
                 self._animate_cover(frame)
 
@@ -903,7 +908,7 @@ class LibraryPage:
         if frame._cover_frames is None:
             try:
                 img = Image.open(io.BytesIO(base64.b64decode(frame._cover_data))).convert("RGB")
-                frames = cover_goo_frames(img, ACCENT, seed=zlib.crc32(frame._cover_data[:64]))
+                frames = cover_goo_frames(img, ACCENT, seed=getattr(frame, "_cover_seed", 0))
                 photo_frames = []
                 for f in frames:
                     buf = io.BytesIO()
