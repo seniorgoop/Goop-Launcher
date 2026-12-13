@@ -634,22 +634,24 @@ def cover_goo_frames(cover, accent, seed=0, steps=10, cell=3):
     # Prepare random drip parameters once
     rng = random.Random(seed)
     drips = []
-    x = rng.uniform(2, 6)
-    while x < cols - 3:
-        width = rng.uniform(1.3, 2.0)
+    # Like the top bar: a few wide drips, far apart, that taper from a broad funnel
+    # at the band into a rounded tip.
+    x = rng.uniform(4, 12)
+    while x < cols - 4:
+        width = rng.uniform(4.5, 6.5)  # body thickness in cells
         length = rng.uniform(6, 22)
-        bulb_d = width * rng.uniform(2.2, 3.0)
+        flare = width * rng.uniform(1.7, 2.2)  # funnel width where it leaves the band
         delay = rng.uniform(0, 0.35)
-        drips.append((x, width, length, bulb_d, delay))
-        x += rng.uniform(7, 14)
+        drips.append((x, width, length, flare, delay))
+        x += rng.uniform(18, 30)
 
     # Build uneven underside for band
     knots = []
     kx = -4
     while kx <= cols + 12:
-        depth = rng.uniform(0, 3.6)
+        depth = rng.uniform(0, 2.4)
         knots.append((kx, depth))
-        kx += rng.uniform(6, 12)
+        kx += rng.uniform(9, 18)
 
     def belly(i):
         if i <= knots[0][0]:
@@ -684,47 +686,32 @@ def cover_goo_frames(cover, accent, seed=0, steps=10, cell=3):
         soft, draw = cel.canvas((cols, rows))
 
         # Draw top band
-        band_bottom = 1.2 + 1.6 * t
+        band_bottom = 1.5 + 2.2 * t
         points = [(0, -2 * ss), (cols * ss, -2 * ss)]
         for i in range(cols, -1, -1):
             y = (band_bottom + belly(i) * t) * ss
             points.append((i * ss, int(y)))
         draw.polygon(points, fill=255)
 
-        # Draw drips
-        for x, width, length, bulb_d, delay in drips:
-            dt = (t - delay) / (1 - delay)
-            if dt < 0:
-                dt = 0
-            elif dt > 1:
-                dt = 1
+        # Draw drips: funnel from the band, straight body, round tip
+        for x, width, length, flare, delay in drips:
+            dt = min(1.0, max(0.0, (t - delay) / (1 - delay)))
             dt = dt * dt * (3 - 2 * dt)
             if length * dt < 0.5:
                 continue
-            top = band_bottom + belly(x) * t - 1
-            tip = top + 1 + length * dt
-            left = int((x - width / 2) * ss)
-            right = int((x + width / 2) * ss)
-            top_y = int(top * ss)
-            tip_y = int(tip * ss)
-            # Stem rectangle
-            stem_bottom = tip_y - int(bulb_d / 2 * ss)
-            if stem_bottom > top_y:
-                draw.rectangle([left, top_y, right, stem_bottom], fill=255)
-            # Fillet ellipse
-            fillet_w = int(width * 3.4 * ss)
-            fillet_h = int(2.4 * ss)
-            fillet_left = int((x - width * 1.7) * ss)
-            fillet_top = int((top + 1 - 1.2) * ss)
-            draw.ellipse([fillet_left, fillet_top, fillet_left + fillet_w, fillet_top + fillet_h], fill=255)
-            # Bulb
-            bulb_scale = min(1, 0.5 + dt)
-            bulb_d_scaled = bulb_d * bulb_scale
-            bulb_left = int((x - bulb_d_scaled / 2) * ss)
-            bulb_top = int((tip - bulb_d_scaled / 2) * ss)
-            bulb_right = int((x + bulb_d_scaled / 2) * ss)
-            bulb_bottom = int((tip + bulb_d_scaled / 2) * ss)
-            draw.ellipse([bulb_left, bulb_top, bulb_right, bulb_bottom], fill=255)
+            top = band_bottom + belly(x) * t - 0.5
+            tip = top + 0.5 + length * dt
+            funnel = min(4.5, (tip - top) * 0.5)
+            draw.polygon([
+                (int((x - flare / 2) * ss), int(top * ss)), (int((x + flare / 2) * ss), int(top * ss)),
+                (int((x + width / 2) * ss), int((top + funnel) * ss)), (int((x - width / 2) * ss), int((top + funnel) * ss)),
+            ], fill=255)
+            body_end = tip - width / 2
+            if body_end > top + funnel:
+                draw.rectangle([int((x - width / 2) * ss), int((top + funnel) * ss),
+                                int((x + width / 2) * ss), int(body_end * ss)], fill=255)
+            draw.ellipse([int((x - width / 2) * ss), int((tip - width) * ss),
+                          int((x + width / 2) * ss), int(tip * ss)], fill=255)
 
         # Shade goo onto small backdrop
         backdrop_small = bright.resize((cols, rows), Image.BOX)
