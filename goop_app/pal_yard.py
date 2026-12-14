@@ -484,35 +484,63 @@ class YardPal(GooPal):
         return 9.0 * self.size
 
     def _render_ball(self):
-        """Him rolled up: a ball of goo with googly eyes and his tongue out."""
-        R = self._ball_r() * (1.25 - 0.25 * self._curl)  # starts as wide as his body, then tightens
+        """Him rolled up: a ball of goo with a rotating face."""
+        R = self._ball_r() * (1.25 - 0.25 * self._curl)
         cx = self.x
-        cy = self._rows - 3.0 - 1 - R * (0.85 + 0.15 * self._curl) + 0.5
-        lag = max(-1, min(1, round(-self._roll_v)))  # pupils slosh behind the way he rolls
-        key = ("ball", round(cx * 2), round(R * 2), round(self._spin * 6) % 38, round(self._squash, 1), lag, self._extra_key())
+        gy = self._rows - 3.0
+        rx, ry = R * (1 + 0.25 * self._squash), R * (1 - 0.25 * self._squash)
+        cy = gy - ry - 0.3 * R
+        key = ("ball", round(cx * 2), round(R * 2), round(self._spin * 6) % 38,
+               round(self._squash, 1), int(self._t // 2) % 21, self._dizzy > 0, self._extra_key())
         if key == self._shown_key:
             return
         self._shown_key = key
-        rx, ry = R * (1 + 0.25 * self._squash), R * (1 - 0.25 * self._squash)
         ss = GooCel.SS
         soft, mask = self._cel.canvas((self._cols, self._rows))
+        # ball ellipse
         mask.ellipse(((cx - rx) * ss, (cy - ry) * ss, (cx + rx) * ss, (cy + ry) * ss), fill=255)
+        # foot: a wide, flat, lumpy skirt of goo he sits in (it wobbles as he rolls)
+        fr = 0.32 * R
+        for i, fx in enumerate((-1.25, -0.6, 0.0, 0.6, 1.25)):
+            r = fr * (1 + 0.15 * math.sin(self._t * 0.3 + i))
+            x, y = cx + fx * R, gy - fr
+            mask.ellipse(((x - r) * ss, (y - r) * ss, (x + r) * ss, (y + r) * ss), fill=255)
+        mask.rectangle(((cx - 1.25 * R) * ss, (gy - fr) * ss, (cx + 1.25 * R) * ss, gy * ss), fill=255)
+        # extra goo
         self._extra_goo(mask, ss, cx, cy - ry)
+        # shading
         frame = self._cel.shade(soft, self._backdrop, blur=1.5)
         draw = ImageDraw.Draw(frame)
         tint = getattr(self, "_tint", ACCENT)
         ink, white = _rgb_tuple(BLACK), (255, 255, 255)
-        for side in (-1, 1):  # googly eyes turning with the roll (hidden on the underside)
-            a = self._spin + side * 0.5 - math.pi / 2
-            if math.sin(a) < 0.3:
-                ex, ey = round(cx + math.cos(a) * R * 0.5), round(cy + math.sin(a) * R * 0.5)
-                draw.rectangle((ex - 1, ey - 1, ex + 1, ey + 1), fill=white)
-                draw.point((ex + lag, ey + (1 if side < 0 else 0)), fill=ink)  # derpy: each pupil its own way
-        if abs(self._roll_v) > 0.9:  # tongue out at speed
-            a = self._spin - math.pi / 2
-            tx, ty = round(cx + math.cos(a) * R * 0.25), round(cy + math.sin(a) * R * 0.25 + 3)
-            if math.sin(a) < 0.3:
-                draw.rectangle((tx, ty, tx, ty + 1), fill=_mix_rgb(tint, "#ff7aa8", 0.55))
+        # face
+        a = self._spin
+        face_cx, face_cy = cx, cy - 0.1 * R
+        eye_offsets = [(-0.4 * R, -0.15 * R), (0.4 * R, -0.15 * R)]
+        cos_a, sin_a = math.cos(a), math.sin(a)
+        for dx, dy in eye_offsets:
+            x = round(dx * cos_a - dy * sin_a)
+            y = round(dx * sin_a + dy * cos_a)
+            ex, ey = round(face_cx + x), round(face_cy + y)
+            if ey > cy + ry - 1:
+                continue
+            if self._dizzy > 0:
+                draw.point((ex, ey), fill=ink)
+            else:
+                # 2x3 block
+                draw.rectangle((ex - 1, ey - 1, ex, ey + 1), fill=ink)
+                draw.point((ex - 1, ey - 1), fill=white)
+        # smile points
+        smile_points = [(-2, 0), (-1, 1), (0, 1), (1, 1), (2, 0)]
+        y_offset = 0.3 * R
+        for dx, dy in smile_points:
+            dy += y_offset
+            sx = round(face_cx + dx * cos_a - dy * sin_a)
+            sy = round(face_cy + dx * sin_a + dy * cos_a)
+            if sy > cy + ry - 1:
+                continue
+            draw.point((sx, sy), fill=ink)
+        # shine
         sx, sy = round(cx - rx * 0.5), round(cy - ry * 0.5)
         shine = _mix_rgb(tint, "#ffffff", 0.7)
         draw.rectangle((sx, sy, sx, sy + 1), fill=shine)
