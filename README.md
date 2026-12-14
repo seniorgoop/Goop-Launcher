@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  A game library for all your games (your own, plus your Steam games), with built-in support for GTA VI PC ports. Goop sets up the port, starts the game (through Proton on Linux), and helps you keep it running smoothly.
+  A game library for all your games (your own, plus your Steam, Epic and GOG games), with built-in support for GTA VI PC ports. Goop sets up the port, starts the game (through Proton on Linux), and helps you keep it running smoothly.
 </p>
 
 <p align="center">
   <img alt="Platform: Linux and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-b4e430?labelColor=1c2216">
   <img alt="Tested on Fedora" src="https://img.shields.io/badge/tested%20on-Fedora-b4e430?labelColor=1c2216">
   <img alt="Python 3" src="https://img.shields.io/badge/Python-3-b4e430?labelColor=1c2216">
-  <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 2.2.1" src="https://img.shields.io/badge/version-2.2.1-b4e430?labelColor=1c2216"></a>
+  <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 2.4.0" src="https://img.shields.io/badge/version-2.4.0-b4e430?labelColor=1c2216"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-b4e430?labelColor=1c2216"></a>
 </p>
 
@@ -52,16 +52,16 @@
 ## <img src="docs/art/icon-camera.png" width="26" align="top"> Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/play.png" alt="Goop Launcher: the Play page" width="100%">
+  <img src="docs/screenshots/library.png" alt="Goop Launcher: the Library" width="100%">
 </p>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/performance.png" alt="Performance page"><br><sub><b>Performance</b>: how each session ran, and why</sub></td>
-    <td width="50%"><img src="docs/screenshots/ports.png" alt="Ports page"><br><sub><b>Ports</b>: live status board from PortWatch</sub></td>
+    <td width="50%"><img src="docs/screenshots/game.png" alt="Game page"><br><sub><b>Game page</b>: play time, Play, mods, saves, shortcuts and fixes for one game</sub></td>
+    <td width="50%"><img src="docs/screenshots/play.png" alt="GTA VI page"><br><sub><b>GTA VI</b>: quick settings, last session and what to do next</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/settings-launch.png" alt="Launch settings"><br><sub><b>Launch settings</b>: console, graphics, Proton and Wine prefix, each in its own fold-out section</sub></td>
+    <td width="50%"><img src="docs/screenshots/performance.png" alt="Performance page"><br><sub><b>Performance</b>: how each session ran, and why</sub></td>
     <td width="50%"><img src="docs/screenshots/troubleshoot.png" alt="Troubleshoot page"><br><sub><b>Troubleshoot</b>: every check needed to play, with fixes</sub></td>
   </tr>
 </table>
@@ -191,7 +191,7 @@ MangoHud's in-game FPS overlay has no Windows version; the Steam overlay or your
 
 <table>
   <tr>
-    <td colspan="2" valign="top"><img src="docs/art/icon-game.png" width="22" align="top"> <b>Library</b><br>All your games on one page with their cover art and play time. The <b>+</b> tile adds any program (a Linux game, or a Windows <code>.exe</code> run through <b>Proton</b> or <b>Wine</b>, each in its own prefix), with the Proton version, launch options and environment variables per game. Goop also brings in your installed <b>Steam</b>, <b>Epic</b> (Epic Games Launcher, or Heroic and Legendary on Linux) and <b>GOG</b> (Heroic, or GOG Galaxy on Windows) games by itself each time it starts; <b>Settings → Launch → Store games</b> looks again on demand. Every game gets <b>GameMode</b>, <b>FPS recording</b> and <b>save backups</b> (Settings → Playing), and its sessions show up on the Performance page.</td>
+    <td colspan="2" valign="top"><img src="docs/art/icon-game.png" width="22" align="top"> <b>Library</b><br>All your games on one page with their cover art and play time. The <b>+</b> tile adds any program (a Linux game, or a Windows <code>.exe</code> run through <b>Proton</b> or <b>Wine</b>, each in its own prefix), with the Proton version, launch options and environment variables per game. Goop also brings in your installed <b>Steam</b>, <b>Epic</b> (Epic Games Launcher, or Heroic and Legendary on Linux) and <b>GOG</b> (Heroic, or GOG Galaxy on Windows) games by itself each time it starts; <b>Settings → Launch → Store games</b> looks again on demand. <b>Search</b>, <b>filter</b> by store or favorites, <b>sort</b> by name, play time or last played, and <b>hide</b> games you don't want to see. Click a cover for the game's own <b>page</b> with its play time, recent sessions, mods, saves and fixes, and <b>Shortcut</b> puts the game on your desktop or app menu. Every game gets <b>GameMode</b>, <b>FPS recording</b> and <b>save backups</b> (Settings → Playing), and its sessions show up on the Performance page.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/art/icon-play.png" width="22" align="top"> <b>Play</b><br>One <b>Play</b> button that starts the game with all your settings, and <b>Stop</b> to close it. <b>Quick settings</b> for console, resolution and graphics, your <b>GTA VI screenshots</b> (only ones taken while playing), <b>Last session</b> stats and a <b>Next up</b> list, like backing up your saves. An <b>activity log</b> explains what Goop is doing in plain language (Ctrl+L).</td>
