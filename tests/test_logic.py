@@ -1018,7 +1018,8 @@ class EpicLibraryTests(unittest.TestCase):
 
         # Test legendary source with missing which
         game['epic_source'] = 'legendary'
-        with unittest.mock.patch('goop_app.library.shutil.which', return_value=None):
+        with unittest.mock.patch('goop_app.library.shutil.which', return_value=None), \
+                unittest.mock.patch('goop_app.stores.legendary_path', return_value=""):
             command, _, cwd, err = library.build_command(game)
             self.assertIsNotNone(err)
             self.assertEqual(command, [])
@@ -1080,7 +1081,8 @@ class GogLibraryTests(unittest.TestCase):
             with unittest.mock.patch(
                 "goop_app.library.os.path.expanduser",
                 side_effect=lambda p: p.replace("~", tmp, 1),
-            ), unittest.mock.patch.object(library, "IS_WINDOWS", False):
+            ), unittest.mock.patch.object(library, "IS_WINDOWS", False), \
+                    unittest.mock.patch("goop_app.stores._gog_read_installed", return_value=[]):
                 result = library.scan_gog()
                 expected = [
                     {

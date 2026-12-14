@@ -961,6 +961,9 @@ def epic_cover_urls() -> dict:
     return result
 
 
+_COVER_FAILED = {}  # url -> time of the last failed download (tried again after an hour)
+
+
 def download_cover(url, name) -> str:
     """
     Save the image to os.path.join(APP_ROOT, "covers", name + ext).
@@ -975,6 +978,8 @@ def download_cover(url, name) -> str:
     if os.path.exists(dest_path) and os.path.getsize(dest_path) > 0:
         return dest_path
 
+    if time.time() - _COVER_FAILED.get(url, 0) < 3600:
+        return ""
     temp_path = dest_path + ".part"
     try:
         os.makedirs(covers_dir, exist_ok=True)
@@ -990,6 +995,7 @@ def download_cover(url, name) -> str:
         os.replace(temp_path, dest_path)
         return dest_path
     except Exception:
+        _COVER_FAILED[url] = time.time()
         if os.path.exists(temp_path):
             try:
                 os.remove(temp_path)

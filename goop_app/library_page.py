@@ -269,22 +269,35 @@ class LibraryPage:
             return
         self._updates_checking = True
 
+        old = dict(getattr(self, '_game_updates', {}))
+        old_store = getattr(self, '_game_update_store', {})  # app -> "epic"/"gog"
+
         def worker():
-            updates = {}
-            try:
-                if stores.legendary_path() and stores.epic_account():
-                    updates.update(stores.epic_updates())
-                if stores.gogdl_path() and stores.gog_account():
-                    updates.update(stores.gog_updates())
-            except Exception:
-                # keep whatever was found
-                pass
+            updates, store_of = {}, {}
+            checks = (("epic", stores.legendary_path, stores.epic_account, stores.epic_updates),
+                      ("gog", stores.gogdl_path, stores.gog_account, stores.gog_updates))
+            for store, tool, account, check in checks:
+                if not tool():
+                    continue
+                try:
+                    found = check() if account() else None  # no account: offline or logged out
+                except Exception:
+                    found = None
+                if found is None:
+                    # Offline or the tool failed: keep what this store said last time.
+                    found = {app: v for app, v in old.items() if old_store.get(app) == store}
+                # A game that couldn't be checked keeps its last answer.
+                found = {app: (old.get(app) if v is None else v) for app, v in found.items()}
+                found = {app: v for app, v in found.items() if v is not None}
+                updates.update(found)
+                store_of.update(dict.fromkeys(found, store))
 
             def ui():
                 self._updates_checking = False
                 old_updates = getattr(self, '_game_updates', {})
                 new_keys = set(updates.keys()) - set(old_updates.keys())
                 self._game_updates = updates
+                self._game_update_store = store_of
                 for g in getattr(self, 'library_games', []):
                     epic_app = g.get('epic_app')
                     gog_app = g.get('gog_app')

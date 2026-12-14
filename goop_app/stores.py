@@ -254,14 +254,15 @@ def _epic_install(path, app, base_path, env, progress, cancelled, args=None) -> 
 
 def epic_updates():
     """
-    Return a dictionary mapping Epic app names to the latest available version.
+    Return a dictionary mapping Epic app names to the latest available version,
+    or None when the check couldn't run (offline, Legendary failed).
     """
     try:
         result = _run(["list-installed", "--check-updates"], timeout=120)
     except (RuntimeError, OSError, subprocess.TimeoutExpired):
-        return {}
+        return None
     if result.returncode != 0:
-        return {}
+        return None
     updates = {}
     lines = result.stdout.splitlines()
     i = 0
@@ -602,6 +603,7 @@ def _gog_download(path, auth, app, platform, base_path, progress, cancelled, com
 def gog_updates():
     """
     Return a dictionary mapping GOG app names to the latest available version.
+    A game that couldn't be checked (offline) maps to None.
     """
     result = {}
     for e in _gog_read_installed():
@@ -631,6 +633,7 @@ def gog_updates():
             if newest.get('build_id') != installed:
                 result[app] = newest.get('version_name') or 'a new version'
         except Exception:
+            result[app] = None
             continue
     return result
 
