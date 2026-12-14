@@ -22,6 +22,34 @@ from goop_app.common import (
 from goop_app.system import IS_WINDOWS
 from goop_app import stores
 
+# What differs between the stores Goop installs from.
+STORE_KINDS = {
+    "epic": dict(
+        label="Epic", tool="Legendary", size="about 30 MB", login_url=stores.EPIC_LOGIN_URL,
+        tool_path=stores.legendary_path, get_tool=stores.get_legendary, account=stores.epic_account,
+        login=stores.epic_login, logout=stores.epic_logout, installed=stores.epic_installed,
+        uninstall=stores.epic_uninstall, dir_attr="epic_install_dir", app_key="epic_app",
+        owned=lambda: [dict(g, store="epic") for g in stores.epic_owned()],
+        install=lambda g, d, **kw: stores.epic_install(g["app"], d, **kw),
+        find="find_epic_games", subtitle="Goop uses Legendary, a free Epic client, to do it.",
+        steps=["1. Open the Epic login page and log in.",
+               "2. The page then shows a line of text. Copy the code after \"authorizationCode\" (or copy all of it).",
+               "3. Paste it here and press Log in."],
+        paste="Paste the code here"),
+    "gog": dict(
+        label="GOG", tool="gogdl", size="about 20 MB", login_url=stores.GOG_LOGIN_URL,
+        tool_path=stores.gogdl_path, get_tool=stores.get_gogdl, account=stores.gog_account,
+        login=stores.gog_login, logout=stores.gog_logout, installed=stores.gog_installed,
+        uninstall=stores.gog_uninstall, dir_attr="gog_install_dir", app_key="gog_app",
+        owned=lambda: [dict(g, store="gog") for g in stores.gog_owned()],
+        install=lambda g, d, **kw: stores.gog_install(g["app"], g["name"], d, cover_url=g.get("cover_url", ""), **kw),
+        find="find_gog_games", subtitle="Goop uses gogdl, the free GOG downloader from Heroic, to do it.",
+        steps=["1. Open the GOG login page and log in.",
+               "2. GOG then shows an almost empty page. Copy its whole address from the address bar.",
+               "3. Paste it here and press Log in."],
+        paste="Paste the address here"),
+}
+
 
 class StorePage:
     """Mixin for the Store page."""
@@ -30,6 +58,29 @@ class StorePage:
     _store_job = None  # app id being installed (from this page or a Library tile)
     _store_cancel = False
     _store_percent = ""
+    _store_kind = "epic"  # store shown on the Install games page
+
+    def _store_k(self, kind=None):
+        return STORE_KINDS[kind or self._store_kind]
+
+    def _store_color_tabs(self):
+        for label, btn in self._store_tabs.items():
+            on = label == self._store_k()["label"]
+            btn.configure(fg_color=ACCENT if on else SURFACE_2, text_color=BLACK if on else TEXT,
+                          hover_color=ACCENT_HOVER if on else HOVER_BG)
+
+    def _store_pick(self, label):
+        """Epic/GOG switch on the Install games page."""
+        kind = "gog" if label == "GOG" else "epic"
+        if kind == self._store_kind:
+            return
+        self._store_cache[self._store_kind] = (self._store_owned, self._store_installed)
+        self._store_kind = kind
+        self._store_color_tabs()
+        self._store_owned, self._store_installed = self._store_cache.get(kind, (None, {}))
+        self._store_sub.configure(text=f"Download games you own on {self._store_k()['label']}. " + self._store_k()["subtitle"])
+        self._store_games_frame = None
+        self._store_refresh()
 
     def show_store(self):
         """Open the store page (made once; an install keeps running while you're elsewhere)."""
@@ -68,13 +119,24 @@ class StorePage:
         title_lbl.grid(row=1, column=0, sticky="w", padx=10)
 
         # Subtitle
+        switch = ctk.CTkFrame(view, fg_color="transparent")
+        switch.grid(row=2, column=0, sticky="w", padx=10, pady=(8, 4))
+        self._store_tabs = {}
+        for i, label in enumerate(("Epic", "GOG")):
+            btn = ctk.CTkButton(switch, text=label, width=80, height=30, font=(UI_FONT, 13, "bold"),
+                                command=lambda l=label: self._store_pick(l))
+            btn.grid(row=0, column=i, padx=(0, 6))
+            self._store_tabs[label] = btn
+        self._store_color_tabs()
+
         sub_lbl = ctk.CTkLabel(
             view,
-            text="Download games you own on Epic. Goop uses Legendary, a free Epic client, to do it.",
+            text=f"Download games you own on {self._store_k()['label']}. " + self._store_k()["subtitle"],
             font=(UI_FONT, 13),
             text_color=TEXT_MUTED,
         )
-        sub_lbl.grid(row=2, column=0, sticky="w", padx=10)
+        sub_lbl.grid(row=3, column=0, sticky="w", padx=10)
+        self._store_sub = sub_lbl
 
         # Body
         self._store_body = ctk.CTkFrame(
@@ -84,12 +146,13 @@ class StorePage:
             border_width=1,
             border_color=CARD_BORDER,
         )
-        self._store_body.grid(row=3, column=0, sticky="ew", pady=(16, 0))
+        self._store_body.grid(row=4, column=0, sticky="ew", pady=(16, 0))
         self._store_body.grid_columnconfigure(0, weight=1)
 
         # Initialise state
         self._store_owned = None
         self._store_installed = {}
+        self._store_cache = {}
 
         self.switch_view(self.STORE_VIEW)
         self._store_refresh()
@@ -114,27 +177,29 @@ class StorePage:
 
     def _store_refresh(self):
         """Refresh the store view."""
-        self._store_note("Checking your Epic account…")
+        k = self._store_k()
+        self._store_note(f"Checking your {k['label']} account…")
 
         def worker():
             try:
-                path = stores.legendary_path()
-                account = stores.epic_account() if path else ""
+                path = k["tool_path"]()
+                account = k["account"]() if path else ""
             except Exception:
                 path = None
                 account = None
-            self._ui_call(lambda: self._store_show(path, account))
+            self._ui_call(lambda: self._store_show(path, account) if self._store_k() is k else None)
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _store_show(self, path, account):
-        """Show the appropriate UI based on Legendary and Epic state."""
+        """Show Get tool / Log in / the games list for the shown store."""
         self._store_clear()
+        k = self._store_k()
         if not path:
-            # No Legendary
+            # No Legendary / gogdl
             lbl = ctk.CTkLabel(
                 self._store_body,
-                text="Goop needs Legendary to download Epic games. It's a small free program (about 30 MB).",
+                text=f"Goop needs {k['tool']} to download {k['label']} games. It's a small free program ({k['size']}).",
                 font=(UI_FONT, 13),
                 text_color=TEXT_MUTED,
             )
@@ -150,7 +215,7 @@ class StorePage:
 
             get_btn = ctk.CTkButton(
                 self._store_body,
-                text="Get Legendary",
+                text=f"Get {k['tool']}",
                 fg_color=ACCENT,
                 text_color=BLACK,
                 hover_color=ACCENT_HOVER,
@@ -160,14 +225,8 @@ class StorePage:
             )
             get_btn.grid(row=1, column=0, padx=18, pady=5, sticky="w")
         elif not account:
-            # No Epic login
-            for i, txt in enumerate(
-                [
-                    "1. Open the Epic login page and log in.",
-                    "2. The page then shows a line of text. Copy the code after \"authorizationCode\" (or copy all of it).",
-                    "3. Paste it here and press Log in.",
-                ]
-            ):
+            # Not logged in
+            for i, txt in enumerate(k["steps"]):
                 lbl = ctk.CTkLabel(
                     self._store_body,
                     text=txt,
@@ -178,11 +237,11 @@ class StorePage:
 
             login_btn = ctk.CTkButton(
                 self._store_body,
-                text="Open the Epic login page",
+                text=f"Open the {k['label']} login page",
                 fg_color=SURFACE_2,
                 text_color=TEXT,
                 hover_color=HOVER_BG,
-                command=lambda: webbrowser.open(stores.EPIC_LOGIN_URL),
+                command=lambda: webbrowser.open(k["login_url"]),
             )
             login_btn.grid(row=3, column=0, padx=18, pady=5, sticky="w")
 
@@ -190,7 +249,7 @@ class StorePage:
             code_row.grid(row=4, column=0, padx=18, pady=(5, 0), sticky="w")
             entry = ctk.CTkEntry(
                 code_row,
-                placeholder_text="Paste the code here",
+                placeholder_text=k["paste"],
                 width=420,
                 height=34,
                 fg_color=INPUT_BG,
@@ -222,14 +281,16 @@ class StorePage:
             self._store_list(account)
 
     def _store_login(self, entry, button, error_label):
-        """Attempt to log in to Epic."""
+        """Log in to the shown store."""
         button.configure(state="disabled")
+        k = self._store_k()
 
         def worker():
             try:
-                name = stores.epic_login(entry.get())
-                self._ui_call(lambda: self.log(f"✅ Logged in to Epic as {name}."))
+                name = k["login"](entry.get())
+                self._ui_call(lambda: self.log(f"✅ Logged in to {k['label']} as {name}."))
                 self._ui_call(self._store_refresh)
+                self._ui_call(self._fetch_owned_games)
             except RuntimeError as err:
                 e = err
                 self._ui_call(lambda: error_label.configure(text=str(e)))
@@ -244,13 +305,14 @@ class StorePage:
     def _store_get_legendary(self, button, status):
         """Download Legendary."""
         button.configure(state="disabled")
+        k = self._store_k()
 
         def worker():
             try:
-                stores.get_legendary(
+                k["get_tool"](
                     progress=lambda done, total: self._ui_call(
                         lambda: status.configure(
-                            text=f"Downloading Legendary… {done/1048576:.0f} of {total/1048576:.0f} MB"
+                            text=f"Downloading {k['tool']}… {done/1048576:.0f} of {total/1048576:.0f} MB"
                         )
                     ),
                     cancelled=lambda: False,
@@ -267,14 +329,15 @@ class StorePage:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _store_dir(self):
-        """Return the Epic install directory."""
-        return getattr(self, "epic_install_dir", "") or os.path.join(
-            os.path.expanduser("~"), "Games", "Epic"
+    def _store_dir(self, kind=None):
+        """Return the install folder for a store (default ~/Games/Epic or ~/Games/GOG)."""
+        k = self._store_k(kind)
+        return getattr(self, k["dir_attr"], "") or os.path.join(
+            os.path.expanduser("~"), "Games", k["label"]
         )
 
     def _store_list(self, account):
-        """Show the list of Epic games."""
+        """Show the list of owned games."""
         self._store_clear()
         self._store_account = account
 
@@ -285,7 +348,7 @@ class StorePage:
 
         lbl = ctk.CTkLabel(
             header,
-            text=f"Logged in to Epic as {account}",
+            text=f"Logged in to {self._store_k()['label']} as {account}",
             font=(UI_FONT, 13),
             text_color=TEXT,
         )
@@ -339,7 +402,7 @@ class StorePage:
         # Search entry
         self._store_search = ctk.CTkEntry(
             self._store_body,
-            placeholder_text="Search your Epic games…",
+            placeholder_text=f"Search your {self._store_k()['label']} games…",
             width=280,
             height=34,
             fg_color=INPUT_BG,
@@ -357,19 +420,26 @@ class StorePage:
             # Fetch owned games
             note_lbl = ctk.CTkLabel(
                 self._store_games_frame,
-                text="Getting your Epic games…",
+                text=f"Getting your {self._store_k()['label']} games…",
                 font=(UI_FONT, 13),
                 text_color=TEXT_MUTED,
             )
             note_lbl.grid(row=0, column=0, padx=18, pady=18, sticky="w")
 
+            k = self._store_k()
+
             def worker():
                 try:
-                    owned = stores.epic_owned()
-                    installed = stores.epic_installed()
-                    self._ui_call(lambda: setattr(self, "_store_owned", owned))
-                    self._ui_call(lambda: setattr(self, "_store_installed", installed))
-                    self._ui_call(self._store_fill_games)
+                    owned = k["owned"]()
+                    installed = k["installed"]()
+
+                    def done():
+                        if self._store_k() is k:
+                            self._store_owned, self._store_installed = owned, installed
+                            self._store_fill_games()
+                        else:
+                            self._store_cache[[n for n, v in STORE_KINDS.items() if v is k][0]] = (owned, installed)
+                    self._ui_call(done)
                 except RuntimeError as err:
                     e = err
                     self._ui_call(
@@ -389,17 +459,20 @@ class StorePage:
         """Change the install directory."""
         path = filedialog.askdirectory(initialdir=self._store_dir())
         if path:
-            self.epic_install_dir = path
+            setattr(self, self._store_k()["dir_attr"], path)
             self.save_config()
             dir_label.configure(text=path)
 
     def _store_logout(self):
-        """Log out of Epic."""
+        """Log out of the shown store."""
+        k = self._store_k()
+
         def worker():
             try:
-                stores.epic_logout()
+                k["logout"]()
                 self._ui_call(lambda: setattr(self, "_store_owned", None))
                 self._ui_call(self._store_refresh)
+                self._ui_call(self._fetch_owned_games)
             except RuntimeError as err:
                 e = err
                 self._ui_call(lambda: self._goop_dialog("Logout failed", str(e), ("OK",)))
@@ -408,6 +481,8 @@ class StorePage:
 
     def _store_fill_games(self):
         """Populate the games list."""
+        if self._store_games_frame is None or not self._store_games_frame.winfo_exists():
+            return
         for child in self._store_games_frame.winfo_children():
             child.destroy()
 
@@ -500,30 +575,32 @@ class StorePage:
                     install_btn.configure(state="disabled")
 
     def _store_install(self, game):
-        """Install an Epic game."""
+        """Install a game from Epic or GOG (game["store"])."""
         if self._store_job:
             return
+        kind = game.get("store", self._store_kind)
+        k = self._store_k(kind)
         self._store_job = game["app"]
         self._store_cancel = False
         self._store_percent = ""
-        self.log(f"⬇ Installing {game['name']} from Epic…")
+        self.log(f"⬇ Installing {game['name']} from {k['label']}…")
         self._store_changed()
 
         def worker():
             try:
-                stores.epic_install(
-                    game["app"],
-                    self._store_dir(),
+                k["install"](
+                    game,
+                    self._store_dir(kind),
                     progress=lambda percent, eta: self._ui_call(
                         lambda: self._update_progress(percent, eta)
                     ),
                     cancelled=lambda: self._store_cancel,
                 )
-                installed = stores.epic_installed()
+                installed = k["installed"]()
                 self._ui_call(lambda: setattr(self, "_store_job", None))
-                self._ui_call(lambda: setattr(self, "_store_installed", installed))
+                self._ui_call(lambda: self._store_set_installed(kind, installed))
                 self._ui_call(lambda: self.log(f"✅ {game['name']} is installed."))
-                self._ui_call(lambda: self.find_epic_games(quiet=True))
+                self._ui_call(lambda: getattr(self, k["find"])(quiet=True))
                 self._ui_call(self._store_changed)
             except RuntimeError as err:
                 e = err
@@ -537,6 +614,12 @@ class StorePage:
                 self._ui_call(lambda: self._goop_dialog("Install stopped", str(e), ("OK",)))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _store_set_installed(self, kind, installed):
+        if kind == self._store_kind:
+            self._store_installed = installed
+        elif kind in getattr(self, "_store_cache", {}):
+            self._store_cache[kind] = (self._store_cache[kind][0], installed)
 
     def _store_changed(self):
         """An install started or ended: redraw the Install page (if built) and the Library."""
@@ -554,7 +637,8 @@ class StorePage:
                 lbl.configure(text=f"Installing… {text}")
 
     def _store_uninstall(self, game):
-        """Uninstall an Epic game."""
+        """Uninstall a game Goop installed from the shown store."""
+        k = self._store_k()
         if (
             self._goop_dialog(
                 "Uninstall?",
@@ -568,10 +652,10 @@ class StorePage:
 
         def worker():
             try:
-                stores.epic_uninstall(game["app"])
-                installed = stores.epic_installed()
-                self._ui_call(lambda: setattr(self, "_store_installed", installed))
-                self._ui_call(lambda: self._remove_from_library(game["app"]))
+                k["uninstall"](game["app"])
+                installed = k["installed"]()
+                self._ui_call(lambda: self._store_set_installed(game.get("store", "epic"), installed))
+                self._ui_call(lambda: self._remove_from_library(game["app"], k["app_key"]))
                 self._ui_call(self._store_fill_games)
                 self._ui_call(lambda: self.log(f"🗑 Uninstalled {game['name']}."))
             except RuntimeError as err:
@@ -583,8 +667,8 @@ class StorePage:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _remove_from_library(self, app):
+    def _remove_from_library(self, app, key="epic_app"):
         """Remove a game from the library."""
-        self.library_games[:] = [g for g in self.library_games if g.get("epic_app") != app]
+        self.library_games[:] = [g for g in self.library_games if g.get(key) != app]
         self._save_library()
         self.refresh_library()

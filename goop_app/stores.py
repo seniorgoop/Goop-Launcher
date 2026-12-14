@@ -4,10 +4,11 @@ import re
 import shutil
 import stat
 import subprocess
+import time
 import urllib.error
 import urllib.request
 
-from goop_app.common import RUNNERS_DIR
+from goop_app.common import APP_ROOT, RUNNERS_DIR
 from goop_app.system import IS_WINDOWS
 
 LEGENDARY_API = "https://api.github.com/repos/derrod/legendary/releases/latest"
@@ -29,36 +30,37 @@ def legendary_path() -> str:
 
 def get_legendary(progress=None, cancelled=None) -> str:
     """Download Legendary from GitHub into RUNNERS_DIR and return its path."""
+    names = ["legendary_windows_x64.exe", "legendary.exe"] if IS_WINDOWS else ["legendary_linux_x64", "legendary"]
+    return _get_tool(LEGENDARY_API, names, "legendary", "Legendary", progress, cancelled)
+
+
+def _get_tool(api, exe_name, tool, label, progress=None, cancelled=None) -> str:
+    """Download a GitHub release asset (first of exe_name found) into RUNNERS_DIR as tool(.exe)."""
     headers = {
         "User-Agent": USER_AGENT,
         "Accept": "application/vnd.github+json",
     }
     try:
         with urllib.request.urlopen(
-            urllib.request.Request(LEGENDARY_API, headers=headers), timeout=20
+            urllib.request.Request(api, headers=headers), timeout=20
         ) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, ValueError):
         raise RuntimeError(
-            "Could not reach GitHub to download Legendary. Check your internet connection."
+            f"Could not reach GitHub to download {label}. Check your internet connection."
         )
 
     assets = data.get("assets", [])
-    exe_name = (
-        ["legendary_windows_x64.exe", "legendary.exe"]
-        if IS_WINDOWS
-        else ["legendary_linux_x64", "legendary"]
-    )
     by_name = {a.get("name"): a for a in assets}
     asset = next((by_name[n] for n in exe_name if n in by_name), None)
     if not asset:
-        raise RuntimeError("GitHub has no Legendary download for this system.")
+        raise RuntimeError(f"GitHub has no {label} download for this system.")
 
     url = asset.get("browser_download_url")
     if not url:
         raise RuntimeError("GitHub asset missing download URL.")
 
-    target = os.path.join(RUNNERS_DIR, "legendary.exe" if IS_WINDOWS else "legendary")
+    target = os.path.join(RUNNERS_DIR, tool + (".exe" if IS_WINDOWS else ""))
     part = target + ".part"
     os.makedirs(RUNNERS_DIR, exist_ok=True)
 
@@ -82,7 +84,7 @@ def get_legendary(progress=None, cancelled=None) -> str:
         if os.path.exists(part):
             os.remove(part)
         raise RuntimeError(
-            "Could not reach GitHub to download Legendary. Check your internet connection."
+            f"Could not reach GitHub to download {label}. Check your internet connection."
         )
 
     os.replace(part, target)
@@ -246,3 +248,237 @@ def epic_uninstall(app) -> None:
     if result.returncode != 0:
         err = result.stderr.strip().splitlines()[-1] if result.stderr else "unknown error"
         raise RuntimeError(f"Legendary couldn't uninstall it: {err}")
+
+
+GOGDL_API = "https://api.github.com/repos/Heroic-Games-Launcher/heroic-gogdl/releases/latest"
+GOG_LOGIN_URL = "https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient&response_type=code&layout=client2"
+GOG_DIR = os.path.join(APP_ROOT, "gog")
+GOG_AUTH = os.path.join(GOG_DIR, "auth.json")
+GOG_INSTALLED = os.path.join(GOG_DIR, "installed.json")
+
+
+def gogdl_path() -> str:
+    path = shutil.which("gogdl")
+    if path:
+        return path
+    if IS_WINDOWS:
+        path = os.path.join(RUNNERS_DIR, "gogdl.exe")
+        if os.path.exists(path):
+            return path
+    else:
+        path = os.path.join(RUNNERS_DIR, "gogdl")
+        if os.path.exists(path):
+            return path
+    return ""
+
+
+def get_gogdl(progress=None, cancelled=None) -> str:
+    names = ["gogdl_windows_x86_64.exe"] if IS_WINDOWS else ["gogdl_linux_x86_64"]
+    return _get_tool(GOGDL_API, names, "gogdl", "gogdl", progress, cancelled)
+
+
+def _gogdl(args, timeout=60) -> subprocess.CompletedProcess:
+    path = gogdl_path()
+    if not path:
+        raise RuntimeError("gogdl isn't installed.")
+    os.makedirs(GOG_DIR, exist_ok=True)
+    return subprocess.run([path, "--auth-config-path", GOG_AUTH] + args,
+                           capture_output=True, text=True, timeout=timeout, **_NOWIN)
+
+
+def gog_token() -> str:
+    if not os.path.exists(GOG_AUTH):
+        return ""
+    try:
+        result = _gogdl(["auth"])
+    except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError):
+        return ""
+    if result.returncode != 0:
+        return ""
+    try:
+        data = json.loads(result.stdout)
+    except ValueError:
+        return ""
+    if "error" in data:
+        return ""
+    return data.get("access_token", "")
+
+
+def _gog_get(url, token):
+    headers = {"User-Agent": USER_AGENT, "Authorization": f"Bearer {token}"}
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode())
+    except (urllib.error.URLError, urllib.error.HTTPError,
+            TimeoutError, OSError, ValueError):
+        raise RuntimeError("Couldn't reach GOG. Check your internet connection.")
+
+
+def gog_account() -> str:
+    token = gog_token()
+    if not token:
+        return ""
+    try:
+        data = _gog_get("https://embed.gog.com/userData.json", token)
+    except RuntimeError:
+        return ""
+    return data.get("username") or "GOG user"
+
+
+def gog_login(code) -> str:
+    code = code.strip()
+    if "code=" in code:
+        match = re.search(r"code=([^&\s]+)", code)
+        if match:
+            code = match.group(1)
+    if not code:
+        raise RuntimeError("Paste the address of the page GOG showed after you logged in.")
+    _gogdl(["auth", "--code", code])
+    account = gog_account()
+    if not account:
+        raise RuntimeError("GOG didn't accept that. Log in again and paste the new address (each one only works once).")
+    return account
+
+
+def gog_logout() -> None:
+    try:
+        os.remove(GOG_AUTH)
+    except OSError:
+        pass
+
+
+def gog_owned() -> list[dict]:
+    token = gog_token()
+    if not token:
+        raise RuntimeError("You're not logged in to GOG.")
+    page = 1
+    owned = []
+    while True:
+        data = _gog_get(f"https://embed.gog.com/account/getFilteredProducts?mediaType=1&page={page}", token)
+        for p in data.get("products", []):
+            if not p.get("id"):
+                continue
+            image = p.get("image") or ""
+            cover = ""
+            if image.startswith("//"):
+                cover = "https:" + image + "_196.jpg"
+            owned.append({
+                "app": str(p["id"]),
+                "name": p.get("title") or str(p["id"]),
+                "cover_url": cover
+            })
+        total_pages = int(data.get("totalPages") or 1)
+        if page >= total_pages:
+            break
+        page += 1
+    owned.sort(key=lambda x: x["name"].casefold())
+    return owned
+
+
+def _gog_read_installed() -> list:
+    try:
+        with open(GOG_INSTALLED, "r") as f:
+            data = json.load(f)
+        return data.get("installed", [])
+    except Exception:
+        return []
+
+
+def _gog_write_installed(entries) -> None:
+    os.makedirs(GOG_DIR, exist_ok=True)
+    tmp = GOG_INSTALLED + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"installed": entries}, f, indent=2)
+    os.replace(tmp, GOG_INSTALLED)
+
+
+def gog_installed() -> dict:
+    entries = _gog_read_installed()
+    return {e.get("appName"): e["install_path"] for e in entries if e.get("appName") and os.path.isdir(e.get("install_path", ""))}
+
+
+def gog_install(app, name, base_path, progress=None, cancelled=None, cover_url="") -> None:
+    path = gogdl_path()
+    if not path:
+        raise RuntimeError("gogdl isn't installed.")
+    platform = "windows"
+    info = _gogdl(["info", app, "--platform", platform], timeout=120)
+    if info.returncode != 0:
+        raise RuntimeError("GOG has no Windows download for this game.")
+    last_line = None
+    for line in info.stdout.splitlines():
+        if line.strip().startswith("{"):
+            last_line = line.strip()
+    if not last_line:
+        raise RuntimeError("GOG has no Windows download for this game.")
+    try:
+        data = json.loads(last_line)
+    except ValueError:
+        raise RuntimeError("GOG has no Windows download for this game.")
+    folder = data.get("folder_name")
+    if not folder:
+        raise RuntimeError("GOG has no Windows download for this game.")
+    os.makedirs(base_path, exist_ok=True)
+    install_path = os.path.join(base_path, folder)
+    proc = subprocess.Popen(
+        [path, "--auth-config-path", GOG_AUTH, "download", app,
+         "--platform", platform, "--path", base_path,
+         "--skip-dlcs", "--lang", "en-US"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+        **_NOWIN
+    )
+    last_lines = []
+    try:
+        for line in proc.stderr:
+            last_lines.append(line.rstrip("\n"))
+            if len(last_lines) > 20:
+                last_lines.pop(0)
+            if progress:
+                m = re.search(r"= Progress:\s*([0-9.]+)\s.*ETA:\s*([0-9:]+)", line)
+                if m:
+                    percent = float(m.group(1))
+                    eta = m.group(2)
+                    progress(percent, eta)
+            if cancelled and cancelled():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                raise RuntimeError("Install stopped. Start it again later to pick up where it left off.")
+    finally:
+        proc.stderr.close()
+    proc.wait()
+    if proc.returncode != 0:
+        error_line = next((l for l in reversed(last_lines) if "ERROR" in l or "error" in l), last_lines[-1] if last_lines else "unknown error")
+        raise RuntimeError(f"gogdl couldn't install it: {error_line}")
+    entries = [e for e in _gog_read_installed() if e.get("appName") != app]
+    entries.append({
+        "appName": app,
+        "title": name,
+        "install_path": install_path,
+        "platform": platform,
+        "is_dlc": False,
+        "installedAt": int(time.time()),
+        "cover_url": cover_url,
+    })
+    _gog_write_installed(entries)
+
+
+def gog_uninstall(app) -> None:
+    entries = _gog_read_installed()
+    entry = next((e for e in entries if e.get("appName") == app), None)
+    if not entry:
+        raise RuntimeError("Goop didn't install this GOG game.")
+    path = entry["install_path"]
+    if os.path.isdir(path):
+        try:
+            shutil.rmtree(path)
+        except OSError as exc:
+            raise RuntimeError(f"Couldn't delete {path}: {exc}")
+    entries = [e for e in entries if e.get("appName") != app]
+    _gog_write_installed(entries)

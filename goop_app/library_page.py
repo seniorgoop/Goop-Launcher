@@ -135,7 +135,7 @@ class LibraryPage:
 
         self.refresh_library()
         self.after(1500, self.find_store_games)  # quietly bring in new Steam, Epic and GOG games
-        self.after(2500, self._fetch_owned_games)  # owned but not installed Epic games
+        self.after(2500, self._fetch_owned_games)  # owned but not installed Epic/GOG games
         if any(g.get("steam_appid") and not g.get("install_dir") for g in self.library_games):
             self.after(3000, self._fill_steam_folders)
 
@@ -176,12 +176,16 @@ class LibraryPage:
             tiles.append(("builtin", None))
         for g in library.filter_games(self.library_games, query, show, self.library_sort_var.get()):
             tiles.append(("game", g))
-        if show in ("All games", "Epic"):  # owned on Epic but not installed: greyed tiles with Install
+        if show in ("All games", "Epic", "GOG"):  # owned on Epic/GOG but not installed: greyed tiles with Install
             have = set()  # the Epic launcher's ids look like ns:item:Fortnite, Legendary's like Fortnite
             for g in self.library_games:
                 if g.get("epic_app"):
                     have.update((g["epic_app"], g["epic_app"].rsplit(":", 1)[-1], g["name"].casefold()))
+                if g.get("gog_app"):
+                    have.update((g["gog_app"], g["name"].casefold()))
             for g in sorted(getattr(self, "_library_owned", []), key=lambda g: g["name"].casefold()):
+                if show != "All games" and show.lower() != g.get("store", "epic"):
+                    continue
                 name = library.clean_name(g["name"])
                 if not {g["app"], name.casefold()} & have and (not query or query in name.lower()):
                     tiles.append(("owned", dict(g, name=name)))
@@ -625,7 +629,7 @@ class LibraryPage:
 
         info_lbl = ctk.CTkLabel(
             frame,
-            text="Epic · not installed",
+            text=("GOG" if game.get("store") == "gog" else "Epic") + " · not installed",
             font=(UI_FONT, 11),
             text_color=TEXT_FAINT,
             anchor="w",
@@ -687,12 +691,17 @@ class LibraryPage:
         def worker():
             owned = None
             try:
-                if not stores.legendary_path() or not stores.epic_account():
-                    owned = []
-                else:
-                    owned = stores.epic_owned()
+                owned = []
+                if stores.gogdl_path() and stores.gog_account():
+                    for g in stores.gog_owned():
+                        url = g.get("cover_url")
+                        name = f"gog-{library.safe_slug(g['name'])}-{library.safe_slug(g['app'])}"
+                        owned.append(dict(g, store="gog", cover=library.download_cover(url, name) if url else ""))
+                if stores.legendary_path() and stores.epic_account():
+                    epic = [dict(g, store="epic") for g in stores.epic_owned()]
                     urls = library.epic_cover_urls()
-                    for g in owned:
+                    owned += epic
+                    for g in epic:
                         url = urls.get(g["app"])
                         if url:
                             slug = library.safe_slug(g["name"])

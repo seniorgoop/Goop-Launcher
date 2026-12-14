@@ -39,7 +39,7 @@ def new_game(name, exe="", run_with=None) -> dict:
         "epic_app": "",  # Epic games: the store's app name
         "epic_source": "",  # "epic" (Epic launcher, Windows), "eglv2" (its Linux version), "heroic" or "legendary"
         "gog_app": "",  # GOG games: the game ID
-        "gog_source": "",  # "heroic" or "galaxy" (GOG Galaxy, Windows)
+        "gog_source": "",  # "heroic", "galaxy" (GOG Galaxy, Windows) or "gogdl" (installed by Goop)
         "cover": "",
         "install_dir": "",  # Steam games: the game's folder (they have no program path)
         "mods_dir": "",
@@ -55,7 +55,7 @@ def new_game(name, exe="", run_with=None) -> dict:
 def store_name(game) -> str:
     """Name of the launcher that starts a Steam/Epic/GOG game, for messages."""
     if game.get("run_with") == "GOG":
-        return "GOG Galaxy" if game.get("gog_source") == "galaxy" else "Heroic"
+        return {"galaxy": "GOG Galaxy", "gogdl": "gogdl"}.get(game.get("gog_source"), "Heroic")
     if game.get("run_with") != "Epic":
         return "Steam"
     return {"heroic": "Heroic", "legendary": "Legendary", "eglv2": "the Epic Games Launcher"}.get(game.get("epic_source"), "the Epic Games Launcher")
@@ -685,6 +685,14 @@ def scan_gog() -> list:
     (the first found wins).
     """
     results = {}
+    # Games Goop installed itself with gogdl (Library → Install games)
+    from goop_app.stores import _gog_read_installed
+    for entry in _gog_read_installed():
+        app_name, install_path = entry.get("appName"), entry.get("install_path", "")
+        if app_name and os.path.isdir(install_path):
+            results[app_name] = {"app": app_name, "name": entry.get("title") or os.path.basename(install_path),
+                                 "install_dir": install_path, "source": "gogdl",
+                                 "cover_url": entry.get("cover_url", "")}
     # Heroic roots
     heroic_roots = [
         os.path.expanduser("~/.config/heroic"),
@@ -1183,6 +1191,25 @@ def build_command(game, umu=None, wine=None):
                 command = ["rundll32", "url.dll,FileProtocolHandler", url]
             else:
                 command = ["xdg-open", url]
+        return command, user_env, None, None
+
+    if run_with == "GOG" and game.get("gog_source") == "gogdl":
+        from goop_app.stores import GOG_AUTH, gogdl_path
+        gogdl = gogdl_path()
+        if not gogdl:
+            return [], {}, None, ("gogdl isn't installed (it started this GOG game before). "
+                                  "Get it in Library → Install games → GOG.")
+        command = [gogdl, "--auth-config-path", GOG_AUTH, "launch", game.get("install_dir", ""),
+                   game.get("gog_app", ""), "--platform", "windows"]
+        if not IS_WINDOWS:
+            if not umu:
+                return [], {}, None, "This Windows game needs umu-run (Proton) on Linux. Install umu-launcher."
+            # Run the Windows game through Proton (umu) in Goop's own prefix for it.
+            command += ["--no-wine", "--wrapper", shlex.quote(umu)]
+            user_env.setdefault("WINEPREFIX", prefix_for(game))
+            user_env.setdefault("GAMEID", "umu-default")
+            if game.get("proton"):
+                user_env.setdefault("PROTONPATH", game["proton"])
         return command, user_env, None, None
 
     if run_with == "GOG":
