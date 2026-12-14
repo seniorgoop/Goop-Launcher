@@ -600,7 +600,11 @@ class Controller:
         if settings is not None and settings.winfo_ismapped():
             bar.place(in_=settings, relx=0.0, rely=0.5, x=-8, anchor="e")  # just left of Settings
         else:
-            bar.place(in_=self.topbar, relx=1.0, rely=0.5, x=-120, anchor="e")
+            spot = self.topbar.tab_center("🧰 Setup") if hasattr(self.topbar, "tab_center") else None
+            if spot is not None:  # just left of the Settings lobe
+                bar.place(in_=self.topbar, x=spot[0] - self.topbar.even / 2 - 30, y=spot[1], anchor="e")
+            else:
+                bar.place(in_=self.topbar, relx=1.0, rely=0.5, x=-120, anchor="e")
         bar.lift()
 
     # --- moving and pressing ---

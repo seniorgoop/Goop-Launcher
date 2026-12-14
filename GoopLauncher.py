@@ -70,7 +70,6 @@ from goop_app.common import (
     _themed_logo_files,
 )
 from goop_app.goo import (
-    SlimeCeiling,
     goo_splatter,
     _goo_paint_progressbar,
     _install_auto_scrollbars,
@@ -160,63 +159,28 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
         self.grid_rowconfigure(2, weight=1)
 
         # --- TOP NAVIGATION BAR ---
-        self.topbar = ctk.CTkFrame(self, height=64, corner_radius=0, fg_color=BLACK)
-        self.topbar.grid(row=0, column=0, sticky="ew")
-        self.topbar.grid_columnconfigure(2, weight=1)
-
-        brand = ctk.CTkFrame(self.topbar, fg_color="transparent")
-        brand.grid(row=0, column=0, padx=(22, 26), pady=12, sticky="w")
-        if not self._apply_logo(brand):
-            ctk.CTkLabel(
-                brand, text="G", width=36, height=36, corner_radius=10, fg_color=ACCENT,
-                text_color=BLACK, font=ctk.CTkFont(family=UI_FONT, size=20, weight="bold")
-            ).pack(side="left")
-
-        nav = ctk.CTkFrame(self.topbar, fg_color="transparent")
-        nav.grid(row=0, column=1, sticky="w")
-        # The four everyday pages are the main tabs. Setup and Settings are
-        # one-time / occasional, so they sit on the right as quieter buttons.
         nav_items = [
             ("📚 Library", "Library"),
             ("📊 Performance", "Performance"),
             ("🧩 Mods", "Mods"),
         ]
-        for view_name, label in nav_items:
-            btn = ctk.CTkButton(
-                nav, text=label, width=10, height=38, corner_radius=10,
-                font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
-                fg_color="transparent", text_color=TEXT_MUTED, hover_color=CARD_BG,
-                command=lambda name=view_name: self.switch_view(name)
-            )
-            btn.pack(side="left", padx=2)
-            self.nav_buttons[view_name] = btn
-        # A little slime marker under the open tab that glides (and stretches) between tabs.
-        self._nav_frame = nav
-        self.nav_marker = None  # created once the tabs are laid out (needs their width)
+        self._nav_frame = None
+        self.nav_marker = None
         self._flow_bars = []  # Ports score bars with slime flowing through them
         self._nav_marker_after = None
-
-        utility = ctk.CTkFrame(self.topbar, fg_color="transparent")
-        utility.grid(row=0, column=3, padx=(10, 22), pady=12, sticky="e")
-        # One button: "Setup" until the first run is finished, "Settings" afterwards (same page).
-        for view_name, label in (("🧰 Setup", "Settings"),):
-            btn = ctk.CTkButton(
-                utility, text=label, width=10, height=36, corner_radius=10,
-                font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold"),
-                fg_color="transparent", text_color=TEXT_MUTED, hover_color=CARD_BG,
-                border_width=1, border_color=CARD_BORDER,
-                command=lambda name=view_name: self._open_settings_with_splash(name)
-            )
-            btn.pack(side="left", padx=(8, 0))
-            self.nav_buttons[view_name] = btn
-
-        # A slime ceiling under the top bar (pages other than Play); a hairline if Pillow is missing.
         self.slime_ceiling, self._ceiling_after = None, None
-        if Image is not None:
-            self.slime_ceiling = SlimeCeiling(self, BLACK)
-            self.slime_ceiling.grid(row=1, column=0, sticky="ew", pady=(6, 0))  # a gap so the tab marker never touches it
+        self._slime_topbar = Image is not None
+        if self._slime_topbar:
+            # A thin slime line along the top with the tabs hanging from it as lobes of goo.
+            from goop_app.topbar import SlimeTopBar
+            self.topbar = SlimeTopBar(
+                self, nav_items, ("🧰 Setup", "Settings"), self._topbar_logo if self._apply_logo(None) else None,
+                on_click=lambda name: self._open_settings_with_splash(name) if name == "🧰 Setup" else self.switch_view(name),
+                floor=lambda: self.content_area.winfo_y() + self.content_area.winfo_height())
+            self.topbar.grid(row=0, column=0, sticky="ew")
+            self.slime_ceiling = self.topbar  # animated by _ceiling_tick
         else:
-            ctk.CTkFrame(self, height=1, corner_radius=0, fg_color=DIVIDER).grid(row=1, column=0, sticky="ew")
+            self._build_plain_topbar(nav_items)
 
         # --- CONTENT AREA ---
         self.content_area = ctk.CTkFrame(self, fg_color="transparent")
@@ -342,8 +306,56 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
             self._topbar_logo = self._window_icons[1] if scaling >= 1.5 else self._window_icons[2]
         except (tkinter.TclError, OSError):
             return False
-        tkinter.Label(parent, image=self._topbar_logo, bg=BLACK, bd=0, highlightthickness=0).pack(side="left")
+        if parent is not None:
+            tkinter.Label(parent, image=self._topbar_logo, bg=BLACK, bd=0, highlightthickness=0).pack(side="left")
         return True
+
+    def _build_plain_topbar(self, nav_items):
+        """The plain top bar with button tabs, used when Pillow is missing (no goo drawing)."""
+        self.topbar = ctk.CTkFrame(self, height=64, corner_radius=0, fg_color=BLACK)
+        self.topbar.grid(row=0, column=0, sticky="ew")
+        self.topbar.grid_columnconfigure(2, weight=1)
+
+        brand = ctk.CTkFrame(self.topbar, fg_color="transparent")
+        brand.grid(row=0, column=0, padx=(22, 26), pady=12, sticky="w")
+        if not self._apply_logo(brand):
+            ctk.CTkLabel(
+                brand, text="G", width=36, height=36, corner_radius=10, fg_color=ACCENT,
+                text_color=BLACK, font=ctk.CTkFont(family=UI_FONT, size=20, weight="bold")
+            ).pack(side="left")
+
+        nav = ctk.CTkFrame(self.topbar, fg_color="transparent")
+        nav.grid(row=0, column=1, sticky="w")
+        # The four everyday pages are the main tabs. Setup and Settings are
+        # one-time / occasional, so they sit on the right as quieter buttons.
+        for view_name, label in nav_items:
+            btn = ctk.CTkButton(
+                nav, text=label, width=10, height=38, corner_radius=10,
+                font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
+                fg_color="transparent", text_color=TEXT_MUTED, hover_color=CARD_BG,
+                command=lambda name=view_name: self.switch_view(name)
+            )
+            btn.pack(side="left", padx=2)
+            self.nav_buttons[view_name] = btn
+        # A little slime marker under the open tab that glides (and stretches) between tabs.
+        self._nav_frame = nav
+
+        utility = ctk.CTkFrame(self.topbar, fg_color="transparent")
+        utility.grid(row=0, column=3, padx=(10, 22), pady=12, sticky="e")
+        # One button: "Setup" until the first run is finished, "Settings" afterwards (same page).
+        for view_name, label in (("🧰 Setup", "Settings"),):
+            btn = ctk.CTkButton(
+                utility, text=label, width=10, height=36, corner_radius=10,
+                font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold"),
+                fg_color="transparent", text_color=TEXT_MUTED, hover_color=CARD_BG,
+                border_width=1, border_color=CARD_BORDER,
+                command=lambda name=view_name: self._open_settings_with_splash(name)
+            )
+            btn.pack(side="left", padx=(8, 0))
+            self.nav_buttons[view_name] = btn
+
+        ctk.CTkFrame(self, height=1, corner_radius=0, fg_color=DIVIDER).grid(row=1, column=0, sticky="ew")
+
 
     # ---------- Goop's own Saves and Mods folders ----------
     GOOP_FOLDER_README = {
@@ -737,6 +749,19 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
         """Open Settings with a splat: goo bursts off the button and drips back into the slime bar."""
         btn = self.nav_buttons.get(name)
         self.switch_view(name)
+        if self._slime_topbar:
+            spot = self.topbar.tab_center(name)
+            if spot is None:
+                return
+            try:  # a splat off the Settings lobe that drops back into the slime line
+                bar = self.topbar
+                x, y = spot[0] + bar.winfo_x(), spot[1] + bar.winfo_y()
+                half = bar.even / 2
+                goo_splatter(self, x, y, BLACK, ACCENT, land_y=bar.winfo_y() + 2.6 * bar.res * bar.p,
+                             on_land=lambda px: bar.plop(px - bar.winfo_x()), half_w=half, half_h=14 * bar.s)
+            except Exception:
+                _note_error()
+            return
         if btn is None or Image is None:
             return
         try:
@@ -757,15 +782,18 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
 
     def _ceiling_shown(self):
         return (not self.closing and getattr(self, "_window_active", True)
-                and self._current_view not in (None, "🏠 Dashboard"))
+                and self._current_view is not None and (self._slime_topbar or self._current_view != "🏠 Dashboard"))
 
     def _ceiling_tick(self):
         self._ceiling_after = None
         if not self._ceiling_shown():
             return  # stopped; _resume_animations starts it again
         try:
-            self.slime_ceiling.step()
-            self.slime_ceiling.render()
+            if self._slime_topbar:
+                self.topbar.frame()
+            else:
+                self.slime_ceiling.step()
+                self.slime_ceiling.render()
             self._ceiling_frames = getattr(self, "_ceiling_frames", 0) + 1
             # The Ports score bars flow at 10 fps (every other frame): same speed as before, half the repaints.
             if self._current_view == "🌐 Port Status" and self._flow_bars and self._ceiling_frames % 2 == 0:
@@ -940,7 +968,9 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
             frame.grid(row=0, column=0, sticky="nsew") if view_name == name else frame.grid_forget()
         self._current_view = name
         self._glide_nav_marker()
-        if getattr(self, "slime_ceiling", None) is not None:
+        if self._slime_topbar:
+            self.topbar.set_active(self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard") else name)
+        elif getattr(self, "slime_ceiling", None) is not None:
             # Play has its own slime banner, so the ceiling steps aside there.
             if name == "🏠 Dashboard":
                 self.slime_ceiling.grid_remove()

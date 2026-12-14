@@ -415,7 +415,10 @@ class SetupPage:
 
     def _apply_setup_mode(self):
         """First run: the button says Setup and the welcome card shows. Afterwards it's Settings."""
-        self.nav_buttons["🧰 Setup"].configure(text="Settings" if self.setup_complete else "Setup")
+        if "🧰 Setup" in self.nav_buttons:
+            self.nav_buttons["🧰 Setup"].configure(text="Settings" if self.setup_complete else "Setup")
+        else:
+            self.topbar.set_label("🧰 Setup", "Settings" if self.setup_complete else "Setup")
         self._update_graphics_preset_hint()  # its hint names this tab
         if self.setup_complete:
             self.setup_welcome.grid_remove()
