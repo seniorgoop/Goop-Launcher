@@ -467,6 +467,7 @@ if sys.platform.startswith("linux"):
 ctk.AppearanceModeTracker.update_loop_interval = 60_000
 
 GOOP_VERSION = "2.7.0"
+GOOP_RELEASE_API = "https://api.github.com/repos/seniorgoop/Goop-Launcher/releases/latest"
 
 # Brand logo (window icon + top bar badge). goop_logo_{40,80,256}.png sit next to it.
 LOGO_FILE = os.path.join(APP_ROOT, "assets", "goop_logo.png")

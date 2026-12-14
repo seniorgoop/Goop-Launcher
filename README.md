@@ -143,7 +143,7 @@ git clone https://github.com/seniorgoop/Goop-Launcher.git ~/Goop
 python3 ~/Goop/GoopLauncher.py
 ```
 
-No Git? Click **Code → Download ZIP** on this page and extract it wherever you like (updates inside Goop need Git, though). After the first start, **Settings → Launch → Add to app menu** lets you open Goop like any other app.
+No Git? Click **Code → Download ZIP** on this page and extract it wherever you like. Goop still updates itself: when a new release is out, click **Update Goop** on the Library page. After the first start, **Settings → Launch → Add to app menu** lets you open Goop like any other app.
 
 <a name="windows"></a>
 ### <img src="docs/art/icon-chip.png" width="22" align="top"> Windows
@@ -156,7 +156,7 @@ Windows 10 and 11, with the Windows ports LarpCity, Vodka and FoxHound.
 git clone https://github.com/seniorgoop/Goop-Launcher.git $HOME\Goop
 ```
 
-No Git? Click **Code → Download ZIP** and extract it (updates inside Goop need Git, though).
+No Git? Click **Code → Download ZIP** and extract it. Goop still updates itself from new releases (**Update Goop** on the Library page).
 
 **2. Double-click `Install Goop.cmd`** in the Goop folder. It installs Python if you don't have it, adds the two libraries Goop needs, puts Goop in your Start menu and opens it. If Windows says "Windows protected your PC", click **More info → Run anyway**. After that, open Goop from the Start menu.
 

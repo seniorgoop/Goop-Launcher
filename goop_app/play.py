@@ -688,7 +688,9 @@ class PlayPage:
 
         updates = getattr(self, "_goop_update_count", 0)
         if updates:
-            todos.append(("update", "Update Goop", f"{updates} new change{'s' if updates != 1 else ''}, then Goop restarts"))
+            release = getattr(self, "_goop_release", None)
+            detail = f"Goop {release['version']} is out" if release else f"{updates} new change{'s' if updates != 1 else ''}"
+            todos.append(("update", "Update Goop", f"{detail}, then Goop restarts"))
 
         port_update = getattr(self, "_port_update", None)
         if port_update:

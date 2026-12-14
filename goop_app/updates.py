@@ -4,11 +4,14 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 import threading
+import urllib.request
 from goop_app.system import IS_WINDOWS
 from goop_app.common import (
     _note_error,
     APP_ROOT,
+    GOOP_RELEASE_API,
     GOOP_VERSION,
     LARP_RELEASES_API,
     PORTS_DIR,
@@ -113,6 +116,8 @@ class Updates:
     def _start_update_check(self):
         if os.path.isdir(os.path.join(APP_ROOT, ".git")) and shutil.which("git"):
             threading.Thread(target=self._check_for_goop_update, daemon=True).start()
+        elif not os.path.isdir(os.path.join(APP_ROOT, ".git")):
+            threading.Thread(target=self._check_goop_release, daemon=True).start()
 
     @staticmethod
     def _git(*args, timeout=30):
@@ -138,6 +143,82 @@ class Updates:
             self._ui_call(lambda: self.status_version_label.configure(
                 text=f"Goop {GOOP_VERSION}  ·  update available"))
 
+    def _check_goop_release(self):
+        """Goop copies without git (Download ZIP): look for a newer GitHub release. Worker thread."""
+        try:
+            release = self._http_json(GOOP_RELEASE_API)
+        except OSError:
+            return self._retry_update_check("_start_update_check")
+        except Exception:
+            _note_error()
+            return
+
+        tag = release.get("tag_name") or ""
+        zip_url = release.get("zipball_url") or ""
+        if not tag or not zip_url:
+            return
+
+        tag_nums = tuple(int(x) for x in re.findall(r"\d+", tag))
+        version_nums = tuple(int(x) for x in re.findall(r"\d+", GOOP_VERSION))
+        if tag_nums <= version_nums:
+            return
+
+        self._goop_release = {"version": tag.lstrip("vV"), "zip": zip_url}
+        self._goop_update_count = 1
+        self.log(f"⬆️ Goop {self._goop_release['version']} is out (you have {GOOP_VERSION}). Click Update Goop on the Library page.")
+        self._ui_call(self.show_library_update)
+        self._ui_call(lambda: self.status_version_label.configure(text=f"Goop {GOOP_VERSION}  ·  update available"))
+
+    def _install_goop_release(self, release):
+        """Download a release and copy it over this Goop folder; personal data is never touched.
+        Returns None when it worked, otherwise what went wrong. Worker thread."""
+        try:
+            with tempfile.TemporaryDirectory(prefix="goop-update-") as tmp:
+                zip_path = os.path.join(tmp, "goop.zip")
+                req = urllib.request.Request(
+                    release["zip"],
+                    headers={"User-Agent": f"GoopLauncher/{GOOP_VERSION}"}
+                )
+                with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as f:
+                    shutil.copyfileobj(resp, f)
+
+                staging = os.path.join(tmp, "new")
+                self._safe_extract_zip(zip_path, staging)
+
+                entries = os.listdir(staging)
+                if len(entries) != 1 or not os.path.isdir(os.path.join(staging, entries[0])):
+                    return "The download didn't look like Goop."
+                source = os.path.join(staging, entries[0])
+
+                if not os.path.isfile(os.path.join(source, "GoopLauncher.py")):
+                    return "The download didn't look like Goop."
+
+                KEEP = {
+                    "config.json", "library.json", "owned-games.json", "logs", "Saves", "Mods",
+                    "performance", "covers", "ports", "runners", "gog", "thunderstore",
+                    "nexus", "inbox", "shaders"
+                }
+
+                for root, dirs, files in os.walk(source):
+                    rel = os.path.relpath(root, source)
+                    parts = [] if rel == "." else rel.split(os.sep)
+                    for file in files:
+                        if not parts and (file == "GoopLauncher.py" or file in KEEP):
+                            continue
+                        if parts and parts[0] in KEEP:
+                            continue
+                        dest_dir = os.path.join(APP_ROOT, rel)
+                        os.makedirs(dest_dir, exist_ok=True)
+                        shutil.copy2(os.path.join(root, file), os.path.join(dest_dir, file))
+
+                # Copy GoopLauncher.py last
+                src = os.path.join(source, "GoopLauncher.py")
+                dest = os.path.join(APP_ROOT, "GoopLauncher.py")
+                shutil.copy2(src, dest)
+        except Exception as exc:  # offline, a broken download, a full disk…
+            return str(exc) or type(exc).__name__
+        return None
+
     def update_goop(self):
         with self.operation_lock:
             busy = self.active_operation is not None
@@ -148,6 +229,23 @@ class Updates:
             return
         self._goop_updating = True
         self.log("⬆️ Updating Goop…")
+        release = getattr(self, "_goop_release", None)
+        if release:
+            def release_worker():
+                error = self._install_goop_release(release)
+                self._goop_updating = False
+                if error:
+                    return self.log(f"❌ Couldn't update Goop: {error}\n"
+                                    "   Download the newest ZIP from github.com/seniorgoop/Goop-Launcher/releases instead.")
+                self.log(f"✅ Goop {release['version']} is in. Restarting…")
+                self._goop_release, self._goop_update_count = None, 0
+
+                def restart():
+                    self._restart_after_exit = True
+                    self.on_closing()
+                self._ui_call(lambda: self.after(1200, restart))
+            threading.Thread(target=release_worker, daemon=True).start()
+            return
 
         def worker():
             try:
