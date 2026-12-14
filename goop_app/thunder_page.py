@@ -79,7 +79,7 @@ class ThunderPage:
 
             # Search bar frame
             bar = ctk.CTkFrame(self._ts_view, fg_color="transparent")
-            bar.grid(row=3, column=0, sticky="ew", padx=10, pady=5)
+            bar.grid(row=4, column=0, sticky="ew", padx=10, pady=5)
             bar.columnconfigure(0, weight=1)
             bar.columnconfigure(1, weight=0)
             bar.columnconfigure(2, weight=0)
@@ -127,7 +127,7 @@ class ThunderPage:
                 border_width=1,
                 border_color=CARD_BORDER,
             )
-            self._ts_body.grid(row=4, column=0, sticky="ew", padx=10, pady=(12, 0))
+            self._ts_body.grid(row=5, column=0, sticky="ew", padx=10, pady=(12, 0))
             self._ts_body.columnconfigure(0, weight=1)
 
             # Init state
@@ -139,6 +139,7 @@ class ThunderPage:
             self._ts_after = None
 
             self.views[self.TS_VIEW] = self._ts_view
+            self._nx_build_card(self._ts_view, 3)
 
         # Switch to the view
         self.switch_view(self.TS_VIEW)
@@ -147,6 +148,7 @@ class ThunderPage:
         if game["id"] != self._ts_game:
             self._ts_game = game["id"]
             self._ts_packages = None
+            self._nx_refresh()
             self._ts_sub.configure(
                 text=f"Mods for {game['name']} from Thunderstore, the free mod site. Goop installs BepInEx (the mod loader) for you."
             )

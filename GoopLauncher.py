@@ -8,6 +8,7 @@ from goop_app.play import PlayPage  # noqa: E402
 from goop_app.library_page import LibraryPage  # noqa: E402
 from goop_app.store_page import StorePage  # noqa: E402
 from goop_app.thunder_page import ThunderPage  # noqa: E402
+from goop_app.nexus_page import NexusPage  # noqa: E402
 from goop_app.game_context import GameContext  # noqa: E402
 from goop_app.shaders import Shaders  # noqa: E402
 from goop_app.setup import SetupPage  # noqa: E402
@@ -80,7 +81,7 @@ from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
 from goop_app.system import link_folder
 
 
-class GoopLauncher(LibraryPage, StorePage, ThunderPage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
+class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
     def __init__(self):
         _install_goo_skin()
         _install_auto_scrollbars()
@@ -277,6 +278,7 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, GameContext, PlayPage, S
         self._schedule_performance_refresh()
         self.after(1000, self._start_gamepad_watch)
         self._install_goop_dialogs()
+        self._start_nexus()
         if LAUNCH_OPTIONS["play"] or LAUNCH_OPTIONS["game"]:
             self.after(1500, self._cli_play)
         else:
@@ -1014,11 +1016,17 @@ def _goop_folder_problem():
 def _claim_single_instance():
     """Allow one Goop at a time: two would fight over settings and could both start
     the game. A theme restart briefly overlaps the old copy, so wait a few seconds."""
-    for _attempt in range(25):
+    for attempt in range(25):
         handle = lock_single_instance(os.path.join(APP_ROOT, ".goop.lock"))
         if handle is not None:
             return handle  # keep it open for as long as Goop runs
         time.sleep(0.2)
+        if attempt == 2 and (LAUNCH_OPTIONS.get("nxm") or LAUNCH_OPTIONS.get("game")):
+            break  # a link or shortcut while Goop is open: hand it over instead of waiting
+    if LAUNCH_OPTIONS.get("nxm") or LAUNCH_OPTIONS.get("game"):
+        from goop_app import inbox
+        inbox.post({key: LAUNCH_OPTIONS[key] for key in ("nxm", "game")})
+        return None
     root = tkinter.Tk()
     root.withdraw()
     messagebox.showinfo("Goop is already open", "Goop is already running. Look for its window in your taskbar.")
