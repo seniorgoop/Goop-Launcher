@@ -34,8 +34,7 @@ class BackDrops:
         self._cache = {}
         self.frame = 0
         self._mine = set()          # all strip canvases
-        self._pts = {}
-        self.ceiling = 0            # bottom of the bar the drops fall out of              # cached point scans
+        self._pts = {}              # cached point scans
 
     def _render(self, r, stretch):
         key = (round(r, 2), round(stretch, 1))
@@ -56,7 +55,7 @@ class BackDrops:
 
     def add(self, x, y, r, vy):
         drop = {"x": x, "y": y, "r": r, "vy": vy, "r0": r,
-                "strips": [], "key": None}
+                "strips": []}
         self.drops.append(drop)
 
     def _is_backdrop(self, w, rx, ry):
@@ -106,7 +105,7 @@ class BackDrops:
         return is_open
 
     def _run(self, sx, y0, y1):
-        """Return the longest contiguous run of open points from y0 to y1."""
+        """The longest open stretch of screen column sx between y0 and y1, exact to the pixel."""
         start = None
         best_start = None
         best_end = None
@@ -128,6 +127,12 @@ class BackDrops:
             return None
         a = max(best_start, y0)
         b = min(best_end, y1)
+        for _ in range(2):  # refine both ends to the pixel
+            if a - 1 >= y0 and self._open(sx, a - 1):
+                a -= 1
+        for _ in range(2):
+            if b - 1 > a and b < y1 and not self._open(sx, b - 1):
+                b -= 1
         return (a, b)
 
     def invalidate(self, _event=None):
@@ -150,44 +155,73 @@ class BackDrops:
             top = round(self.oy + (y * self.res - cy) * self.p)
             H = img.height * self.p
             key = (round(drop["r"], 2), round(stretch, 1))
-            if drop["key"] != key:
-                # create strips if needed
-                n_strips = img.width
-                while len(drop["strips"]) < n_strips:
-                    c = tkinter.Canvas(self.root, width=1, height=1, bg=self.bg,
-                                       highlightthickness=0, borderwidth=0)
-                    item = c.create_image(0, 0, anchor="nw")
-                    c.place(x=-50, y=-50, width=1, height=1)
-                    drop["strips"].append((c, item))
-                    self._mine.add(c)
-                # blit image into each strip
-                for k, (c, item) in enumerate(drop["strips"]):
-                    self.blit(c, item, img, self.p)
-                    c.coords(item, -k * self.p, 0)
-                drop["key"] = key
-            # The drop shows only where every strip is open, so cards cut it flat at their top
-            # or bottom and never slice it lengthwise; one too wide for a gap hides behind the cards.
-            a, b = top, top + H
-            for k in range(len(drop["strips"])):
-                run = self._run(left + k * self.p + self.p // 2, a, b)
+            # compute segments
+            W = img.width * self.p
+            segments = []
+            i0 = None
+            prev_run = None
+            def col(i):
+                r = self._run(left + i, top, top + H)
+                return None if r is None or r[1] - r[0] < 3 else r
+            runs = {i: col(i) for i in range(0, W, self.p)}  # every art pixel, then single
+            runs[W - 1] = col(W - 1)                           # screen columns only where the cut changes
+            keys = sorted(runs)
+            for i, j in zip(keys, keys[1:]):
+                if runs[i] != runs[j]:
+                    for m in range(i + 1, j):
+                        runs[m] = col(m)
+            run = None
+            for i in range(W):
+                run = runs.get(i, run)  # columns between two equal samples share their cut
+                if run is None or run[1] - run[0] < 3:
+                    run = None
                 if run is None:
-                    a = b
-                    break
-                a, b = run
-            # Never show a cut drop (a flat stump on a card looks broken): it hides whole behind a
-            # card and comes back whole below it. Only the bar's edge may cut its top, since the bar
-            # draws that part itself.
-            pad = 3 * self.p
-            whole = a <= max(top, self.ceiling) + pad and b >= top + H - pad
-            for k, (c, item) in enumerate(drop["strips"]):
-                if not whole or b - a < 3 * self.p:
-                    c.place(x=-50, y=-50, width=1, height=1)
+                    if prev_run is not None:
+                        segments.append((i0, i, prev_run[0], prev_run[1]))
+                        prev_run = None
+                        i0 = None
                     continue
-                c.place(x=left + k * self.p, y=a, width=self.p, height=b - a)
-                c.coords(item, -k * self.p, top - a)
+                if prev_run is None:
+                    prev_run = run
+                    i0 = i
+                elif run == prev_run:
+                    # continue
+                    pass
+                else:
+                    segments.append((i0, i, prev_run[0], prev_run[1]))
+                    prev_run = run
+                    i0 = i
+            if prev_run is not None:
+                segments.append((i0, W, prev_run[0], prev_run[1]))
+
+            # ensure pool size
+            while len(drop["strips"]) < len(segments):
+                c = tkinter.Canvas(self.root, width=1, height=1, bg=self.bg,
+                                   highlightthickness=0, borderwidth=0)
+                item = c.create_image(0, 0, anchor="nw")
+                c.place(x=-50, y=-50, width=1, height=1)
+                drop["strips"].append([c, item, None])
+                self._mine.add(c)
+
+            for strip in drop["strips"]:  # new canvases and a new drop size need the picture
+                if strip[2] != key:
+                    self.blit(strip[0], strip[1], img, self.p)
+                    strip[2] = key
+
+            # place segments
+            for j, (i0, i1, a, b) in enumerate(segments):
+                c, item, _ = drop["strips"][j]
+                c.place(x=left + i0, y=a, width=i1 - i0, height=b - a)
+                c.coords(item, -i0, top - a)
                 tkinter.Misc.lift(c)
+
+            # hide unused canvases
+            for j in range(len(segments), len(drop["strips"])):
+                c, _, _ = drop["strips"][j]
+                c.place(x=-50, y=-50, width=1, height=1)
+
             if top > self.floor():
-                for c, _ in drop["strips"]:
+                for c, _, _ in drop["strips"]:
                     c.destroy()
                     self._mine.discard(c)
                 drops_to_remove.append(drop)
@@ -201,7 +235,7 @@ class BackDrops:
 
     def clear(self):
         for drop in self.drops:
-            for c, _ in drop["strips"]:
+            for c, _, _ in drop["strips"]:
                 c.destroy()
                 self._mine.discard(c)
         self.drops.clear()
