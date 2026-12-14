@@ -15,11 +15,9 @@ from goop_app.common import (
     BORDER_COLOR,
     SURFACE_2,
     TEXT,
-    TEXT_FAINT,
     TEXT_MUTED,
     UI_FONT,
 )
-from goop_app.system import IS_WINDOWS
 from goop_app import stores
 
 # What differs between the stores Goop installs from.

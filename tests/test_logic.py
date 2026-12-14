@@ -24,6 +24,7 @@ from goop_app.setup import SetupPage  # noqa: E402
 from goop_app.settings import _clean_config  # noqa: E402
 from goop_app.install import Installing  # noqa: E402
 from goop_app import library  # noqa: E402
+from goop_app import thunderstore as ts  # noqa: E402
 from goop_app.game_context import GameContext  # noqa: E402
 
 
@@ -1167,6 +1168,159 @@ class GameShortcutTests(unittest.TestCase):
             )
             self.assertIn("Icon=/i.png", lines)
             self.assertTrue(os.access(path, os.X_OK))
+
+
+class ThunderstoreTests(unittest.TestCase):
+    def test_plan_files(self):
+        entry = {
+            'installRules': [
+                {
+                    'route': 'BepInEx/plugins',
+                    'isDefaultLocation': True,
+                    'trackingMethod': 'subdir',
+                    'defaultFileExtensions': ['.dll'],
+                },
+                {
+                    'route': 'BepInEx/config',
+                    'trackingMethod': 'none',
+                    'defaultFileExtensions': [],
+                },
+                {
+                    'route': 'BepInEx/patchers',
+                    'trackingMethod': 'subdir',
+                    'defaultFileExtensions': [],
+                },
+            ]
+        }
+        plan = ts._plan_files(
+            [
+                'A.dll',
+                'manifest.json',
+                'config/a.cfg',
+                'patchers/p.dll',
+                'sub/x.txt',
+                'dir/',
+                '../evil.dll',
+            ],
+            'Me-Mod',
+            entry,
+            None,
+        )
+        expected = {
+            'A.dll': 'BepInEx/plugins/Me-Mod/A.dll',
+            'manifest.json': 'BepInEx/plugins/Me-Mod/manifest.json',
+            'config/a.cfg': 'BepInEx/config/a.cfg',
+            'patchers/p.dll': 'BepInEx/patchers/Me-Mod/p.dll',
+            'sub/x.txt': 'BepInEx/plugins/Me-Mod/sub/x.txt',
+        }
+        self.assertEqual(plan, expected)
+
+        loader_plan = ts._plan_files(
+            ['BepInExPack/winhttp.dll', 'BepInExPack/BepInEx/core/B.dll', 'icon.png'],
+            'x-Pack',
+            entry,
+            'BepInExPack',
+        )
+        expected_loader = {
+            'BepInExPack/winhttp.dll': 'winhttp.dll',
+            'BepInExPack/BepInEx/core/B.dll': 'BepInEx/core/B.dll',
+        }
+        self.assertEqual(loader_plan, expected_loader)
+
+    def test_resolve(self):
+        pkgs = [
+            {'full_name': 'a-A', 'deps': ['b-B-1.0.0', 'gone-X-2.0']},
+            {'full_name': 'b-B', 'deps': ['c-C-1.0']},
+            {'full_name': 'c-C', 'deps': []},
+        ]
+        order, missing = ts.resolve(pkgs, 'a-A', {'c-C': {}})
+        self.assertEqual([p['full_name'] for p in order], ['b-B', 'a-A'])
+        self.assertEqual(missing, ['gone-X'])
+
+    def test_search(self):
+        pkgs = [
+            dict(
+                full_name='o-Big_Mod',
+                name='Big_Mod',
+                owner='o',
+                description='Adds stuff',
+                downloads=5,
+                rating=1,
+                updated='2',
+                nsfw=False,
+                deprecated=False,
+                categories=[],
+            ),
+            dict(
+                full_name='o-Small',
+                name='Small',
+                description='big tweaks',
+                downloads=9,
+                rating=3,
+                updated='1',
+                nsfw=False,
+                deprecated=False,
+                categories=[],
+            ),
+            dict(
+                full_name='o-Old',
+                name='Old',
+                deprecated=True,
+                nsfw=False,
+                categories=[],
+            ),
+            dict(full_name='ebkr-r2modman', name='r2modman', nsfw=False, categories=[]),
+        ]
+        self.assertEqual(
+            [p['name'] for p in ts.search(pkgs, 'big')],
+            ['Small', 'Big_Mod'],
+        )
+        self.assertEqual(ts.search(pkgs, 'big mod')[0]['name'], 'Big_Mod')
+        self.assertEqual(
+            [p['name'] for p in ts.search(pkgs, '', 'name')],
+            ['Big_Mod', 'Small'],
+        )
+
+    def test_game_entry(self):
+        schema = {
+            'games': {
+                'v': {
+                    'r2modman': [
+                        {
+                            'gameInstanceType': 'server',
+                            'distributions': [{'platform': 'steam', 'identifier': '1'}],
+                            'exeNames': ['v.exe'],
+                            'packageIndex': 'https://t/c/vserver/api/',
+                        },
+                        {
+                            'gameInstanceType': 'game',
+                            'distributions': [{'platform': 'steam', 'identifier': '1'}],
+                            'exeNames': ['v.exe'],
+                            'packageIndex': 'https://t/c/valheim/api/v1/x/',
+                        },
+                    ]
+                }
+            }
+        }
+        self.assertEqual(ts.game_entry(schema, {'steam_appid': '1'})['community'], 'valheim')
+        self.assertEqual(ts.game_entry(schema, {'exe': '/g/V.EXE'})['community'], 'valheim')
+        self.assertIsNone(ts.game_entry(schema, {'steam_appid': '2', 'exe': '/g/other.exe'}))
+
+    def test_bepinex_override(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = os.path.join(d, 'g.exe')
+            with open(exe, 'w'):
+                pass
+            game = library.new_game('G', exe, 'Proton')
+            env = library.build_command(game, umu='/bin/true')[1]
+            self.assertNotIn('WINEDLLOVERRIDES', env)
+
+            winhttp_path = os.path.join(d, 'winhttp.dll')
+            with open(winhttp_path, 'w'):
+                pass
+            os.makedirs(os.path.join(d, 'BepInEx'))
+            env = library.build_command(game, umu='/bin/true')[1]
+            self.assertEqual(env['WINEDLLOVERRIDES'], 'winhttp=n,b')
 
 
 if __name__ == "__main__":

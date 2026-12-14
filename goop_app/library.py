@@ -1121,6 +1121,21 @@ def gog_command(game) -> tuple:
 
 def build_command(game, umu=None, wine=None):
     """Return (command, env_updates, cwd, error) for launching a game."""
+    command, env, cwd, error = _build_command(game, umu, wine)
+    if command and not IS_WINDOWS and "WINEPREFIX" in env and bepinex_installed(game):
+        # BepInEx (Thunderstore mods) loads through winhttp.dll, which Wine/Proton only use when told to.
+        overrides = env.get("WINEDLLOVERRIDES", "")
+        if "winhttp" not in overrides:
+            env["WINEDLLOVERRIDES"] = ";".join(filter(None, [overrides, "winhttp=n,b"]))
+    return command, env, cwd, error
+
+
+def bepinex_installed(game) -> bool:
+    folder = game.get("install_dir") or (os.path.dirname(game["exe"]) if game.get("exe") else "")
+    return bool(folder) and os.path.isfile(os.path.join(folder, "winhttp.dll")) and os.path.isdir(os.path.join(folder, "BepInEx"))
+
+
+def _build_command(game, umu=None, wine=None):
     if umu is None:
         umu = shutil.which("umu-run")
     if wine is None:

@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from goop_app.play import PlayPage  # noqa: E402
 from goop_app.library_page import LibraryPage  # noqa: E402
 from goop_app.store_page import StorePage  # noqa: E402
+from goop_app.thunder_page import ThunderPage  # noqa: E402
 from goop_app.game_context import GameContext  # noqa: E402
 from goop_app.shaders import Shaders  # noqa: E402
 from goop_app.setup import SetupPage  # noqa: E402
@@ -79,7 +80,7 @@ from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
 from goop_app.system import link_folder
 
 
-class GoopLauncher(LibraryPage, StorePage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
+class GoopLauncher(LibraryPage, StorePage, ThunderPage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
     def __init__(self):
         _install_goo_skin()
         _install_auto_scrollbars()
@@ -932,13 +933,13 @@ class GoopLauncher(LibraryPage, StorePage, GameContext, PlayPage, Shaders, Setup
             self.show_setup_section(section or self._setup_section or ("game" if not self.setup_complete else "playing"))
         for btn_name, btn in self.nav_buttons.items():
             # Active tab: raised pill with bright text (Epic-style); others stay flat.
-            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == (self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard") else name) else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
+            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == (self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard") else "🧩 Mods" if name == self.TS_VIEW else name) else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
         for view_name, frame in self.views.items():
             frame.grid(row=0, column=0, sticky="nsew") if view_name == name else frame.grid_forget()
         self._current_view = name
         self._glide_nav_marker()
         if self._slime_topbar:
-            self.topbar.set_active(self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard") else name)
+            self.topbar.set_active(self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard") else "🧩 Mods" if name == self.TS_VIEW else name)
         elif getattr(self, "slime_ceiling", None) is not None:
             # Play has its own slime banner, so the ceiling steps aside there.
             if name == "🏠 Dashboard":

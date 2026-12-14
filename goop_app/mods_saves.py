@@ -114,6 +114,8 @@ class ModsAndSaves:
         actions = ctk.CTkFrame(header, fg_color="transparent")
         actions.grid(row=0, column=1, rowspan=2, sticky="e")
         self.game_picker(actions).pack(side="left", padx=(0, 12))
+        ctk.CTkButton(actions, text="🌐 Get mods", width=120, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      font=(UI_FONT, 13, "bold"), command=self.show_thunderstore).pack(side="left", padx=(0, 8))
         ctk.CTkButton(actions, text="Add folder", width=110, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=lambda: self.add_mods(folder=True)).pack(side="left", padx=(0, 8))
         ctk.CTkButton(actions, text="+  Add mod files", width=150, height=40, fg_color=ACCENT, text_color=BLACK, hover_color=ACCENT_HOVER,
