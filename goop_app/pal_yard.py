@@ -3,7 +3,7 @@ the drips from the top bar, and plays with his ball and the little game covers t
 import math
 import random
 from PIL import Image, ImageDraw
-from goop_app.common import ACCENT, BLACK
+from goop_app.common import ACCENT, BLACK, _blend
 from goop_app.goo import ANIM_DT, GooCel, _blit, _damp, _mix_rgb, _rgb_tuple
 from goop_app.goo_pal import GooPal
 
@@ -439,26 +439,73 @@ class YardPal(GooPal):
         GooPal._draw_face(self, draw, cx, top - (1 if self._peek > 0 else 0), h, w)
 
     def _paint_backdrop(self):
+        """His floor: a low strip of puddle goo the drips splash into; toys, his trail and falling drops on top."""
         self._backdrop.paste(_rgb_tuple(self._bg), [0, 0, self._cols, self._rows])
-        draw = ImageDraw.Draw(self._backdrop)
+
         gy = int(self._rows - 3.0) + 2
         tint = getattr(self, "_tint", ACCENT)
-        ground_color = _mix_rgb(ACCENT, self._bg, 0.82)
-        draw.line([(0, gy), (self._cols - 1, gy)], fill=ground_color)
-        if self._pebbles is None:
-            rng = random.Random(7)
-            self._pebbles = [(rng.randint(0, self._cols - 1), rng.choice([1, 2]))
-                             for _ in range(2 * self._cols // 40)]
-        for x, w in self._pebbles:
-            draw.rectangle([x, gy - 1, x + w - 1, gy - 1], fill=ground_color)
-        for t in self._trail:  # his slime trail, fading
-            draw.point((int(t["x"]), gy - 1), fill=_mix_rgb(tint, self._bg, 0.35 + 0.6 * (1 - t["life"] / 80)))
-        self._paint_toys(draw, self._backdrop, gy)
-        splat_color = _mix_rgb(tint, self._bg, 0.25)
-        for s in self._splats:
-            x, w = round(s["x"]), s["w"]
-            draw.rectangle((round(x - w / 2), gy - 1, round(x + w / 2), gy - 1), fill=splat_color)
-            draw.rectangle((round(x - w / 2) + 1, gy - 2, round(x + w / 2) - 1, gy - 2), fill=splat_color)
+
+        floor_key = (self._cols, self._rows, tint, tuple((round(s["x"]), s["w"]) for s in self._splats))
+        if getattr(self, "_floor_key", None) != floor_key:  # the blur is costly: only when the floor itself changed
+            self._floor_key = floor_key
+            # Build goo floor
+            pool_cel = getattr(self, "_pool_cel", None)
+            if pool_cel is None:
+                self._pool_cel = GooCel(_blend(ACCENT, BLACK, 0.35), BLACK)
+                pool_cel = self._pool_cel
+
+            soft, mdraw = pool_cel.canvas((self._cols, self._rows))
+            ss = GooCel.SS
+
+            # Floor rectangle
+            mdraw.rectangle(
+                (
+                    int(2 * ss),
+                    int((gy - 1.5) * ss),
+                    int((self._cols - 2) * ss),
+                    int((self._rows + 2) * ss),
+                ),
+                fill=255,
+            )
+
+            # Soft, uneven swells along its top (a fixed pattern, so it doesn't crawl)
+            rng = random.Random(11)
+            x = rng.uniform(10, 40)
+            while x < self._cols - 10:
+                hw, hh = rng.uniform(7, 15), rng.uniform(0.9, 1.6)
+                mdraw.ellipse((int((x - hw) * ss), int((gy - 1.5 - hh) * ss), int((x + hw) * ss), int((gy - 1.5 + hh) * ss)), fill=255)
+                x += rng.uniform(35, 80)
+            # Splats as lumps
+            for s in self._splats:
+                x = s["x"]
+                hw = s["w"] / 2 + 1
+                hh = 1.5 + s["w"] * 0.25
+                mdraw.ellipse(
+                    (
+                        int((x - hw) * ss),
+                        int((gy - 1.5 - hh) * ss),
+                        int((x + hw) * ss),
+                        int((gy - 1.5 + hh) * ss),
+                    ),
+                    fill=255,
+                )
+
+            # Shade onto backdrop
+            self._floor = pool_cel.shade(soft, self._backdrop, blur=0.5).convert("RGB")
+        self._backdrop = self._floor.copy()
+        draw = ImageDraw.Draw(self._backdrop)
+
+        # Slime trail
+        for t in self._trail:
+            draw.point(
+                (int(t["x"]), gy - 2),
+                fill=_mix_rgb(tint, self._bg, 0.35 + 0.6 * (1 - t["life"] / 80)),
+            )
+
+        # Toys
+        self._paint_toys(draw, self._backdrop, gy - 1)
+
+        # Falling drops
         goo_color = _rgb_tuple(tint)
         for d in self._falling:
             x, y, r = round(d["x"]), round(d["y"]), round(d["r"])
