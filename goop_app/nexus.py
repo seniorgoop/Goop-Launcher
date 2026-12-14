@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -21,6 +22,9 @@ APP_NAME = "Goop"
 APP_VERSION = "2"
 KEEP_TOP = {"data", "bepinex", "plugins", "mods", "bin", "x64", "scripts", "textures", "meshes", "content", "pak", "paks"}
 KEY_PAGE = "https://www.nexusmods.com/users/myaccount?tab=api"
+SSO_URL = "wss://sso.nexusmods.com"
+# Nexus gives this out when they register Goop as an app; while it's empty only the paste-your-key login shows.
+SSO_SLUG = ""
 
 
 def get_key() -> str:
@@ -42,6 +46,73 @@ def clear_key():
         os.remove(KEY_FILE)
     except OSError:
         pass
+
+
+def sso_login(open_url, cancelled=None, timeout=600):
+    """
+    Perform Nexus Mods single sign-on (protocol 2) using a websocket connection.
+    Returns the API key on success, or an empty string if the login was cancelled.
+    Raises RuntimeError on failure or if prerequisites are missing.
+    """
+    if not SSO_SLUG:
+        raise RuntimeError(
+            "Goop isn't registered with Nexus Mods yet, so paste your API key instead."
+        )
+
+    try:
+        import websocket
+    except ImportError:
+        raise RuntimeError(
+            "Nexus login needs the websocket-client package (pip install websocket-client)."
+        )
+
+    ws = None
+    try:
+        ws = websocket.create_connection(SSO_URL, timeout=15)
+        session_id = str(uuid.uuid4())
+        ws.send(json.dumps({"id": session_id, "token": None, "protocol": 2}))
+        open_url(
+            f"https://www.nexusmods.com/sso?id={session_id}&application={SSO_SLUG}"
+        )
+        ws.settimeout(1)
+        start = time.monotonic()
+        while time.monotonic() - start < timeout:
+            if cancelled and cancelled():
+                return ""
+            try:
+                text = ws.recv()
+            except websocket.WebSocketTimeoutException:
+                continue
+            except websocket.WebSocketConnectionClosedException:
+                raise RuntimeError(
+                    "Nexus Mods closed the login connection. Try again."
+                )
+            if not text:
+                continue
+            try:
+                msg = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if msg.get("success") is False:
+                raise RuntimeError(
+                    "Nexus login failed: "
+                    + str(msg.get("error") or "unknown error")
+                )
+            data = msg.get("data") or {}
+            api_key = data.get("api_key")
+            if api_key:
+                return api_key.strip()
+        raise RuntimeError("The Nexus login timed out. Try again.")
+    except (OSError, websocket.WebSocketException) as exc:
+        raise RuntimeError(
+            "Couldn't reach Nexus Mods to log in: " + str(exc)
+        ) from exc
+    finally:
+        if ws:
+            try:
+                ws.close()
+            except Exception:
+                pass
 
 
 def _api(path, key, params=None, timeout=30):

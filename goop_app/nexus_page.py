@@ -145,6 +145,8 @@ class NexusPage:
             status_text = error or "Not connected"
             self._nx_status.configure(text=status_text)
 
+            if nexus.SSO_SLUG:
+                self._nx_button("Log in with Nexus", self._nx_sso, accent=True)
             self._nx_key = ctk.CTkEntry(
                 self._nx_row,
                 width=320,
@@ -217,6 +219,22 @@ class NexusPage:
                 if not saved:
                     self.log("⚠️ Nexus Mods: " + vault.why_not())
                 self._ui_call(lambda: (self._nx_key.delete(0, "end"), self._nx_refresh()))
+            except RuntimeError as exc:
+                msg = str(exc)
+                self._ui_call(lambda: self._nx_status.configure(text=msg))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _nx_sso(self):
+        """Log in through the Nexus website; the key comes back over Nexus's login socket."""
+        self._nx_status.configure(text="Finish logging in in your browser…")
+
+        def worker():
+            try:
+                key = nexus.sso_login(webbrowser.open)
+                if key and not nexus.set_key(key):
+                    self.log("⚠️ Nexus Mods: " + vault.why_not())
+                self._ui_call(self._nx_refresh)
             except RuntimeError as exc:
                 msg = str(exc)
                 self._ui_call(lambda: self._nx_status.configure(text=msg))
