@@ -944,6 +944,8 @@ class SlimeBanner:
                 self.kick(d["x"], 1.2)
             elif d["pinch"] >= 1.0 and d["len"] > 4:
                 self._let_go(d)
+            elif not self.floor and self.surface[min(int(d["x"]), cols)] + d["len"] + self._bulb_r(d) * 1.4 > rows - 0.5:
+                self._let_go(d)  # thin bar: let go before the bulb hits the bottom edge and gets cut flat
         # Every few seconds a small drop slips off the bar somewhere at random.
         if self.rng.random() < 0.012 * dt:
             x = self.rng.uniform(2, cols - 2)

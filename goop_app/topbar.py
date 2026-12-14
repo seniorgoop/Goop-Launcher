@@ -65,6 +65,8 @@ class SlimeTopBar(tkinter.Canvas):
         self.bind("<Leave>", lambda e: self.set_hover(None))
         self.bind("<Button-1>", self._on_press)
         self.bind("<Configure>", self._on_configure)
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<ButtonRelease-1>", "<KeyRelease>"):  # the page may have moved
+            app.bind_all(seq, lambda e: app.after(40, self._layout_changed), add="+")
 
     # ---------- layout ----------
     def _on_configure(self, event):
@@ -171,6 +173,10 @@ class SlimeTopBar(tkinter.Canvas):
         """Goo landing back on the line (the Settings splash)."""
         if self.W:
             self.goo.kick(x_px / self.c, 1.2)
+
+    def _layout_changed(self):
+        if self.back is not None:
+            self.back.invalidate()
 
     def clear_drops(self):
         if self.back is not None:

@@ -34,8 +34,7 @@ class BackDrops:
         self._cache = {}
         self.frame = 0
         self._mine = set()          # all strip canvases
-        self._cols = {}             # cached column scans
-        self._refreshed = -1        # the tick that last rescanned a stale column
+        self._pts = {}              # cached point scans
 
     def _render(self, r, stretch):
         key = (round(r, 2), round(stretch, 1))
@@ -88,30 +87,50 @@ class BackDrops:
         except (tkinter.TclError, ValueError):
             return False
 
-    def _column(self, sx):
-        """Return intervals for screen x sx (int relative to root)."""
-        floor = self.floor()
-        if sx in self._cols:  # stale columns are refreshed one per tick (a full scan costs ~6 ms)
-            frame, intervals = self._cols[sx]
-            if frame >= self.frame - 30 or self._refreshed == self.frame:
-                return intervals
-            self._refreshed = self.frame
-        intervals = []
-        open_start = None
-        for sy in range(0, floor, 3):
+    def _open(self, sx, sy):
+        """Is the point (sx, sy) bare page background? Cached for 20 frames."""
+        key = (sx, sy)
+        if key in self._pts:
+            frame, is_open = self._pts[key]
+            if frame >= self.frame - 20:
+                return is_open
+        if sy >= self.floor():
+            is_open = False
+        else:
             rx = self.root.winfo_rootx() + sx
             ry = self.root.winfo_rooty() + sy
             w = self.root.winfo_containing(rx, ry)
-            open3 = w is not None and self._is_backdrop(w, rx, ry)
-            if open3 and open_start is None:
-                open_start = sy
-            elif not open3 and open_start is not None:
-                intervals.append((open_start, sy))
-                open_start = None
-        if open_start is not None:
-            intervals.append((open_start, floor))
-        self._cols[sx] = (self.frame, intervals)
-        return intervals
+            is_open = w is not None and self._is_backdrop(w, rx, ry)
+        self._pts[key] = (self.frame, is_open)
+        return is_open
+
+    def _run(self, sx, y0, y1):
+        """Return the longest contiguous run of open points from y0 to y1."""
+        start = None
+        best_start = None
+        best_end = None
+        for sy in range(y0 // 3 * 3, y1, 3):
+            if self._open(sx, sy):
+                if start is None:
+                    start = sy
+            else:
+                if start is not None:
+                    end = sy
+                    if best_start is None or end - start > best_end - best_start:
+                        best_start, best_end = start, end
+                    start = None
+        if start is not None:
+            end = y1
+            if best_start is None or end - start > best_end - best_start:
+                best_start, best_end = start, end
+        if best_start is None:
+            return None
+        a = max(best_start, y0)
+        b = min(best_end, y1)
+        return (a, b)
+
+    def invalidate(self, _event=None):
+        self._pts.clear()
 
     def tick(self, dt):
         self.frame += 1
@@ -132,7 +151,7 @@ class BackDrops:
             key = (round(drop["r"], 2), round(stretch, 1))
             if drop["key"] != key:
                 # create strips if needed
-                n_strips = math.ceil(img.width / 2)
+                n_strips = img.width
                 while len(drop["strips"]) < n_strips:
                     c = tkinter.Canvas(self.root, width=1, height=1, bg=self.bg,
                                        highlightthickness=0, borderwidth=0)
@@ -143,32 +162,24 @@ class BackDrops:
                 # blit image into each strip
                 for k, (c, item) in enumerate(drop["strips"]):
                     self.blit(c, item, img, self.p)
-                    c.coords(item, -k * 2 * self.p, 0)
+                    c.coords(item, -k * self.p, 0)
                 drop["key"] = key
-            # update each strip
+            # The drop shows only where every strip is open, so cards cut it flat at their top
+            # or bottom and never slice it lengthwise; one too wide for a gap hides behind the cards.
+            a, b = top, top + H
+            for k in range(len(drop["strips"])):
+                run = self._run(left + k * self.p + self.p // 2, a, b)
+                if run is None:
+                    a = b
+                    break
+                a, b = run
             for k, (c, item) in enumerate(drop["strips"]):
-                sx = (left + k * 2 * self.p) // (2 * self.p) * 2 * self.p + self.p  # on a fixed grid, so scans are shared
-                intervals = self._column(sx)
-                best_overlap = 0
-                best_interval = None
-                for a, b in intervals:
-                    overlap = min(b, top + H) - max(a, top)
-                    if overlap > best_overlap:
-                        best_overlap = overlap
-                        best_interval = (a, b)
-                if best_interval is None:
+                if b - a < 3 * self.p:
                     c.place(x=-50, y=-50, width=1, height=1)
                     continue
-                a, b = best_interval
-                v0 = max(top, a)
-                v1 = min(top + H, b)
-                if v1 - v0 < 3 * self.p:
-                    c.place(x=-50, y=-50, width=1, height=1)
-                else:
-                    c.place(x=left + k * 2 * self.p, y=v0,
-                            width=2 * self.p, height=v1 - v0)
-                    c.coords(item, -k * 2 * self.p, top - v0)
-                    tkinter.Misc.lift(c)
+                c.place(x=left + k * self.p, y=a, width=self.p, height=b - a)
+                c.coords(item, -k * self.p, top - a)
+                tkinter.Misc.lift(c)
             if top > self.floor():
                 for c, _ in drop["strips"]:
                     c.destroy()
@@ -176,6 +187,11 @@ class BackDrops:
                 drops_to_remove.append(drop)
         for drop in drops_to_remove:
             self.drops.remove(drop)
+        # drop old point cache entries
+        if self.frame % 100 == 0:
+            for key in list(self._pts.keys()):
+                if self.frame - self._pts[key][0] > 40:
+                    del self._pts[key]
 
     def clear(self):
         for drop in self.drops:
