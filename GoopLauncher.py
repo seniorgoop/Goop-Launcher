@@ -940,6 +940,9 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
     def switch_view(self, name, section=None):
         if name in self.SETUP_SECTION_ALIASES:
             name, section = "🧰 Setup", section or self.SETUP_SECTION_ALIASES[name]
+        if name in ("🏠 Dashboard", "🌐 Port Status") and not self.is_gta_active():
+            # Ports (and PortWatch) are only for GTA VI: these pages always bring GTA VI into focus.
+            self.switch_active_game(self.GTA_ID)
         if name == "🧰 Setup" and hasattr(self, "setup_sections"):
             self.show_setup_section(section or self._setup_section or ("game" if not self.setup_complete else "playing"))
         for btn_name, btn in self.nav_buttons.items():

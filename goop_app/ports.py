@@ -47,7 +47,7 @@ class PortsPage:
         header.grid(row=0, column=0, sticky="ew", padx=(0, 17), pady=(2, 16))
         header.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
-            header, text="Port status", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"),
+            header, text="GTA VI port status", font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"),
             text_color=TEXT, anchor="w"
         ).grid(row=0, column=0, sticky="w")
         ctk.CTkLabel(

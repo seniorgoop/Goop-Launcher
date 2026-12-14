@@ -260,7 +260,7 @@ class PlayPage:
         ctk.CTkLabel(handy, text="Next up", text_color=TEXT, anchor="w",
                      font=ctk.CTkFont(family=UI_FONT, size=16, weight="bold")).grid(row=0, column=0, sticky="w", pady=(0, 8))
         # GTA VI's ports live here rather than in a main tab, since they're only about this game.
-        ctk.CTkButton(handy, text="Port status  ›", width=10, height=26, fg_color="transparent", hover_color=HOVER_BG,
+        ctk.CTkButton(handy, text="GTA VI port status  ›", width=10, height=26, fg_color="transparent", hover_color=HOVER_BG,
                       text_color=ACCENT, font=(UI_FONT, 12, "bold"),
                       command=lambda: self.switch_view("🌐 Port Status")).grid(row=0, column=0, sticky="e", pady=(0, 8))
         if not hasattr(self, "_icon_zoom"):
