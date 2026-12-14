@@ -147,6 +147,16 @@ class BackDrops:
     def tick(self, dt):
         self.frame += 1
         drops_to_remove = []
+        for d in list(self.drops):  # drops that catch up with each other merge (two layered drops look cut)
+            for e in self.drops:
+                if e is not d and abs(e["x"] - d["x"]) < max(d["r"], e["r"]) and 0 <= e["y"] - d["y"] < (d["r"] + e["r"]) * 2.6:
+                    e["r0"] = min(3.2, (e["r0"] ** 2 + d["r0"] ** 2) ** 0.5)
+                    e["vy"] = max(e["vy"], d["vy"])
+                    for c, _, _ in d["strips"]:
+                        c.destroy()
+                        self._mine.discard(c)
+                    self.drops.remove(d)
+                    break
         for drop in list(self.drops):
             vy = min(4.0, drop["vy"] + 0.14 * dt)
             y = drop["y"] + vy * dt
