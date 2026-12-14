@@ -56,8 +56,12 @@ class GooPal(tkinter.Canvas):
         self.step()
         self.render()
 
+    def _cx(self):
+        """Where he stands, in cells (the middle; the Library yard moves him around)."""
+        return self._cols / 2
+
     def _on_motion(self, event):
-        cx, cy = self._cols * self.CELL / 2, self._rows * self.CELL * 0.55
+        cx, cy = self._cx() * self.CELL, self._rows * self.CELL * 0.55
         self._look_target = [max(-1.0, min(1.0, (event.x - cx) / 60)), max(-1.0, min(1.0, (event.y - cy) / 50))]
         # The pointer is getting close: he narrows his eyes and watches it.
         self._wary = math.hypot(event.x - cx, event.y - cy) < 48
@@ -117,7 +121,7 @@ class GooPal(tkinter.Canvas):
         self.rage = self.poke_streak = 0
         self._boom, self._sulk, self._angry, self._smug, self._wince = self.GONE_TICKS, 0, 0, 0, 0
         self._squash = self._squash_v = self._hop = self._hop_v = 0.0
-        cx, cy = self._cols / 2, self._rows - 12
+        cx, cy = self._cx(), self._rows - 12
         rng = self._rng
         self._drops = [{"x": cx + rng.uniform(-6, 6), "y": cy + rng.uniform(-6, 4),
                         "vx": rng.uniform(-1.6, 1.6), "vy": rng.uniform(-2.6, -0.6), "r": rng.choice((0, 1, 1))}
@@ -198,7 +202,7 @@ class GooPal(tkinter.Canvas):
     def render(self):
         """Draw a frame, but only when something visible changed. Shapes are snapped to
         half cells and cached, so a resting buddy costs next to nothing."""
-        cols, rows, t = self._cols, self._rows, self._t
+        rows, t = self._rows, self._t
         q = lambda v: round(v * 2) / 2
         floor = rows - 3.0
         if self.gone:  # blown up: a flat puddle and flying bits of goo
@@ -206,7 +210,7 @@ class GooPal(tkinter.Canvas):
             if key == getattr(self, "_shown_key", None):
                 return
             self._shown_key = key
-            frame = self._paint_body(0.5, 0.5, q(cols / 2), q(floor - 1.0), q(floor - 2.0), q(9.0), floor)
+            frame = self._paint_body(0.5, 0.5, q(self._cx()), q(floor - 1.0), q(floor - 2.0), q(9.0), floor)
             draw, goo = ImageDraw.Draw(frame), _rgb_tuple(getattr(self, "_tint", ACCENT))
             for d in self._drops:
                 x, y, r = round(d["x"]), round(d["y"]), d["r"]
@@ -226,7 +230,7 @@ class GooPal(tkinter.Canvas):
             grow = 1 - reform / self.REFORM_TICKS
             h, w = q(max(0.5, h * grow)), q(w * (0.6 + 0.4 * grow))
         sway = math.sin(t * 0.35) * 2.2 if self.mood == "busy" else 0.0
-        cx, bottom = q(cols / 2 + sway), q(floor - 1.0 - self._hop)
+        cx, bottom = q(self._cx() + sway), q(floor - 1.0 - self._hop)
         top = bottom - 2 * h
         # His puddle stays put: same size while he sits, breathes, wobbles or jumps (it's goo,
         # not a shadow). It only spreads when he lands on it or gets squished into it.
@@ -262,7 +266,8 @@ class GooPal(tkinter.Canvas):
             pool_cel = self._pool_cel = GooCel(_blend(ACCENT, BLACK, 0.35), BLACK)
         # The puddle: its own shape and shade, so it reads as a puddle, not part of him.
         pool, pool_draw = pool_cel.canvas((cols, rows))
-        pool_draw.ellipse(((cols / 2 - reach) * ss, (floor - 2.4) * ss, (cols / 2 + reach) * ss, (floor + 1.6) * ss),
+        px = self._cx()
+        pool_draw.ellipse(((px - reach) * ss, (floor - 2.4) * ss, (px + reach) * ss, (floor + 1.6) * ss),
                           fill=255)
         ground = pool_cel.shade(pool, self._backdrop, blur=0.5)
         # His body: a dome on a slightly flared base; its top leans with the wobble.

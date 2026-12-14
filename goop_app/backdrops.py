@@ -37,6 +37,7 @@ class BackDrops:
         self._pts = {}              # cached point scans
         self._bgrgb = tuple(v >> 8 for v in root.winfo_rgb(bg))
         self._ext = {}              # painted rows per column of each rendered drop
+        self.catchers = []          # widgets with catch_drop(x, r, vy) (the Library yard): drops land in them
 
     def _render(self, r, stretch):
         key = (round(r, 2), round(stretch, 1))
@@ -156,6 +157,23 @@ class BackDrops:
                 b -= 1
         return (a, b)
 
+    def _hand_over(self, drop, y, vy):
+        """A drop reaching a catcher (opaque, so the drop would just vanish behind it) is drawn on by the catcher itself."""
+        scale = self.res * self.p
+        sx, bottom = drop["x"] * scale, self.oy + (y + drop["r"]) * scale
+        for w in self.catchers:
+            try:
+                if not w.winfo_ismapped():
+                    continue
+                x0 = w.winfo_rootx() - self.root.winfo_rootx()
+                y0 = w.winfo_rooty() - self.root.winfo_rooty()
+                if bottom >= y0 and x0 <= sx < x0 + w.winfo_width():
+                    drop["caught"] = True
+                    w.catch_drop(sx - x0, drop["r"] * scale, vy * scale)
+                    return
+            except tkinter.TclError:
+                continue
+
     def invalidate(self, _event=None):
         self._pts.clear()
 
@@ -183,6 +201,8 @@ class BackDrops:
             drop["r"] += (max(1.7, drop["r0"] * 0.85) - drop["r"]) * 0.12  # big enough to show its teardrop point
             stretch = 1 + min(vy, 2.6) * 0.12  # stays round, about the size of the bulb it came from
             drop["stretch"] = stretch  # the bar draws the top part with the same shape
+            if not drop.get("caught"):
+                self._hand_over(drop, y, vy)
             img, cx, cy = self._render(drop["r"], stretch)
             left = round(drop["x"] * self.res - cx) * self.p
             top = round(self.oy + (y * self.res - cy) * self.p)

@@ -37,7 +37,8 @@ from goop_app.system import IS_LINUX, IS_WINDOWS, new_group_kwargs, open_path
 from goop_app.system import create_windows_shortcut, windowless_python
 from goop_app.common import APP_ROOT, GOOP_SCRIPT
 from goop_app import library
-from goop_app.goo import cover_goo_frames
+from goop_app.goo import ANIM_DT, cover_goo_frames
+from goop_app.pal_yard import YardPal
 
 
 class LibraryPage:
@@ -123,6 +124,15 @@ class LibraryPage:
         self.library_grid.grid(row=2, column=0, sticky="nsew")
         # add="+": the scrollable frame keeps its own <Configure> handler for the scroll area.
         view.bind("<Configure>", self._library_resized, add="+")
+
+        # The slime buddy's yard along the bottom of the page (switch_view places it).
+        self.library_yard, self._yard_after = None, None
+        if Image is not None:
+            self.library_yard = YardPal(self.content_area, BLACK)
+            if getattr(self, "_slime_topbar", False):
+                self.topbar.catchers.append(self.library_yard)  # drips from the top bar land in his yard
+            ctk.CTkFrame(view, fg_color="transparent", width=1,
+                         height=self.library_yard.winfo_reqheight()).grid(row=3, column=0)  # room to scroll past him
 
         self.refresh_library()
         self.after(1500, self.find_store_games)  # quietly bring in new Steam, Epic and GOG games
@@ -324,6 +334,19 @@ class LibraryPage:
         game[key] = not game.get(key)
         self._save_library()
         self.refresh_library()  # also redraws the game page
+
+    def _yard_tick(self):
+        """Animate the yard buddy only while the Library is on screen."""
+        if self._yard_after is not None or self.library_yard is None:
+            return
+        def tick():
+            self._yard_after = None
+            if not self._in_view(self.LIBRARY_VIEW):
+                return
+            self.library_yard.step(ANIM_DT)
+            self.library_yard.render()
+            self._yard_after = self.after(self.HERO_FRAME_MS, tick)
+        self._yard_after = self.after(self.HERO_FRAME_MS, tick)
 
     def _show_shortcut_menu(self, game, button):
         """Shortcut ▾ on the game page: add or remove it on the desktop and in the app menu."""

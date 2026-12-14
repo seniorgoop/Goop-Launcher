@@ -742,6 +742,8 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
             self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
         if getattr(self, "slime_ceiling", None) is not None and self._ceiling_after is None and self._ceiling_shown():
             self._ceiling_after = self.after(self.CEILING_FRAME_MS, self._ceiling_tick)
+        if getattr(self, "library_yard", None) is not None:
+            self._yard_tick()
 
     CEILING_FRAME_MS = 50   # 20 fps; the physics step by ANIM_DT
 
@@ -992,6 +994,12 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
             else:
                 self._pal_spot.place_forget()
             self._place_pal_bubble()
+        if getattr(self, "library_yard", None) is not None:  # the yard buddy lives on the Library page
+            if name == self.LIBRARY_VIEW:
+                self.library_yard.place(relx=0, rely=1.0, relwidth=1.0, anchor="sw")
+                tkinter.Misc.tkraise(self.library_yard)
+            else:
+                self.library_yard.place_forget()
         self._resume_animations()
         if name in ("🧰 Setup", "🏠 Dashboard") and hasattr(self, "shader_stats") \
                 and time.monotonic() - getattr(self, "_shader_measured_at", -1e9) > 120:
