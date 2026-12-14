@@ -142,10 +142,6 @@ class LibraryPage:
                 filter_row, variable=var, values=values, width=width, height=34, fg_color=INPUT_BG,
                 button_color=SURFACE_2, command=lambda _v: (self.refresh_library(), self.save_config()),
             ).pack(side="left", padx=(10, 0))
-        ctk.CTkButton(
-            filter_row, text="📺 Big screen", width=130, height=34, fg_color=SURFACE_2, text_color=TEXT,
-            hover_color=HOVER_BG, command=self.open_big_screen,
-        ).pack(side="left", padx=(10, 0))
 
         # Sync games: its own section, one button that scans every store
         sync = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=CARD_BORDER)
@@ -167,7 +163,7 @@ class LibraryPage:
 
         self._sync_label = ctk.CTkLabel(
             sync,
-            text="Scans Steam, Epic and GOG: adds games you installed, drops ones you uninstalled and shows the ones you own.",
+            text="Goop syncs your Steam, Epic and GOG games by itself: games you install show up, ones you uninstall go grey.",
             font=(UI_FONT, 12),
             text_color=TEXT_MUTED,
             anchor="w",
@@ -175,18 +171,6 @@ class LibraryPage:
             wraplength=520,
         )
         self._sync_label.grid(row=0, column=1, sticky="w")
-
-        sync_store_btn = ctk.CTkButton(
-            sync,
-            text="Store logins",
-            width=120,
-            height=34,
-            fg_color=SURFACE_2,
-            text_color=TEXT,
-            hover_color=HOVER_BG,
-            command=self.show_store,
-        )
-        sync_store_btn.grid(row=0, column=2, padx=(8, 14))
 
         # Grid
         self.library_grid = ctk.CTkFrame(view, fg_color="transparent")
@@ -196,18 +180,15 @@ class LibraryPage:
 
         self._library_owned = _load_owned_cache()  # last known owned games, shown at once
         self.refresh_library()
-        self.after(1500, self.find_store_games)  # quietly bring in new Steam, Epic and GOG games
-        self.after(300, self._fetch_owned_games)  # refresh owned but not installed Epic/GOG games
+        self._start_auto_sync()  # installed games in, uninstalled out, owned as grey tiles; every minute
         if any(g.get("steam_appid") and not g.get("install_dir") for g in self.library_games):
             self.after(3000, self._fill_steam_folders)
 
     def sync_games(self):
-        """Scan every store again: installed games in, uninstalled ones out, owned ones as grey tiles."""
+        """Sync right now, with a summary (Goop also syncs by itself, see _auto_sync)."""
+        self._sync_last_scan = self._sync_last_owned = time.time()
         self.find_store_games(quiet=False)
         self._fetch_owned_games()
-        if getattr(self, "_sync_label", None) is not None and self._sync_label.winfo_exists():
-            self._sync_label.configure(
-                text=f"Synced at {datetime.now():%H:%M}. Games you install or uninstall show up here after a sync.")
 
     def _uninstall_library_game(self, game):
         """Uninstall or remove a game from the library."""
@@ -249,6 +230,36 @@ class LibraryPage:
                 self._save_library()
                 self.refresh_library()
                 self.switch_view(self.LIBRARY_VIEW)
+
+    def _start_auto_sync(self):
+        """Keep the Library in step with the stores without anyone pressing Sync."""
+        self._sync_last_scan = 0.0
+        self._sync_last_owned = 0.0
+        self.bind("<FocusIn>", lambda e: self._auto_sync(owned_every=30), add="+")  # back from Steam etc.
+        self.after(1500, self._auto_sync_tick)
+
+    def _auto_sync_tick(self):
+        """Periodic tick that triggers auto sync."""
+        self._auto_sync()
+        self.after(60000, self._auto_sync_tick)
+
+    def _auto_sync(self, force=False, owned_every=300):
+        """Synchronize installed and owned games, optionally forcing a refresh."""
+        now = time.time()
+        if not force and now - self._sync_last_scan < 20:
+            return
+        self._sync_last_scan = now
+        self.find_store_games(quiet=True)
+
+        if force or now - self._sync_last_owned > owned_every:
+            self._sync_last_owned = now
+            self._fetch_owned_games()
+
+        if getattr(self, "_sync_label", None) is not None and self._sync_label.winfo_exists():
+            self._sync_label.configure(
+                text=f"Goop syncs your Steam, Epic and GOG games by itself (last {datetime.now():%H:%M}). "
+                     f"Press Sync games to do it right now."
+            )
 
     def _fill_steam_folders(self):
         """Steam games added by Goop 2.0.0 lack their folder (Mods and Saves need it): look it up quietly."""
@@ -1654,7 +1665,8 @@ class LibraryPage:
 
     def find_steam_games(self, quiet=False, on_done=None):
         """Add every installed Steam game that isn't in the library yet (they start through Steam)."""
-        self.log("🔎 Looking for Steam games…")
+        if not quiet:
+            self.log("🔎 Looking for Steam games…")
         def worker():
             found = library.scan_steam()
             covers = {g["appid"]: library.steam_cover(g["appid"]) for g in found}
@@ -1707,7 +1719,8 @@ class LibraryPage:
 
     def find_epic_games(self, quiet=False, on_done=None):
         """Add every installed Epic game that isn't in the library yet (they start through Epic)."""
-        self.log("🔎 Looking for Epic games…")
+        if not quiet:
+            self.log("🔎 Looking for Epic games…")
         def worker():
             found = library.scan_epic()
             urls = library.epic_cover_urls()
@@ -1765,7 +1778,8 @@ class LibraryPage:
 
     def find_gog_games(self, quiet=False, on_done=None):
         """Add every installed GOG game that isn't in the library yet (they start through Heroic or GOG Galaxy)."""
-        self.log("🔎 Looking for GOG games…")
+        if not quiet:
+            self.log("🔎 Looking for GOG games…")
         def worker():
             found = library.scan_gog()
             covers = {}

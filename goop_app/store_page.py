@@ -57,7 +57,7 @@ class StorePage:
     _store_job = None  # app id being installed (from this page or a Library tile)
     _store_cancel = False
     _store_percent = ""
-    _store_kind = "epic"  # store shown on the Store logins page
+    _store_kind = "epic"  # store shown on the Epic & GOG logins page
 
     def _store_k(self, kind=None):
         return STORE_KINDS[kind or self._store_kind]
@@ -69,7 +69,7 @@ class StorePage:
                           hover_color=ACCENT_HOVER if on else HOVER_BG)
 
     def _store_pick(self, label):
-        """Epic/GOG switch on the Store logins page."""
+        """Epic/GOG switch on the Epic & GOG logins page."""
         kind = "gog" if label == "GOG" else "epic"
         if kind == self._store_kind:
             return
@@ -97,21 +97,21 @@ class StorePage:
         # ‹ Library button
         lib_btn = ctk.CTkButton(
             view,
-            text="‹  Library",
+            text="‹  Settings",
             fg_color="transparent",
             text_color=TEXT_MUTED,
             hover_color=HOVER_BG,
             width=100,
             height=30,
             anchor="w",
-            command=lambda: self.switch_view(self.LIBRARY_VIEW),
+            command=lambda: self.switch_view("🧰 Setup", "launch"),
         )
         lib_btn.grid(row=0, column=0, sticky="w", padx=10, pady=10)
 
         # Title
         title_lbl = ctk.CTkLabel(
             view,
-            text="Store logins",
+            text="Epic & GOG logins",
             font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"),
             text_color=TEXT,
         )

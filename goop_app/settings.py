@@ -372,6 +372,11 @@ class SettingsAndLog:
             padx=15,
             pady=(4, 14),
         )
+        ctk.CTkLabel(card, text="Epic and GOG: log in so the games you own show up in the Library, and pick where they install.",
+                     font=(UI_FONT, 12), text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=620,
+                     ).grid(row=4, column=0, padx=15, pady=(0, 14), sticky="w")
+        ctk.CTkButton(card, text="Epic & GOG logins", width=170, height=34, fg_color=SURFACE_2, text_color=TEXT,
+                      hover_color=HOVER_BG, command=self.show_store).grid(row=4, column=1, padx=15, pady=(0, 14))
         self._build_github_login(card)
         return card
 

@@ -38,10 +38,10 @@ class SlimeTopBar(tkinter.Canvas):
     """tabs: [(view name, label)] on the left; right: (view name, label) at the right edge.
     on_click(view name) opens a tab; floor() is the y where falling drops go behind (the status bar)."""
 
-    def __init__(self, app, tabs, right, logo, on_click, floor):
+    def __init__(self, app, tabs, right, logo, on_click, floor, on_tv=None):
         self.app, self.tabs, self.right = app, list(tabs), right
         self.all_tabs = self.tabs + [right]
-        self.on_click, self.floor = on_click, floor
+        self.on_click, self.floor, self.on_tv = on_click, floor, on_tv
         self.s = ctk.ScalingTracker.get_widget_scaling(app)
         super().__init__(app, height=round(96 * self.s), bg=BLACK, highlightthickness=0, borderwidth=0)
         self.accent, self.black = ACCENT, BLACK
@@ -61,7 +61,7 @@ class SlimeTopBar(tkinter.Canvas):
         for name, label in self.all_tabs:
             self.labels[name] = self.create_text(0, 0, text=label, font=self.font, fill=self.color(name))
         self.bind("<Motion>", self.on_motion)
-        self.bind("<Leave>", lambda e: self.set_hover(None))
+        self.bind("<Leave>", lambda e: (self._tv_set_hover(False), self.set_hover(None)))
         self.bind("<Button-1>", self._on_press)
         self.bind("<Configure>", self._on_configure)
         for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<ButtonRelease-1>", "<KeyRelease>"):  # the page may have moved
@@ -106,12 +106,14 @@ class SlimeTopBar(tkinter.Canvas):
         for d in self.goo.drips:  # thin drips with small bulbs; no wide lumps
             d["w"] *= 0.68
         self.goo.drips = [d for d in self.goo.drips
-                          if not d["lump"] and d["x"] > 90 * s / self.c and all(abs(d["x"] - x / self.c) > hw for x, _ in self.pos.values())]
+                          if not d["lump"] and d["x"] > 90 * s / self.c and all(abs(d["x"] - x / self.c) > hw for x, _ in self.pos.values())
+                          and abs(d["x"] - (self.pos[self.right[0]][0] - self.even / 2 - 46 * s) / self.c) > 30 * s / self.c]
         self.label_y = (2.6 * self.res + 36 * s / p / 2 + 1) * p
         for name, it in self.labels.items():
             self.coords(it, self.pos[name][0], self.label_y)
         if self.logo_item is not None:
             self.coords(self.logo_item, round(24 * s) + self.logo.width() // 2, round(52 * s))
+        self._draw_tv()
         if self.back is not None:
             self.back.clear()
         self.back = None  # made again on the next frame, with the new pixel size
@@ -120,6 +122,68 @@ class SlimeTopBar(tkinter.Canvas):
         self.frame()
 
     # ---------- tabs ----------
+    def _draw_tv(self):
+        """The big screen button: a pixel TV left of the Settings lobe."""
+        self.delete("tv")
+        if not self.W or not getattr(self, "on_tv", None):
+            return
+        TV = [
+            "..#...#...",
+            "...#.#....",
+            "....#.....",
+            "##########",
+            "#........#",
+            "#........#",
+            "#........#",
+            "#........#",
+            "##########",
+            ".#......#."
+        ]
+        px = max(2, round(3 * self.s))
+        centre_x = self.pos[self.right[0]][0] - self.even / 2 - round(46 * self.s)
+        centre_y = self.label_y
+        x0 = centre_x - 5 * px
+        y0 = centre_y - 5 * px
+        colour = "#ffffff" if getattr(self, "tv_hover", False) else self.accent
+        for j, row in enumerate(TV):
+            for i, ch in enumerate(row):
+                if ch == "#":
+                    self.create_rectangle(
+                        x0 + i * px,
+                        y0 + j * px,
+                        x0 + (i + 1) * px,
+                        y0 + (j + 1) * px,
+                        fill=colour,
+                        width=0,
+                        tags=("tv",)
+                    )
+        hit_x0 = x0 - 6 * self.s
+        hit_y0 = y0 - 6 * self.s
+        hit_x1 = x0 + 10 * px + 6 * self.s
+        hit_y1 = y0 + 10 * px + 6 * self.s
+        self.create_rectangle(
+            hit_x0,
+            hit_y0,
+            hit_x1,
+            hit_y1,
+            fill="",
+            outline="",
+            tags=("tv", "tvhit")
+        )
+        self.tv_box = (hit_x0, hit_y0, hit_x1, hit_y1)
+
+    def _tv_at(self, x, y):
+        """Check if coordinates are inside TV hitbox."""
+        return bool(getattr(self, "tv_box", None)) and \
+               self.tv_box[0] <= x <= self.tv_box[2] and \
+               self.tv_box[1] <= y <= self.tv_box[3]
+
+    def _tv_set_hover(self, on):
+        """Set hover state for TV icon."""
+        if on != getattr(self, "tv_hover", False):
+            self.tv_hover = on
+            self._draw_tv()
+
     def color(self, name):
         return self.black if name == self.active else "#%02x%02x%02x" % tuple(G._mix_rgb(self.accent, self.black, 0.62))
 
@@ -142,9 +206,13 @@ class SlimeTopBar(tkinter.Canvas):
         return None
 
     def on_motion(self, e):
+        self._tv_set_hover(self._tv_at(e.x, e.y))
         self.set_hover(self.tab_at(e.x) if self.W and e.y < self.label_y + 24 * self.s else None)
 
     def _on_press(self, e):
+        if self._tv_at(e.x, e.y):
+            self.on_tv()
+            return
         name = self.tab_at(e.x) if self.W and e.y < self.label_y + 24 * self.s else None
         if name is not None:
             self.on_click(name)
@@ -154,7 +222,7 @@ class SlimeTopBar(tkinter.Canvas):
             self.st[name]["w_v"] = self.st[name].get("w_v", 0) - 0.06
             self.goo.kick(self.pos[name][0] / self.c, 0.5)
         self.hover = name
-        self.configure(cursor="hand2" if name else "")
+        self.configure(cursor="hand2" if name or getattr(self, "tv_hover", False) else "")
 
     def set_active(self, name):
         if name not in self.st or name == self.active:

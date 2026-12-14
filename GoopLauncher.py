@@ -179,7 +179,8 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
             self.topbar = SlimeTopBar(
                 self, nav_items, ("🧰 Setup", "Settings"), self._topbar_logo if self._apply_logo(None) else None,
                 on_click=lambda name: self._open_settings_with_splash(name) if name == "🧰 Setup" else self.switch_view(name),
-                floor=lambda: self.content_area.winfo_y() + self.content_area.winfo_height())
+                floor=lambda: self.content_area.winfo_y() + self.content_area.winfo_height(),
+                on_tv=self.open_big_screen)
             self.topbar.grid(row=0, column=0, sticky="ew")
             self.slime_ceiling = self.topbar  # animated by _ceiling_tick
         else:
@@ -348,6 +349,10 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
 
         utility = ctk.CTkFrame(self.topbar, fg_color="transparent")
         utility.grid(row=0, column=3, padx=(10, 22), pady=12, sticky="e")
+        ctk.CTkButton(  # big screen mode
+            utility, text="📺", width=40, height=36, corner_radius=10, fg_color="transparent",
+            text_color=TEXT_MUTED, hover_color=CARD_BG, command=self.open_big_screen,
+        ).pack(side="left")
         # One button: "Setup" until the first run is finished, "Settings" afterwards (same page).
         for view_name, label in (("🧰 Setup", "Settings"),):
             btn = ctk.CTkButton(
