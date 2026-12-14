@@ -465,7 +465,7 @@ if sys.platform.startswith("linux"):
 # light/dark switch 33 times a second.
 ctk.AppearanceModeTracker.update_loop_interval = 60_000
 
-GOOP_VERSION = "2.4.0"
+GOOP_VERSION = "2.5.0"
 
 # Brand logo (window icon + top bar badge). goop_logo_{40,80,256}.png sit next to it.
 LOGO_FILE = os.path.join(APP_ROOT, "assets", "goop_logo.png")
