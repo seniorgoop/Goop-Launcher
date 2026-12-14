@@ -1,4 +1,5 @@
 """Fast checks of Goop's number crunching and parsing. Run: python3 tests/test_logic.py"""
+import json
 import os
 import shutil
 import sys
@@ -1410,6 +1411,64 @@ class CloudSavesTests(unittest.TestCase):
             self.assertEqual(result2['machine'], real_machine)
             self.assertIn('zip', result2)
             self.assertTrue(os.path.exists(result2['zip']))
+
+
+class TestScanItch(unittest.TestCase):
+    def test_scan_itch(self):
+        with tempfile.TemporaryDirectory() as home:
+            import sqlite3
+            db_dir = os.path.join(home, ".config", "itch", "db")
+            os.makedirs(db_dir, exist_ok=True)
+            db_path = os.path.join(db_dir, "butler.db")
+            conn = sqlite3.connect(db_path)
+            cur = conn.cursor()
+            cur.execute(
+                "CREATE TABLE caves(id TEXT, game_id INT, verdict TEXT, install_folder_name TEXT, custom_install_folder TEXT, install_location_id TEXT)"
+            )
+            cur.execute(
+                "CREATE TABLE games(id INT, title TEXT, cover_url TEXT, still_cover_url TEXT, classification TEXT)"
+            )
+            cur.execute(
+                "CREATE TABLE install_locations(id TEXT, path TEXT)"
+            )
+            cur.execute(
+                "INSERT INTO caves VALUES (?, ?, ?, ?, ?, ?)",
+                ("c1", 1, json.dumps({"candidates": [{"path": "Cool.exe", "flavor": "windows"}, {"path": "run.sh", "flavor": "linux"}]}), "cool", "", "L"),
+            )
+            cur.execute(
+                "INSERT INTO caves VALUES (?, ?, ?, ?, ?, ?)",
+                ("c2", 2, json.dumps({"candidates": [{"path": "Cool.exe", "flavor": "windows"}, {"path": "run.sh", "flavor": "linux"}]}), "cool", "", "L"),
+            )
+            cur.execute(
+                "INSERT INTO games VALUES (?, ?, ?, ?, ?)",
+                (1, "Cool Game", "http://x/c.png", "", "game"),
+            )
+            cur.execute(
+                "INSERT INTO games VALUES (?, ?, ?, ?, ?)",
+                (2, "Pack", "", "", "assets"),
+            )
+            cur.execute(
+                "INSERT INTO install_locations VALUES (?, ?)",
+                ("L", os.path.join(home, "games")),
+            )
+            conn.commit()
+            conn.close()
+
+            app_dir = os.path.join(home, "games", "apps", "cool")
+            os.makedirs(app_dir, exist_ok=True)
+            open(os.path.join(app_dir, "Cool.exe"), "w").close()
+            open(os.path.join(app_dir, "run.sh"), "w").close()
+
+            with mock.patch("goop_app.library.IS_WINDOWS", False), mock.patch.dict(
+                os.environ, {"HOME": home}
+            ):
+                results = library.scan_itch()
+                self.assertEqual(len(results), 1)
+                res = results[0]
+                self.assertEqual(res["cave"], "c1")
+                self.assertEqual(res["name"], "Cool Game")
+                self.assertTrue(res["exe"].endswith("run.sh"))
+                self.assertEqual(res["cover_url"], "http://x/c.png")
 
 
 if __name__ == "__main__":

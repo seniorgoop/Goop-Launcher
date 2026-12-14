@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  A game library for all your games (your own, plus your Steam, Epic and GOG games), with built-in support for GTA VI PC ports. Goop sets up the port, starts the game (through Proton on Linux), and helps you keep it running smoothly.
+  A game library for all your games (your own, plus your Steam, Epic, GOG and itch.io games), with built-in support for GTA VI PC ports. Goop sets up the port, starts the game (through Proton on Linux), and helps you keep it running smoothly.
 </p>
 
 <p align="center">

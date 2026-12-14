@@ -70,7 +70,7 @@ def _save_owned_cache(owned) -> None:
 class LibraryPage:
     TILE_W = 180
     COVER_H = 240
-    LIBRARY_SHOW = ["All games", "Favorites", "Steam", "Epic", "GOG", "Other", "Hidden"]
+    LIBRARY_SHOW = ["All games", "Favorites", "Steam", "Epic", "GOG", "itch.io", "Other", "Hidden"]
     LIBRARY_SORT = ["Recently played", "Name", "Play time", "Recently added"]
     LIBRARY_VIEW = "📚 Library"
     DETAIL_VIEW = "🎮 Game"  # one game's page (no tab of its own)
@@ -165,7 +165,7 @@ class LibraryPage:
 
         self._sync_label = ctk.CTkLabel(
             sync,
-            text="Goop syncs your Steam, Epic and GOG games by itself: games you install show up, ones you uninstall go grey.",
+            text="Goop syncs your Steam, Epic, GOG and itch.io games by itself: games you install show up, ones you uninstall go grey.",
             font=(UI_FONT, 12),
             text_color=TEXT_MUTED,
             anchor="w",
@@ -262,7 +262,7 @@ class LibraryPage:
 
         if getattr(self, "_sync_label", None) is not None and self._sync_label.winfo_exists():
             self._sync_label.configure(
-                text=f"Goop syncs your Steam, Epic and GOG games by itself (last {datetime.now():%H:%M}). "
+                text=f"Goop syncs your Steam, Epic, GOG and itch.io games by itself (last {datetime.now():%H:%M}). "
                      f"Press Sync games to do it right now."
             )
 
@@ -370,7 +370,7 @@ class LibraryPage:
         if not self.library_games:
             no_games_lbl = ctk.CTkLabel(
                 self.library_grid,
-                text="Click + to add a game. Goop brings in your Steam, Epic and GOG games by itself.",
+                text="Click + to add a game. Goop brings in your Steam, Epic, GOG and itch.io games by itself.",
                 font=(UI_FONT, 13),
                 text_color=TEXT_MUTED,
             )
@@ -2078,12 +2078,86 @@ class LibraryPage:
                 on_done(added)
         threading.Thread(target=worker, daemon=True).start()
 
+    def find_itch_games(self, quiet=False, on_done=None):
+        """Add every installed itch.io game that isn't in the library yet (Goop starts them from their folder)."""
+        if not quiet:
+            self.log("🔎 Looking for itch.io games…")
+        def worker():
+            found = library.scan_itch()
+            covers = {}
+            for f in found:
+                url = f.get("cover_url")
+                if url:
+                    covers[f["cave"]] = library.download_cover(
+                        url,
+                        f"itch-{library.safe_slug(f['name'])}-{library.safe_slug(f['cave'])}"
+                    )
+            self._ui_call(lambda: done(found, covers))
+        def done(found, covers):
+            dialog = (lambda *a: None) if quiet else self._goop_dialog
+            known = {g.get("itch_cave") for g in self.library_games}
+            added = 0
+            for f in found:
+                if f["cave"] not in known:
+                    game = library.new_game(f["name"], f["exe"])
+                    game["itch_cave"] = f["cave"]
+                    game["install_dir"] = f["install_dir"]
+                    game["cover"] = covers.get(f["cave"], "")
+                    self.library_games.append(game)
+                    added += 1
+            # refresh exe and install_dir of known itch games
+            found_map = {f["cave"]: f for f in found}
+            added_cover = False
+            for g in self.library_games:
+                if g.get("itch_cave") in found_map:
+                    g["install_dir"] = found_map[g["itch_cave"]]["install_dir"]
+                    g["exe"] = found_map[g["itch_cave"]]["exe"]
+                    old = os.path.basename(g.get("cover") or "")
+                    if not old and covers.get(g["itch_cave"]):
+                        g["cover"] = covers[g["itch_cave"]]
+                        added_cover = True
+            # uninstalled in the itch app: its program is gone, so it leaves the library
+            gone = [g for g in self.library_games if g.get("itch_cave") and g["itch_cave"] not in found_map
+                    and not os.path.isfile(g.get("exe") or "")]
+            for g in gone:
+                self.library_games.remove(g)
+            if gone:
+                self._save_library()
+                added_cover = True
+            if found:
+                self._save_library()
+            if added or added_cover:
+                self.refresh_library()
+            if added:
+                games = f"{added} game" + ("s" if added != 1 else "")
+                self.log(f"📚 Added {games} from itch.io.")
+                dialog(
+                    "itch.io games added",
+                    f"Added {games} from itch.io. Goop starts them straight from their folder.",
+                    ("OK",),
+                )
+            elif found:
+                dialog(
+                    "Nothing new",
+                    "All your installed itch.io games are already in the library.",
+                    ("OK",),
+                )
+            else:
+                dialog(
+                    "No itch.io games found",
+                    "Goop couldn't find any games installed with the itch app. Install them there first.",
+                    ("OK",),
+                )
+            if on_done:
+                on_done(added)
+        threading.Thread(target=worker, daemon=True).start()
+
     def find_store_games(self, quiet=True):
-        """Look for Steam, Epic and GOG games together; with quiet=False, one summary when all three are done."""
+        """Look for Steam, Epic, GOG and itch.io games together; with quiet=False, one summary when all are done."""
         if getattr(self, "_store_scan_running", False):
             return
         self._store_scan_running = True
-        results = {"Steam": 0, "Epic": 0, "GOG": 0}
+        results = {"Steam": 0, "Epic": 0, "GOG": 0, "itch.io": 0}
         completed = 0
 
         def make_cb(store):
@@ -2091,7 +2165,7 @@ class LibraryPage:
                 nonlocal completed
                 results[store] = added
                 completed += 1
-                if completed == 3:
+                if completed == len(results):
                     self._store_scan_running = False
                     if not quiet:
                         total = sum(results.values())
@@ -2104,7 +2178,7 @@ class LibraryPage:
                         else:
                             title = "Nothing new"
                             message = (
-                                "Goop found no new Steam, Epic or GOG games on this computer."
+                                "Goop found no new Steam, Epic, GOG or itch.io games on this computer."
                             )
                         self._goop_dialog(title, message, ("OK",))
             return cb
@@ -2112,3 +2186,4 @@ class LibraryPage:
         self.find_steam_games(quiet=True, on_done=make_cb("Steam"))
         self.find_epic_games(quiet=True, on_done=make_cb("Epic"))
         self.find_gog_games(quiet=True, on_done=make_cb("GOG"))
+        self.find_itch_games(quiet=True, on_done=make_cb("itch.io"))

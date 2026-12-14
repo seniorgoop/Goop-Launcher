@@ -128,8 +128,11 @@ def filter_games(games, query="", show="All games", sort="Recently played") -> l
         elif show in STORE_RUNS:
             if hidden or run_with != show:
                 continue
+        elif show == "itch.io":
+            if hidden or not g.get("itch_cave"):
+                continue
         elif show == "Other":
-            if hidden or run_with in STORE_RUNS:
+            if hidden or run_with in STORE_RUNS or g.get("itch_cave"):
                 continue
         elif show == "Hidden":
             if not hidden:
@@ -839,6 +842,126 @@ def scan_gog() -> list:
 
     # Return sorted list
     return sorted(results.values(), key=lambda e: e["name"].lower())
+
+
+def scan_itch() -> list:
+    """
+    Scan the itch.io app's butler database for installed games and return a list of
+    dictionaries containing information about each game. The list is sorted
+    alphabetically by game name (case-insensitive).
+    """
+    db_paths = []
+    if IS_WINDOWS:
+        db_paths.append(
+            os.path.join(os.environ.get("APPDATA", ""), "itch", "db", "butler.db")
+        )
+    else:
+        db_paths.extend(
+            [
+                os.path.expanduser("~/.config/itch/db/butler.db"),
+                os.path.expanduser("~/.var/app/io.itch.itch/config/itch/db/butler.db"),
+            ]
+        )
+
+    results = []
+
+    for db_path in db_paths:
+        if not os.path.isfile(db_path):
+            continue
+
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                # Copy the main database file
+                shutil.copy2(db_path, os.path.join(tmpdir, "butler.db"))
+
+                # Copy WAL and SHM files if they exist
+                for suffix in ("-wal", "-shm"):
+                    wal_path = db_path + suffix
+                    if os.path.isfile(wal_path):
+                        shutil.copy2(wal_path, os.path.join(tmpdir, "butler.db" + suffix))
+
+                import sqlite3
+
+                conn = sqlite3.connect(os.path.join(tmpdir, "butler.db"))
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT c.id, c.verdict, c.install_folder_name, c.custom_install_folder,
+                           l.path, g.title, g.cover_url, g.still_cover_url, g.classification
+                    FROM caves c
+                    LEFT JOIN games g ON g.id = c.game_id
+                    LEFT JOIN install_locations l ON l.id = c.install_location_id
+                    """
+                )
+
+                for row in cursor.fetchall():
+                    cave_id = row[0]
+                    verdict_text = row[1]
+                    install_folder_name = row[2]
+                    custom_install_folder = row[3]
+                    location_path = row[4]
+                    title = row[5]
+                    cover_url = row[6]
+                    still_cover_url = row[7]
+                    classification = row[8]
+
+                    # Skip non-game classifications
+                    if classification and classification.lower() != "game":
+                        continue
+
+                    # Parse verdict JSON
+                    try:
+                        verdict = json.loads(verdict_text) if verdict_text else {}
+                    except Exception:
+                        verdict = {}
+
+                    base_path = verdict.get("basePath")
+                    install_folder = (
+                        base_path
+                        if base_path
+                        else custom_install_folder
+                        if custom_install_folder
+                        else os.path.join(location_path or "", "apps", install_folder_name or "")
+                    )
+
+                    if not os.path.isdir(install_folder):
+                        continue
+
+                    candidates = verdict.get("candidates", [])
+                    preferred_flavors = (
+                        ["windows", "windows-script"] if IS_WINDOWS else ["linux", "script", "windows"]
+                    )
+                    chosen_candidate = None
+                    for flavor in preferred_flavors:
+                        chosen_candidate = next((c for c in candidates if c.get("flavor") == flavor), None)
+                        if chosen_candidate:
+                            break
+
+                    if not chosen_candidate or any(r["cave"] == cave_id for r in results):
+                        continue
+
+                    exe_path = os.path.join(install_folder, chosen_candidate.get("path", ""))
+                    if not os.path.isfile(exe_path):
+                        continue
+
+                    name = title if title else os.path.basename(install_folder)
+                    cover = cover_url or still_cover_url or ""
+
+                    results.append(
+                        {
+                            "cave": cave_id,
+                            "name": name,
+                            "install_dir": install_folder,
+                            "exe": exe_path,
+                            "cover_url": cover,
+                        }
+                    )
+                conn.close()
+        except Exception:
+            # Skip this database if any error occurs
+            continue
+
+    return sorted(results, key=lambda d: d["name"].casefold())
 
 
 def epic_cover_urls() -> dict:
