@@ -19,11 +19,16 @@ RUN_WITH = ("Native", "Proton", "Wine", "Steam", "Epic", "GOG")
 STORE_RUNS = ("Steam", "Epic", "GOG")  # games another launcher starts (no program path of their own)
 
 
+def clean_name(name) -> str:
+    """Drop the trademark signs stores put in titles ("Dark Souls™: Remastered")."""
+    return re.sub(r"\s*[\u2122\u00ae\u00a9]", "", str(name)).strip()
+
+
 def new_game(name, exe="", run_with=None) -> dict:
     """Create a new game dictionary with default values."""
     return {
         "id": uuid.uuid4().hex[:12],
-        "name": name,
+        "name": clean_name(name),
         "exe": exe,
         "args": "",
         "run_with": run_with or guess_run_with(exe),
@@ -90,6 +95,7 @@ def load_library(path=LIBRARY_FILE) -> list:
         for key in game:
             if key in entry:
                 game[key] = entry[key]
+        game["name"] = clean_name(game["name"])
         games.append(game)
     return games
 
