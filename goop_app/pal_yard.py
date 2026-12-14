@@ -34,6 +34,7 @@ class YardPal(GooPal):
         self._peek = 0.0           # looking up at the game card you're pointing at
         self._absorbs = []         # drops sinking into him: dx from his centre, r, t (0 -> 1)
         self._think = 40.0
+        self._nap = 0.0            # how much longer his nap lasts
         self._init_toys()
         super().__init__(master, bg, width=600, height=height, can_explode=True)
         self.bind("<ButtonPress-1>", self._click)
@@ -185,8 +186,8 @@ class YardPal(GooPal):
         """push toys when moving body"""
         hits = []
         for toy in self.toys:
-            if toy["leaving"]:
-                continue
+            if toy["leaving"] or (self._plan == "headbutt" and toy is self._plan_toy):
+                continue  # don't shove away the toy he's going to headbutt
             if abs(toy["x"] - self.x) < body_half + toy["w"] / 2 and toy["y"] < height:
                 side = 1 if toy["x"] >= self.x else -1
                 toy["x"] = self.x + side * (body_half + toy["w"] / 2)
@@ -198,8 +199,9 @@ class YardPal(GooPal):
 
     def headbutt(self, toy):
         """apply headbutt to a toy"""
-        toy["vy"] = 1.9 + random.uniform(0, 0.5)
-        toy["vx"] = random.uniform(-0.6, 0.6)
+        side = 1 if toy["x"] >= self.x else -1  # it flies off away from him
+        toy["vy"] = 2.2 + random.uniform(0, 0.6)
+        toy["vx"] = side * random.uniform(1.2, 2.0)
 
     def _paint_toys(self, draw, img, gy):
         """draw toys onto image"""
@@ -322,10 +324,14 @@ class YardPal(GooPal):
                 self.revive()
             return
         self._idle += dt
-        if self._idle > 900 and self.mood == "idle" and self.goal is None:
+        if self._idle > 900 and self.mood == "idle" and self.goal is None and self._curl == 0:
             self.mood = "sleepy"
+            self._nap = self._rng.uniform(250, 550)  # a 25-55 second nap, then he gets up by himself
         if self.mood == "sleepy":
-            return
+            self._nap -= dt
+            if self._nap > 0:
+                return
+            self.mood, self._idle, self._think = "idle", 0.0, 10.0
         self._dizzy = max(0.0, self._dizzy - dt)
         self._peek = max(0.0, self._peek - dt)
         if self._dizzy > 0:  # eyes spinning
@@ -333,7 +339,7 @@ class YardPal(GooPal):
         elif self.goal is None and not self._rolling and self._curl == 0 and self.mood == "idle" and self._peek == 0:
             self._think -= dt
             if self._think <= 0:
-                self._think = self._rng.uniform(25, 90)
+                self._think = self._rng.uniform(15, 50)
                 self._think_up()
 
         # Moving: he curls into a ball and rolls; his puddle stays behind and a fading trail marks the way.
@@ -346,7 +352,7 @@ class YardPal(GooPal):
             self._curl = min(1.0, self._curl + 0.12 * dt)
             if self._curl >= 1 and self.goal is not None:
                 d = self.goal - self.x
-                target = max(-2.0, min(2.0, d * 0.14))
+                target = max(-2.4, min(2.4, d * 0.2))
                 self._roll_v += (target - self._roll_v) * min(1, 0.12 * dt)
                 before = int(self.x)
                 self.x += self._roll_v * dt
