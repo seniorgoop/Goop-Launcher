@@ -68,6 +68,9 @@ EOF
 cp "$ROOT/assets/goop_logo_256.png" AppDir/goop-launcher.png
 ln -sf goop-launcher.png AppDir/.DirIcon
 
+# The extracted base image has 0700 folders: others couldn't read them
+chmod -R a+rX AppDir
+
 # Download and run appimagetool
 APPIMAGETOOL_URL="${APPIMAGETOOL_URL:-https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage}"
 curl -fL "$APPIMAGETOOL_URL" -o appimagetool
