@@ -489,7 +489,7 @@ class YardPal(GooPal):
         cx = self.x
         gy = self._rows - 3.0
         rx, ry = R * (1 + 0.25 * self._squash), R * (1 - 0.25 * self._squash)
-        cy = gy - ry - 0.3 * R
+        cy = gy - ry - 0.05 * R
         key = ("ball", round(cx * 2), round(R * 2), round(self._spin * 6) % 38,
                round(self._squash, 1), int(self._t // 2) % 21, self._dizzy > 0, self._extra_key())
         if key == self._shown_key:
@@ -500,12 +500,12 @@ class YardPal(GooPal):
         # ball ellipse
         mask.ellipse(((cx - rx) * ss, (cy - ry) * ss, (cx + rx) * ss, (cy + ry) * ss), fill=255)
         # foot: a wide, flat, lumpy skirt of goo he sits in (it wobbles as he rolls)
-        fr = 0.32 * R
-        for i, fx in enumerate((-1.25, -0.6, 0.0, 0.6, 1.25)):
+        fr = 0.13 * R
+        for i, fx in enumerate((-1.1, -0.55, 0.0, 0.55, 1.1)):
             r = fr * (1 + 0.15 * math.sin(self._t * 0.3 + i))
             x, y = cx + fx * R, gy - fr
             mask.ellipse(((x - r) * ss, (y - r) * ss, (x + r) * ss, (y + r) * ss), fill=255)
-        mask.rectangle(((cx - 1.25 * R) * ss, (gy - fr) * ss, (cx + 1.25 * R) * ss, gy * ss), fill=255)
+        mask.rectangle(((cx - 1.1 * R) * ss, (gy - fr) * ss, (cx + 1.1 * R) * ss, gy * ss), fill=255)
         # extra goo
         self._extra_goo(mask, ss, cx, cy - ry)
         # shading
