@@ -21,3 +21,4 @@ performance/
 # Game library (personal)
 library.json
 covers/
+owned-games.json*

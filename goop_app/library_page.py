@@ -1,6 +1,7 @@
 """The Library page: every game Goop can start, as a grid of covers."""
 import base64
 import io
+import json
 import os
 import random
 import shutil
@@ -40,6 +41,29 @@ from goop_app import library
 from goop_app import stores
 from goop_app.goo import cover_goo_frames
 
+
+
+OWNED_CACHE = os.path.join(library.APP_ROOT, "owned-games.json")
+
+
+def _load_owned_cache() -> list:
+    """Owned-but-not-installed Epic/GOG games from the last run, so their tiles show right away."""
+    try:
+        with open(OWNED_CACHE, encoding="utf-8") as f:
+            data = json.load(f)
+        return [g for g in data if isinstance(g, dict) and g.get("app") and g.get("name")]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def _save_owned_cache(owned) -> None:
+    try:
+        tmp = OWNED_CACHE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(owned, f)
+        os.replace(tmp, OWNED_CACHE)
+    except (OSError, TypeError, ValueError):
+        pass
 
 class LibraryPage:
     TILE_W = 180
@@ -133,9 +157,10 @@ class LibraryPage:
         # add="+": the scrollable frame keeps its own <Configure> handler for the scroll area.
         view.bind("<Configure>", self._library_resized, add="+")
 
+        self._library_owned = _load_owned_cache()  # last known owned games, shown at once
         self.refresh_library()
         self.after(1500, self.find_store_games)  # quietly bring in new Steam, Epic and GOG games
-        self.after(2500, self._fetch_owned_games)  # owned but not installed Epic/GOG games
+        self.after(300, self._fetch_owned_games)  # refresh owned but not installed Epic/GOG games
         if any(g.get("steam_appid") and not g.get("install_dir") for g in self.library_games):
             self.after(3000, self._fill_steam_folders)
 
@@ -717,8 +742,10 @@ class LibraryPage:
             def done():
                 self._owned_fetching = False
                 if owned is not None:
-                    self._library_owned = owned
-                    self.refresh_library()
+                    _save_owned_cache(owned)
+                    if owned != getattr(self, "_library_owned", None):
+                        self._library_owned = owned
+                        self.refresh_library()
 
             self._ui_call(done)
 
