@@ -489,7 +489,9 @@ def _goo_center_text(w):
     min_cols = int(w.grid_columnconfigure(0)["minsize"]) + int(w.grid_columnconfigure(4)["minsize"])
     spare_y = round(w._apply_widget_scaling(w._current_height)) - label.winfo_reqheight() - min_rows
     spare_x = round(w._apply_widget_scaling(w._current_width)) - label.winfo_reqwidth() - min_cols
-    nudge = min(shift, (spare_y - 1) // 2)  # small buttons have less room to spare
+    # Small buttons have less room to spare, and the label must stay clear of the outline
+    # along the bottom (its box would paint over it).
+    nudge = min(shift, (spare_y - 1) // 2, spare_y // 2 - round(w._apply_widget_scaling(GOO_SKIN_CELL)) - 2)
     if not dripping and nudge > 0:
         w.grid_rowconfigure(2, weight=0)
         w.grid_rowconfigure(0, weight=spare_y // 2 + nudge)

@@ -43,6 +43,8 @@ from goop_app.goo import (
 
 
 class PerformancePage:
+    PERF_PAL_BODY = 86  # px from the bottom of the buddy's canvas to the top of his head
+
     def _perf_color(self, rating):
         if rating == "smooth":
             return ACCENT
@@ -141,7 +143,11 @@ class PerformancePage:
             self.perf_pal._perf_color = TEXT_FAINT
             self.perf_pal._cel = GooCel(TEXT_FAINT, BLACK)
             self.perf_pal._pool_cel = GooCel(_blend(TEXT_FAINT, BLACK, 0.35), BLACK)
-            self.perf_pal.grid(row=3, column=0, sticky="e", pady=(2, 0))
+            # He fills the whole corner; the speech box sits over his empty headroom, right above his head.
+            self.perf_pal.grid(row=0, column=0, rowspan=4, sticky="se")
+            goop.grid_rowconfigure(3, minsize=self.PERF_PAL_BODY)
+            for w in (self.perf_say, *self._perf_tail):
+                w.lift()
         self._perf_pal_after = None
 
         self._selected_history_path = None
