@@ -34,7 +34,8 @@ class BackDrops:
         self._cache = {}
         self.frame = 0
         self._mine = set()          # all strip canvases
-        self._pts = {}              # cached point scans
+        self._pts = {}
+        self.ceiling = 0            # bottom of the bar the drops fall out of              # cached point scans
 
     def _render(self, r, stretch):
         key = (round(r, 2), round(stretch, 1))
@@ -173,8 +174,13 @@ class BackDrops:
                     a = b
                     break
                 a, b = run
+            # Never show a cut drop (a flat stump on a card looks broken): it hides whole behind a
+            # card and comes back whole below it. Only the bar's edge may cut its top, since the bar
+            # draws that part itself.
+            pad = 3 * self.p
+            whole = a <= max(top, self.ceiling) + pad and b >= top + H - pad
             for k, (c, item) in enumerate(drop["strips"]):
-                if b - a < 3 * self.p:
+                if not whole or b - a < 3 * self.p:
                     c.place(x=-50, y=-50, width=1, height=1)
                     continue
                 c.place(x=left + k * self.p, y=a, width=self.p, height=b - a)
