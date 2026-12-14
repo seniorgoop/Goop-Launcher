@@ -1182,12 +1182,10 @@ class LibraryPage:
 
         if game["run_with"] in library.STORE_RUNS:
             try:
-                subprocess.Popen(
-                    command,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    **new_group_kwargs(),
-                )
+                from goop_app.stores import start_with_login
+                if "WINEPREFIX" in env_updates:
+                    os.makedirs(env_updates["WINEPREFIX"], exist_ok=True)
+                start_with_login(command, {**os.environ, **env_updates})
             except OSError as exc:
                 self._goop_dialog(
                     f"Can't start {game['name']}",

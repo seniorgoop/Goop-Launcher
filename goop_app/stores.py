@@ -1,15 +1,18 @@
+import contextlib
 import json
 import os
 import re
 import shutil
 import stat
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
 
+from goop_app import login_files, vault
 from goop_app.common import APP_ROOT, RUNNERS_DIR
-from goop_app.system import IS_WINDOWS
+from goop_app.system import IS_WINDOWS, new_group_kwargs
 
 LEGENDARY_API = "https://api.github.com/repos/derrod/legendary/releases/latest"
 USER_AGENT = "GoopLauncher"
@@ -99,13 +102,15 @@ def _run(args, timeout=60) -> subprocess.CompletedProcess:
     path = legendary_path()
     if not path:
         raise RuntimeError("Legendary isn't installed.")
-    return subprocess.run(
-        [path] + args,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        **_NOWIN,
-    )
+    with login_files.epic_config() as env:  # the Epic login is only on disk while Legendary runs
+        return subprocess.run(
+            [path] + args,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env={**os.environ, **env},
+            **_NOWIN,
+        )
 
 
 def epic_account() -> str:
@@ -153,6 +158,7 @@ def epic_logout() -> None:
         _run(["auth", "--delete"])
     except (RuntimeError, OSError, subprocess.TimeoutExpired):
         pass
+    vault.delete("epic")
 
 
 def epic_owned() -> list[dict]:
@@ -200,8 +206,14 @@ def epic_install(app, base_path, progress=None, cancelled=None) -> None:
     path = legendary_path()
     if not path:
         raise RuntimeError("Legendary isn't installed.")
+    with login_files.epic_config() as env:
+        _epic_install(path, app, base_path, env, progress, cancelled)
+
+
+def _epic_install(path, app, base_path, env, progress, cancelled) -> None:
     proc = subprocess.Popen(
         [path, "-y", "install", app, "--base-path", base_path],
+        env={**os.environ, **env},
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
@@ -281,13 +293,13 @@ def _gogdl(args, timeout=60) -> subprocess.CompletedProcess:
     path = gogdl_path()
     if not path:
         raise RuntimeError("gogdl isn't installed.")
-    os.makedirs(GOG_DIR, exist_ok=True)
-    return subprocess.run([path, "--auth-config-path", GOG_AUTH] + args,
-                           capture_output=True, text=True, timeout=timeout, **_NOWIN)
+    with login_files.gog_auth(GOG_AUTH) as auth:  # the GOG login is only on disk while gogdl runs
+        return subprocess.run([path, "--auth-config-path", auth] + args,
+                              capture_output=True, text=True, timeout=timeout, **_NOWIN)
 
 
 def gog_token() -> str:
-    if not os.path.exists(GOG_AUTH):
+    if not os.path.exists(GOG_AUTH) and not vault.get("gog"):
         return ""
     try:
         result = _gogdl(["auth"])
@@ -342,10 +354,8 @@ def gog_login(code) -> str:
 
 
 def gog_logout() -> None:
-    try:
-        os.remove(GOG_AUTH)
-    except OSError:
-        pass
+    vault.delete("gog")
+    login_files.wipe(GOG_AUTH)  # left over from before logins moved to the keyring
 
 
 GOG_COVERS = os.path.join(GOG_DIR, "covers.json")
@@ -484,8 +494,26 @@ def gog_install(app, name, base_path, progress=None, cancelled=None, cover_url="
     install_path = os.path.join(base_path, folder)
     if not os.path.isdir(install_path):
         _gogdl_forget(app)
+    with login_files.gog_auth(GOG_AUTH) as auth:
+        _gog_download(path, auth, app, platform, base_path, progress, cancelled)
+    if not os.path.isdir(install_path):
+        raise RuntimeError("gogdl finished but no game files were downloaded. Try Install again.")
+    entries = [e for e in _gog_read_installed() if e.get("appName") != app]
+    entries.append({
+        "appName": app,
+        "title": name,
+        "install_path": install_path,
+        "platform": platform,
+        "is_dlc": False,
+        "installedAt": int(time.time()),
+        "cover_url": cover_url,
+    })
+    _gog_write_installed(entries)
+
+
+def _gog_download(path, auth, app, platform, base_path, progress, cancelled) -> None:
     proc = subprocess.Popen(
-        [path, "--auth-config-path", GOG_AUTH, "download", app,
+        [path, "--auth-config-path", auth, "download", app,
          "--platform", platform, "--path", base_path,
          "--skip-dlcs", "--lang", "en-US"],
         stdout=subprocess.DEVNULL,
@@ -519,19 +547,6 @@ def gog_install(app, name, base_path, progress=None, cancelled=None, cover_url="
     if proc.returncode != 0:
         error_line = next((l for l in reversed(last_lines) if "ERROR" in l or "error" in l), last_lines[-1] if last_lines else "unknown error")
         raise RuntimeError(f"gogdl couldn't install it: {error_line}")
-    if not os.path.isdir(install_path):
-        raise RuntimeError("gogdl finished but no game files were downloaded. Try Install again.")
-    entries = [e for e in _gog_read_installed() if e.get("appName") != app]
-    entries.append({
-        "appName": app,
-        "title": name,
-        "install_path": install_path,
-        "platform": platform,
-        "is_dlc": False,
-        "installedAt": int(time.time()),
-        "cover_url": cover_url,
-    })
-    _gog_write_installed(entries)
 
 
 def gog_uninstall(app) -> None:
@@ -548,3 +563,22 @@ def gog_uninstall(app) -> None:
             raise RuntimeError(f"Couldn't delete {path}: {exc}")
     entries = [e for e in entries if e.get("appName") != app]
     _gog_write_installed(entries)
+
+
+def start_with_login(command, env) -> subprocess.Popen:
+    """Start a store launch. Legendary and gogdl get the login files only until the game's process ends."""
+    stack = contextlib.ExitStack()
+    command = list(command)
+    try:
+        if command and command[0] == legendary_path():
+            env = {**env, **stack.enter_context(login_files.epic_config())}
+        elif "--auth-config-path" in command:
+            i = command.index("--auth-config-path") + 1
+            command[i] = stack.enter_context(login_files.gog_auth(GOG_AUTH))
+        proc = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, **new_group_kwargs())
+    except BaseException:
+        stack.close()
+        raise
+    threading.Thread(target=lambda: (proc.wait(), stack.close()), daemon=True).start()
+    return proc
