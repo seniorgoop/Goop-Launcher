@@ -64,7 +64,7 @@ class PlayPage:
         nav = self._nav_frame
         if nav is None:  # the slime top bar marks the open tab itself
             return
-        btn = self.nav_buttons.get(self.LIBRARY_VIEW if self._current_view in (self.DETAIL_VIEW, "🏠 Dashboard") else self._current_view)
+        btn = self.nav_buttons.get(self.LIBRARY_VIEW if self._current_view in (self.DETAIL_VIEW, self.STORE_VIEW, "🏠 Dashboard") else self._current_view)
         if nav.winfo_width() <= 1:
             if _retry < 20:  # not laid out yet (first start)
                 self._nav_marker_after = self.after(50, lambda: self._glide_nav_marker(_retry + 1))

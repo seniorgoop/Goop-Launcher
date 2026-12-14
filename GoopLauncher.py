@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from goop_app.play import PlayPage  # noqa: E402
 from goop_app.library_page import LibraryPage  # noqa: E402
+from goop_app.store_page import StorePage  # noqa: E402
 from goop_app.game_context import GameContext  # noqa: E402
 from goop_app.shaders import Shaders  # noqa: E402
 from goop_app.setup import SetupPage  # noqa: E402
@@ -79,7 +80,7 @@ from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
 from goop_app.system import link_folder
 
 
-class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
+class GoopLauncher(LibraryPage, StorePage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
     def __init__(self):
         _install_goo_skin()
         _install_auto_scrollbars()

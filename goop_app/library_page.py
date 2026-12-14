@@ -117,6 +117,10 @@ class LibraryPage:
                 filter_row, variable=var, values=values, width=width, height=34, fg_color=INPUT_BG,
                 button_color=SURFACE_2, command=lambda _v: (self.refresh_library(), self.save_config()),
             ).pack(side="left", padx=(10, 0))
+        ctk.CTkButton(
+            filter_row, text="⬇ Install games", width=150, height=34, fg_color=SURFACE_2, text_color=TEXT,
+            hover_color=HOVER_BG, command=self.show_store,
+        ).pack(side="left", padx=(10, 0))
 
         # Grid
         self.library_grid = ctk.CTkFrame(view, fg_color="transparent")
@@ -1417,6 +1421,7 @@ class LibraryPage:
                     game = library.new_game(f["name"], "", "Epic")
                     game["epic_app"] = f["app"]
                     game["epic_source"] = f["source"]
+                    game["epic_platform"] = f.get("platform", "Windows")
                     game["install_dir"] = f["install_dir"]
                     game["cover"] = covers.get(f["app"], "")
                     self.library_games.append(game)

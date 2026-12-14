@@ -874,6 +874,7 @@ class SettingsAndLog:
             "window_geometry": self._current_window_geometry(),
             "setup_complete": bool(self.setup_complete),
             "gta_launch": self.gta_launch,
+            "epic_install_dir": getattr(self, "epic_install_dir", ""),
             "library_view": {"show": self.library_show_var.get(), "sort": self.library_sort_var.get()}
             if hasattr(self, "library_sort_var") else getattr(self, "_library_view_prefs", {}),
             # Poked him 8+ times this run: he greets you coldly next time.
@@ -948,6 +949,8 @@ class SettingsAndLog:
 
             self._restore_window_geometry(cfg.get("window_geometry"))
             self._pal_grudge = bool(cfg.get("pal_grudge", False))
+            if isinstance(cfg.get("epic_install_dir"), str):
+                self.epic_install_dir = cfg["epic_install_dir"]
             if cfg.get("gta_launch") in ("Port", "Steam"):
                 self.gta_launch = cfg["gta_launch"]
             prefs = cfg.get("library_view")

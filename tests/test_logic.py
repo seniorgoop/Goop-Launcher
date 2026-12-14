@@ -924,7 +924,8 @@ class EpicLibraryTests(unittest.TestCase):
                     'app': 'abc',
                     'name': 'Bread',
                     'install_dir': game_folder,
-                    'source': 'heroic'
+                    'source': 'heroic',
+                    'platform': 'Windows'
                 }]
                 self.assertEqual(result, expected)
 

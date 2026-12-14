@@ -432,6 +432,9 @@ def epic_manifest_sources() -> list:
         )
         if os.path.isdir(epic_folder):
             sources.append(("epic", epic_folder))
+        installed = os.path.expanduser(r"~\.config\legendary\installed.json")  # games Goop installed with Legendary
+        if os.path.isfile(installed):
+            sources.append(("legendary", installed))
     else:
         # Non‑Windows paths
         paths = [
@@ -657,6 +660,7 @@ def scan_epic() -> list:
                                 "name": name,
                                 "install_dir": folder,
                                 "source": source,
+                                "platform": info.get("platform") or "Windows",
                             }
                     except Exception:
                         continue
@@ -1151,12 +1155,20 @@ def build_command(game, umu=None, wine=None):
                 return [], {}, None, ("Goop couldn't find the Epic Games Launcher. Install it from Flathub, "
                                       "or put its AppImage in ~/Applications.")
         elif source == "legendary":
-            legendary = shutil.which("legendary")
+            from goop_app.stores import legendary_path
+            legendary = legendary_path()
             if legendary:
                 command = [legendary, "launch", app]
+                if not IS_WINDOWS and game.get("epic_platform", "Windows") == "Windows" and umu:
+                    # Run the Windows game through Proton (umu) in Goop's own prefix for it.
+                    command += ["--no-wine", "--wrapper", shlex.quote(umu)]
+                    user_env.setdefault("WINEPREFIX", prefix_for(game))
+                    user_env.setdefault("GAMEID", "umu-default")
+                    if game.get("proton"):
+                        user_env.setdefault("PROTONPATH", game["proton"])
             else:
                 return [], {}, None, ("Legendary isn't installed (it started this Epic game before). "
-                                       "Install it, or add the game again with Settings → Store games → Look for games.")
+                                       "Get it in Library → Epic store, or add the game again with Settings → Store games → Look for games.")
         elif source == "heroic":
             from urllib.parse import quote
             url = f"heroic://launch?appName={quote(app)}&runner=legendary"
