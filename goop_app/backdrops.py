@@ -164,8 +164,10 @@ class BackDrops:
         drops_to_remove = []
         for d in list(self.drops):  # drops that catch up with each other merge (two layered drops look cut)
             for e in self.drops:
-                if e is not d and abs(e["x"] - d["x"]) < max(d["r"], e["r"]) and 0 <= e["y"] - d["y"] < (d["r"] + e["r"]) * 2.6:
-                    e["r0"] = min(3.2, (e["r0"] ** 2 + d["r0"] ** 2) ** 0.5)
+                if e is not d and abs(e["x"] - d["x"]) < (d["r"] + e["r"]) * 1.15 and 0 <= e["y"] - d["y"] < (d["r"] + e["r"]) * 2.6:
+                    wd, we = d["r0"] ** 2, e["r0"] ** 2  # side by side too: their shapes touch
+                    e["x"] = (e["x"] * we + d["x"] * wd) / (we + wd)
+                    e["r0"] = min(3.2, (we + wd) ** 0.5)
                     e["vy"] = max(e["vy"], d["vy"])
                     for c, _, _ in d["strips"]:
                         c.destroy()
