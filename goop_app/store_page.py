@@ -27,7 +27,7 @@ STORE_KINDS = {
         label="Epic", tool="Legendary", size="about 30 MB", login_url=stores.EPIC_LOGIN_URL,
         tool_path=stores.legendary_path, get_tool=stores.get_legendary, account=stores.epic_account,
         login=stores.epic_login, logout=stores.epic_logout, installed=stores.epic_installed,
-        uninstall=stores.epic_uninstall, dir_attr="epic_install_dir", app_key="epic_app",
+        uninstall=stores.epic_uninstall, update=stores.epic_update, dir_attr="epic_install_dir", app_key="epic_app",
         owned=lambda: [dict(g, store="epic") for g in stores.epic_owned()],
         install=lambda g, d, **kw: stores.epic_install(g["app"], d, **kw),
         find="find_epic_games", subtitle="Goop uses Legendary, a free Epic client, to do it.",
@@ -39,7 +39,7 @@ STORE_KINDS = {
         label="GOG", tool="gogdl", size="about 20 MB", login_url=stores.GOG_LOGIN_URL,
         tool_path=stores.gogdl_path, get_tool=stores.get_gogdl, account=stores.gog_account,
         login=stores.gog_login, logout=stores.gog_logout, installed=stores.gog_installed,
-        uninstall=stores.gog_uninstall, dir_attr="gog_install_dir", app_key="gog_app",
+        uninstall=stores.gog_uninstall, update=stores.gog_update, dir_attr="gog_install_dir", app_key="gog_app",
         owned=lambda: [dict(g, store="gog") for g in stores.gog_owned()],
         install=lambda g, d, **kw: stores.gog_install(g["app"], g["name"], d, cover_url=g.get("cover_url", ""), **kw),
         find="find_gog_games", subtitle="Goop uses gogdl, the free GOG downloader from Heroic, to do it.",
@@ -476,6 +476,42 @@ class StorePage:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _store_update(self, game, kind, app):
+        if self._store_job:
+            return
+        k = self._store_k(kind)
+        self._store_job = app
+        self._store_cancel = False
+        self._store_percent = ''
+        self._store_verb = 'Updating'
+        self.log(f"⬆ Updating {game['name']}…")
+        self._refresh_game_detail()
+
+        def done(err=None):
+            def ui():
+                self._store_job = None
+                self._store_verb = 'Installing'
+                if err is None:
+                    self._game_updates.pop(app, None)
+                    self.log(f"✅ {game['name']} is up to date.")
+                self._refresh_game_detail()
+                if err is not None:
+                    self._goop_dialog('Update stopped', str(err), ('OK',))
+            self._ui_call(ui)
+
+        def worker():
+            err = None
+            try:
+                k['update'](app,
+                            progress=lambda p, e: self._ui_call(lambda: self._update_progress(p, e)),
+                            cancelled=lambda: self._store_cancel)
+            except Exception as e:
+                err = e
+            finally:
+                done(err)
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _store_set_installed(self, kind, installed):
         if kind == self._store_kind:
             self._store_installed = installed
@@ -493,7 +529,7 @@ class StorePage:
             self._store_percent = text
             lbl = getattr(self, "_store_percent_lbl", None)
             if lbl is not None and lbl.winfo_exists():
-                lbl.configure(text=f"Installing… {text}")
+                lbl.configure(text=f"{getattr(self, '_store_verb', 'Installing')}… {text}")
 
     def _store_uninstall(self, game):
         """Uninstall a game Goop installed from Epic or GOG (game["store"], else the shown store)."""

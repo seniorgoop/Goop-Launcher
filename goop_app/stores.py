@@ -208,9 +208,9 @@ def epic_install(app, base_path, progress=None, cancelled=None) -> None:
         _epic_install(path, app, base_path, env, progress, cancelled)
 
 
-def _epic_install(path, app, base_path, env, progress, cancelled) -> None:
+def _epic_install(path, app, base_path, env, progress, cancelled, args=None) -> None:
     proc = subprocess.Popen(
-        [path, "-y", "install", app, "--base-path", base_path],
+        [path] + (args or ["-y", "install", app, "--base-path", base_path]),
         env={**os.environ, **env},
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
@@ -250,6 +250,45 @@ def _epic_install(path, app, base_path, env, progress, cancelled) -> None:
             (l for l in reversed(last_lines) if "ERROR" in l or "error" in l), last_lines[-1] if last_lines else "unknown error"
         )
         raise RuntimeError(f"Legendary couldn't install it: {error_line}")
+
+
+def epic_updates():
+    """
+    Return a dictionary mapping Epic app names to the latest available version.
+    """
+    try:
+        result = _run(["list-installed", "--check-updates"], timeout=120)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        return {}
+    if result.returncode != 0:
+        return {}
+    updates = {}
+    lines = result.stdout.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = re.match(r'\s*\*\s+.*\(App name:\s*([^\s|]+)', line)
+        if m:
+            app_name = m.group(1)
+            if i + 1 < len(lines):
+                next_line = lines[i + 1]
+                m2 = re.search(r'Latest:\s*([^\s,]+)', next_line)
+                if m2:
+                    latest = m2.group(1)
+                    updates[app_name] = latest
+            i += 1
+        i += 1
+    return updates
+
+def epic_update(app, progress=None, cancelled=None):
+    """
+    Update the specified Epic game using Legendary.
+    """
+    path = legendary_path()
+    if not path:
+        raise RuntimeError("Legendary isn't installed.")
+    with login_files.epic_config() as env:
+        _epic_install(path, app, None, env, progress, cancelled, args=["-y", "update", app])
 
 
 def epic_uninstall(app) -> None:
@@ -444,11 +483,8 @@ def gog_installed() -> dict:
     return {e.get("appName"): e["install_path"] for e in entries if e.get("appName") and os.path.isdir(e.get("install_path", ""))}
 
 
-def _gogdl_forget(app) -> None:
-    """Delete gogdl's saved manifest for a game, so a fresh install downloads everything.
-
-    gogdl remembers what it installed in heroic_gogdl/manifests/<id>; if the files are
-    gone (uninstalled), it would otherwise say "Nothing to do" and download nothing."""
+def _gogdl_manifests(app) -> list:
+    """Paths where gogdl may keep its saved manifest for a game."""
     bases = []
     if os.environ.get("GOGDL_CONFIG_PATH"):
         bases.append(os.environ["GOGDL_CONFIG_PATH"])
@@ -456,10 +492,26 @@ def _gogdl_forget(app) -> None:
         bases.append(os.environ.get("APPDATA", ""))
     else:
         bases.append(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"))
-    for base in bases:
-        if not base:
+    return [os.path.join(b, "heroic_gogdl", "manifests", str(app)) for b in bases if b]
+
+
+def _gog_build_id(app) -> str:
+    """The GOG build id gogdl last installed for a game, or ''."""
+    for manifest in _gogdl_manifests(app):
+        try:
+            with open(manifest, "r", encoding="utf-8") as f:
+                return str(json.load(f).get("buildId", ""))
+        except (OSError, ValueError, AttributeError):
             continue
-        manifest = os.path.join(base, "heroic_gogdl", "manifests", str(app))
+    return ""
+
+
+def _gogdl_forget(app) -> None:
+    """Delete gogdl's saved manifest for a game, so a fresh install downloads everything.
+
+    gogdl remembers what it installed in heroic_gogdl/manifests/<id>; if the files are
+    gone (uninstalled), it would otherwise say "Nothing to do" and download nothing."""
+    for manifest in _gogdl_manifests(app):
         try:
             if os.path.isfile(manifest):
                 os.remove(manifest)
@@ -509,9 +561,9 @@ def gog_install(app, name, base_path, progress=None, cancelled=None, cover_url="
     _gog_write_installed(entries)
 
 
-def _gog_download(path, auth, app, platform, base_path, progress, cancelled) -> None:
+def _gog_download(path, auth, app, platform, base_path, progress, cancelled, command="download") -> None:
     proc = subprocess.Popen(
-        [path, "--auth-config-path", auth, "download", app,
+        [path, "--auth-config-path", auth, command, app,
          "--platform", platform, "--path", base_path,
          "--skip-dlcs", "--lang", "en-US"],
         stdout=subprocess.DEVNULL,
@@ -545,6 +597,59 @@ def _gog_download(path, auth, app, platform, base_path, progress, cancelled) -> 
     if proc.returncode != 0:
         error_line = next((l for l in reversed(last_lines) if "ERROR" in l or "error" in l), last_lines[-1] if last_lines else "unknown error")
         raise RuntimeError(f"gogdl couldn't install it: {error_line}")
+
+
+def gog_updates():
+    """
+    Return a dictionary mapping GOG app names to the latest available version.
+    """
+    result = {}
+    for e in _gog_read_installed():
+        app = e.get('appName')
+        if not app:
+            continue
+        install_path = e.get('install_path', '')
+        if not os.path.isdir(install_path):
+            continue
+        installed = _gog_build_id(app)
+        if not installed:
+            continue
+        platform = e.get('platform', 'windows')
+        url = f"https://content-system.gog.com/products/{app}/os/{platform}/builds?generation=2"
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'Goop'})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+            items = data.get('items', [])
+            newest = None
+            for item in items:
+                if item.get('branch') is None:
+                    newest = item
+                    break
+            if not newest:
+                continue
+            if newest.get('build_id') != installed:
+                result[app] = newest.get('version_name') or 'a new version'
+        except Exception:
+            continue
+    return result
+
+def gog_update(app, progress=None, cancelled=None):
+    """
+    Update the specified GOG game using gogdl.
+    """
+    path = gogdl_path()
+    if not path:
+        raise RuntimeError("gogdl isn't installed.")
+    entry = None
+    for e in _gog_read_installed():
+        if e.get('appName') == app:
+            entry = e
+            break
+    if not entry:
+        raise RuntimeError("Goop didn't install this GOG game.")
+    with login_files.gog_auth(GOG_AUTH) as auth:
+        _gog_download(path, auth, app, entry.get('platform', 'windows'), entry['install_path'], progress, cancelled, command='update')
 
 
 def gog_uninstall(app) -> None:

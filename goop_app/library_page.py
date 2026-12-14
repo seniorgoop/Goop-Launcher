@@ -256,12 +256,46 @@ class LibraryPage:
         if force or now - self._sync_last_owned > owned_every:
             self._sync_last_owned = now
             self._fetch_owned_games()
+            self._check_game_updates()
 
         if getattr(self, "_sync_label", None) is not None and self._sync_label.winfo_exists():
             self._sync_label.configure(
                 text=f"Goop syncs your Steam, Epic and GOG games by itself (last {datetime.now():%H:%M}). "
                      f"Press Sync games to do it right now."
             )
+
+    def _check_game_updates(self):
+        if getattr(self, '_updates_checking', False):
+            return
+        self._updates_checking = True
+
+        def worker():
+            updates = {}
+            try:
+                if stores.legendary_path() and stores.epic_account():
+                    updates.update(stores.epic_updates())
+                if stores.gogdl_path() and stores.gog_account():
+                    updates.update(stores.gog_updates())
+            except Exception:
+                # keep whatever was found
+                pass
+
+            def ui():
+                self._updates_checking = False
+                old_updates = getattr(self, '_game_updates', {})
+                new_keys = set(updates.keys()) - set(old_updates.keys())
+                self._game_updates = updates
+                for g in getattr(self, 'library_games', []):
+                    epic_app = g.get('epic_app')
+                    gog_app = g.get('gog_app')
+                    if epic_app in new_keys or gog_app in new_keys:
+                        self.log(f"⬆ An update for {g['name']} is ready. Open its page to get it.")
+                if updates != old_updates:
+                    self._refresh_game_detail()
+
+            self._ui_call(ui)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _fill_steam_folders(self):
         """Steam games added by Goop 2.0.0 lack their folder (Mods and Saves need it): look it up quietly."""
@@ -1018,6 +1052,19 @@ class LibraryPage:
             btn.pack(side="left", padx=(8, 0))
             return btn
 
+        upd_kind, upd_app = (("epic", game.get("epic_app")) if game.get("epic_source") == "legendary"
+                             else ("gog", game.get("gog_app")) if game.get("gog_source") == "gogdl" else (None, None))
+        if upd_app and (upd_app in getattr(self, "_game_updates", {}) or self._store_job == upd_app):
+            busy = self._store_job == upd_app
+            upd_btn = ctk.CTkButton(
+                btn_row, text=f"Updating… {self._store_percent}" if busy else "⬆ Update",
+                fg_color=SURFACE_2 if busy else ACCENT, text_color=TEXT if busy else BLACK,
+                hover_color=HOVER_BG if busy else ACCENT_HOVER, height=44, width=150, font=(UI_FONT, 15, "bold"),
+                state="disabled" if self._store_job else "normal",
+                command=lambda: self._store_update(game, upd_kind, upd_app))
+            upd_btn.pack(side="left", padx=(8, 0))
+            if busy:
+                self._store_percent_lbl = upd_btn
         add_secondary("Edit", lambda: self.add_game_dialog(game))
         add_secondary("★ Favorite" if game.get("favorite") else "☆ Favorite",
                       lambda: self._toggle_game_flag(game, "favorite"))
