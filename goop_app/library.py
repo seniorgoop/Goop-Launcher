@@ -1302,7 +1302,7 @@ def _build_command(game, umu=None, wine=None):
                         user_env.setdefault("PROTONPATH", game["proton"])
             else:
                 return [], {}, None, ("Legendary isn't installed (it started this Epic game before). "
-                                       "Get it in Library → Epic store, or add the game again with Library → Look for games.")
+                                       "Get it in Library → Sync games → Store logins, or add the game again with Library → Sync games.")
         elif source == "heroic":
             from urllib.parse import quote
             url = f"heroic://launch?appName={quote(app)}&runner=legendary"
@@ -1324,7 +1324,7 @@ def _build_command(game, umu=None, wine=None):
         gogdl = gogdl_path()
         if not gogdl:
             return [], {}, None, ("gogdl isn't installed (it started this GOG game before). "
-                                  "Get it in Library → Install games → GOG.")
+                                  "Get it in Library → Sync games → Store logins → GOG.")
         command = [gogdl, "--auth-config-path", GOG_AUTH, "launch", game.get("install_dir", ""),
                    game.get("gog_app", ""), "--platform", "windows"]
         if not IS_WINDOWS:

@@ -143,21 +143,54 @@ class LibraryPage:
                 button_color=SURFACE_2, command=lambda _v: (self.refresh_library(), self.save_config()),
             ).pack(side="left", padx=(10, 0))
         ctk.CTkButton(
-            filter_row, text="⬇ Install games", width=150, height=34, fg_color=SURFACE_2, text_color=TEXT,
-            hover_color=HOVER_BG, command=self.show_store,
-        ).pack(side="left", padx=(10, 0))
-        ctk.CTkButton(
-            filter_row, text="🔎 Look for games", width=150, height=34, fg_color=SURFACE_2, text_color=TEXT,
-            hover_color=HOVER_BG, command=lambda: self.find_store_games(quiet=False),
-        ).pack(side="left", padx=(10, 0))
-        ctk.CTkButton(
             filter_row, text="📺 Big screen", width=130, height=34, fg_color=SURFACE_2, text_color=TEXT,
             hover_color=HOVER_BG, command=self.open_big_screen,
         ).pack(side="left", padx=(10, 0))
 
+        # Sync games: its own section, one button that scans every store
+        sync = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=CARD_BORDER)
+        sync.grid(row=2, column=0, sticky="ew", pady=(0, 14))
+        sync.grid_columnconfigure(1, weight=1)
+
+        sync_sync_btn = ctk.CTkButton(
+            sync,
+            text="🔄  Sync games",
+            width=160,
+            height=38,
+            fg_color=ACCENT,
+            text_color=BLACK,
+            hover_color=ACCENT_HOVER,
+            font=(UI_FONT, 14, "bold"),
+            command=self.sync_games,
+        )
+        sync_sync_btn.grid(row=0, column=0, padx=(14, 12), pady=12)
+
+        self._sync_label = ctk.CTkLabel(
+            sync,
+            text="Scans Steam, Epic and GOG: adds games you installed, drops ones you uninstalled and shows the ones you own.",
+            font=(UI_FONT, 12),
+            text_color=TEXT_MUTED,
+            anchor="w",
+            justify="left",
+            wraplength=520,
+        )
+        self._sync_label.grid(row=0, column=1, sticky="w")
+
+        sync_store_btn = ctk.CTkButton(
+            sync,
+            text="Store logins",
+            width=120,
+            height=34,
+            fg_color=SURFACE_2,
+            text_color=TEXT,
+            hover_color=HOVER_BG,
+            command=self.show_store,
+        )
+        sync_store_btn.grid(row=0, column=2, padx=(8, 14))
+
         # Grid
         self.library_grid = ctk.CTkFrame(view, fg_color="transparent")
-        self.library_grid.grid(row=2, column=0, sticky="nsew")
+        self.library_grid.grid(row=3, column=0, sticky="nsew")
         # add="+": the scrollable frame keeps its own <Configure> handler for the scroll area.
         view.bind("<Configure>", self._library_resized, add="+")
 
@@ -167,6 +200,55 @@ class LibraryPage:
         self.after(300, self._fetch_owned_games)  # refresh owned but not installed Epic/GOG games
         if any(g.get("steam_appid") and not g.get("install_dir") for g in self.library_games):
             self.after(3000, self._fill_steam_folders)
+
+    def sync_games(self):
+        """Scan every store again: installed games in, uninstalled ones out, owned ones as grey tiles."""
+        self.find_store_games(quiet=False)
+        self._fetch_owned_games()
+        if getattr(self, "_sync_label", None) is not None and self._sync_label.winfo_exists():
+            self._sync_label.configure(
+                text=f"Synced at {datetime.now():%H:%M}. Games you install or uninstall show up here after a sync.")
+
+    def _uninstall_library_game(self, game):
+        """Uninstall or remove a game from the library."""
+        if game.get("epic_app") or game.get("gog_app"):
+            kind = "epic" if game.get("epic_app") else "gog"
+            self._store_uninstall({"app": game.get(kind + "_app"), "name": game["name"], "store": kind})
+            return
+        elif game.get("steam_appid"):
+            if self._goop_dialog(
+                "Uninstall?",
+                f"Steam will ask to uninstall {game['name']}. When it is done, press Sync games.",
+                ("Open Steam", "Cancel"),
+                default=1,
+            ) != 0:
+                return
+            command = library.build_command(
+                {"run_with": "Steam", "steam_appid": game["steam_appid"]}
+            )[0]
+            command[-1] = f"steam://uninstall/{game['steam_appid']}"
+            subprocess.Popen(
+                command,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            self.log(
+                f"🗑 Steam is uninstalling {game['name']}. Press Sync games once it is done."
+            )
+        else:
+            if self._goop_dialog(
+                "Remove game?",
+                f"Remove {game['name']} from your library? Its files stay where they are.",
+                ("Remove", "Cancel"),
+                default=1,
+            ) != 0:
+                return
+            if game in self.library_games:
+                self.library_games.remove(game)
+                self._save_library()
+                self.refresh_library()
+                self.switch_view(self.LIBRARY_VIEW)
 
     def _fill_steam_folders(self):
         """Steam games added by Goop 2.0.0 lack their folder (Mods and Saves need it): look it up quietly."""
@@ -931,6 +1013,8 @@ class LibraryPage:
         add_secondary("Saves", lambda: self._detail_open(game_id, "💾 Saves"))
         add_secondary("Fix problems", lambda: self._detail_open(game_id, "🛠 Compatibility"))
         shortcut_btn = add_secondary("Shortcut ▾", lambda: self._show_shortcut_menu(game, shortcut_btn))
+        store_game = game.get("epic_app") or game.get("gog_app") or game.get("steam_appid")
+        add_secondary("🗑 Uninstall" if store_game else "🗑 Remove", lambda: self._uninstall_library_game(game))
         if folder and os.path.isdir(folder):
             def open_folder():
                 err = open_path(folder)
@@ -1588,6 +1672,13 @@ class LibraryPage:
                     self.library_games.append(game)
                     added += 1
             folders = {f["appid"]: f["install_dir"] for f in found}
+            if found:  # drop Steam games that were uninstalled (they come back as grey owned tiles)
+                gone = [g for g in self.library_games if g.get("steam_appid") and g["steam_appid"] not in folders]
+                for g in gone:
+                    self.library_games.remove(g)
+                    self.log(f"🗑 {g['name']} is no longer installed in Steam.")
+                if gone:
+                    self.refresh_library()
             for g in self.library_games:
                 if g.get("steam_appid") in covers and not g.get("cover"):
                     g["cover"] = covers[g["steam_appid"]]

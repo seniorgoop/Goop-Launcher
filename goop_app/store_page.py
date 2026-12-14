@@ -57,7 +57,7 @@ class StorePage:
     _store_job = None  # app id being installed (from this page or a Library tile)
     _store_cancel = False
     _store_percent = ""
-    _store_kind = "epic"  # store shown on the Install games page
+    _store_kind = "epic"  # store shown on the Store logins page
 
     def _store_k(self, kind=None):
         return STORE_KINDS[kind or self._store_kind]
@@ -69,7 +69,7 @@ class StorePage:
                           hover_color=ACCENT_HOVER if on else HOVER_BG)
 
     def _store_pick(self, label):
-        """Epic/GOG switch on the Install games page."""
+        """Epic/GOG switch on the Store logins page."""
         kind = "gog" if label == "GOG" else "epic"
         if kind == self._store_kind:
             return
@@ -77,7 +77,7 @@ class StorePage:
         self._store_kind = kind
         self._store_color_tabs()
         self._store_owned, self._store_installed = self._store_cache.get(kind, (None, {}))
-        self._store_sub.configure(text=f"Download games you own on {self._store_k()['label']}. " + self._store_k()["subtitle"])
+        self._store_sub.configure(text=f"Log in so the games you own on {self._store_k()['label']} show up in the Library. " + self._store_k()["subtitle"])
         self._store_games_frame = None
         self._store_refresh()
 
@@ -111,7 +111,7 @@ class StorePage:
         # Title
         title_lbl = ctk.CTkLabel(
             view,
-            text="Install games",
+            text="Store logins",
             font=ctk.CTkFont(family=UI_FONT, size=28, weight="bold"),
             text_color=TEXT,
         )
@@ -130,7 +130,7 @@ class StorePage:
 
         sub_lbl = ctk.CTkLabel(
             view,
-            text=f"Download games you own on {self._store_k()['label']}. " + self._store_k()["subtitle"],
+            text=f"Log in so the games you own on {self._store_k()['label']} show up in the Library. " + self._store_k()["subtitle"],
             font=(UI_FONT, 13),
             text_color=TEXT_MUTED,
         )
@@ -398,61 +398,12 @@ class StorePage:
         )
         change_btn.grid(row=0, column=2, sticky="e")
 
-        # Search entry
-        self._store_search = ctk.CTkEntry(
+        ctk.CTkLabel(
             self._store_body,
-            placeholder_text=f"Search your {self._store_k()['label']} games…",
-            width=280,
-            height=34,
-            fg_color=INPUT_BG,
-            border_color=BORDER_COLOR,
-        )
-        self._store_search.grid(row=2, column=0, padx=18, pady=5, sticky="w")
-        self._store_search.bind("<KeyRelease>", lambda e: self._store_fill_games())
-
-        # Games frame
-        self._store_games_frame = ctk.CTkFrame(self._store_body, fg_color="transparent")
-        self._store_games_frame.grid(row=3, column=0, padx=18, pady=(0, 18), sticky="ew")
-        self._store_games_frame.grid_columnconfigure(0, weight=1)
-
-        if self._store_owned is None:
-            # Fetch owned games
-            note_lbl = ctk.CTkLabel(
-                self._store_games_frame,
-                text=f"Getting your {self._store_k()['label']} games…",
-                font=(UI_FONT, 13),
-                text_color=TEXT_MUTED,
-            )
-            note_lbl.grid(row=0, column=0, padx=18, pady=18, sticky="w")
-
-            k = self._store_k()
-
-            def worker():
-                try:
-                    owned = k["owned"]()
-                    installed = k["installed"]()
-
-                    def done():
-                        if self._store_k() is k:
-                            self._store_owned, self._store_installed = owned, installed
-                            self._store_fill_games()
-                        else:
-                            self._store_cache[[n for n, v in STORE_KINDS.items() if v is k][0]] = (owned, installed)
-                    self._ui_call(done)
-                except RuntimeError as err:
-                    e = err
-                    self._ui_call(
-                        lambda: note_lbl.configure(text=str(e))
-                    )
-                except Exception as err:
-                    e = err
-                    self._ui_call(
-                        lambda: note_lbl.configure(text=str(e))
-                    )
-
-            threading.Thread(target=worker, daemon=True).start()
-        else:
-            self._store_fill_games()
+            text=f"Your {self._store_k()['label']} games show up in the Library: install, play and uninstall them there.",
+            font=(UI_FONT, 13), text_color=TEXT_MUTED, anchor="w",
+        ).grid(row=2, column=0, padx=18, pady=(5, 18), sticky="w")
+        self._fetch_owned_games()  # a fresh login brings its games into the Library
 
     def _store_change_dir(self, dir_label):
         """Change the install directory."""
@@ -478,108 +429,13 @@ class StorePage:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _store_fill_games(self):
-        """Populate the games list."""
-        if self._store_games_frame is None or not self._store_games_frame.winfo_exists():
-            return
-        for child in self._store_games_frame.winfo_children():
-            child.destroy()
-
-        if self._store_owned is None:
-            return
-        search_text = self._store_search.get().casefold()
-        filtered = [
-            g for g in self._store_owned if search_text in g["name"].casefold()
-        ]
-
-        if not filtered:
-            lbl = ctk.CTkLabel(
-                self._store_games_frame,
-                text="No games match.",
-                font=(UI_FONT, 13),
-                text_color=TEXT_MUTED,
-            )
-            lbl.grid(row=0, column=0, padx=18, pady=18, sticky="w")
-            return
-
-        for idx, game in enumerate(filtered):
-            row = ctk.CTkFrame(self._store_games_frame, fg_color="transparent")
-            row.grid(row=idx, column=0, sticky="ew", pady=3)
-            row.grid_columnconfigure(0, weight=1)
-
-            name_lbl = ctk.CTkLabel(
-                row,
-                text=game["name"],
-                font=(UI_FONT, 13),
-                text_color=TEXT,
-                anchor="w",
-            )
-            name_lbl.grid(row=0, column=0, sticky="w")
-
-            app = game["app"]
-            if app == self._store_job:
-                percent_lbl = ctk.CTkLabel(
-                    row,
-                    text=f"Installing… {self._store_percent}",
-                    font=(UI_FONT, 13),
-                    text_color=TEXT_MUTED,
-                )
-                percent_lbl.grid(row=0, column=1, sticky="e")
-                self._store_percent_lbl = percent_lbl
-
-                cancel_btn = ctk.CTkButton(
-                    row,
-                    text="Cancel",
-                    fg_color=SURFACE_2,
-                    text_color=TEXT,
-                    hover_color=HOVER_BG,
-                    width=80,
-                    height=28,
-                    command=lambda: setattr(self, "_store_cancel", True),
-                )
-                cancel_btn.grid(row=0, column=2, padx=5, sticky="e")
-            elif app in self._store_installed:
-                installed_lbl = ctk.CTkLabel(
-                    row,
-                    text="Installed",
-                    font=(UI_FONT, 13),
-                    text_color=TEXT_MUTED,
-                )
-                installed_lbl.grid(row=0, column=1, sticky="e")
-
-                uninstall_btn = ctk.CTkButton(
-                    row,
-                    text="Uninstall",
-                    fg_color=SURFACE_2,
-                    text_color=TEXT,
-                    hover_color=HOVER_BG,
-                    width=96,
-                    height=28,
-                    command=lambda g=game: self._store_uninstall(g),
-                )
-                uninstall_btn.grid(row=0, column=2, padx=5, sticky="e")
-            else:
-                install_btn = ctk.CTkButton(
-                    row,
-                    text="Install",
-                    fg_color=ACCENT,
-                    text_color=BLACK,
-                    hover_color=ACCENT_HOVER,
-                    width=96,
-                    height=28,
-                    command=lambda g=game: self._store_install(g),
-                )
-                install_btn.grid(row=0, column=1, padx=5, sticky="e")
-                if self._store_job:
-                    install_btn.configure(state="disabled")
-
     def _store_install(self, game):
         """Install a game from Epic or GOG (game["store"])."""
         if game.get("store") == "steam":  # Steam installs it in its own window
             command = library.build_command({"run_with": "Steam", "steam_appid": game["app"]})[0]
             command[-1] = f"steam://install/{game['app']}"
             subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            self.log(f"⬇ Steam is opening the install for {game['name']}. Press Look for games once it's done.")
+            self.log(f"⬇ Steam is opening the install for {game['name']}. Press Sync games once it's done.")
             return
         if self._store_job:
             return
@@ -627,9 +483,7 @@ class StorePage:
             self._store_cache[kind] = (self._store_cache[kind][0], installed)
 
     def _store_changed(self):
-        """An install started or ended: redraw the Install page (if built) and the Library."""
-        if getattr(self, "_store_games_frame", None) is not None and self._store_games_frame.winfo_exists():
-            self._store_fill_games()
+        """An install started or ended: redraw the Library."""
         self.refresh_library()
 
     def _update_progress(self, percent, eta):
@@ -642,8 +496,8 @@ class StorePage:
                 lbl.configure(text=f"Installing… {text}")
 
     def _store_uninstall(self, game):
-        """Uninstall a game Goop installed from the shown store."""
-        k = self._store_k()
+        """Uninstall a game Goop installed from Epic or GOG (game["store"], else the shown store)."""
+        k = self._store_k(game.get("store"))
         if (
             self._goop_dialog(
                 "Uninstall?",
@@ -661,7 +515,8 @@ class StorePage:
                 installed = k["installed"]()
                 self._ui_call(lambda: self._store_set_installed(game.get("store", "epic"), installed))
                 self._ui_call(lambda: self._remove_from_library(game["app"], k["app_key"]))
-                self._ui_call(self._store_fill_games)
+                self._ui_call(self._store_changed)
+                self._ui_call(lambda: self.switch_view(self.LIBRARY_VIEW) if getattr(self, "_current_view", None) == self.DETAIL_VIEW else None)
                 self._ui_call(lambda: self.log(f"🗑 Uninstalled {game['name']}."))
             except RuntimeError as err:
                 e = err
