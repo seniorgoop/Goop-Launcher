@@ -481,7 +481,7 @@ class YardPal(GooPal):
         GooPal.render(self)
 
     def _ball_r(self):
-        return 9.0 * self.size
+        return 11.5 * self.size  # as big as he is standing up
 
     def _render_ball(self):
         """Him rolled up: a ball of goo with a rotating face."""
@@ -500,12 +500,12 @@ class YardPal(GooPal):
         # ball ellipse
         mask.ellipse(((cx - rx) * ss, (cy - ry) * ss, (cx + rx) * ss, (cy + ry) * ss), fill=255)
         # foot: a wide, flat, lumpy skirt of goo he sits in (it wobbles as he rolls)
-        fr = 0.13 * R
-        for i, fx in enumerate((-1.1, -0.55, 0.0, 0.55, 1.1)):
+        fr = 0.1 * R
+        for i, fx in enumerate((-1.0, -0.5, 0.0, 0.5, 1.0)):
             r = fr * (1 + 0.15 * math.sin(self._t * 0.3 + i))
             x, y = cx + fx * R, gy - fr
             mask.ellipse(((x - r) * ss, (y - r) * ss, (x + r) * ss, (y + r) * ss), fill=255)
-        mask.rectangle(((cx - 1.1 * R) * ss, (gy - fr) * ss, (cx + 1.1 * R) * ss, gy * ss), fill=255)
+        mask.rectangle(((cx - 1.0 * R) * ss, (gy - fr) * ss, (cx + 1.0 * R) * ss, gy * ss), fill=255)
         # extra goo
         self._extra_goo(mask, ss, cx, cy - ry)
         # shading
@@ -516,7 +516,7 @@ class YardPal(GooPal):
         # face
         a = self._spin
         face_cx, face_cy = cx, cy - 0.1 * R
-        eye_offsets = [(-0.4 * R, -0.15 * R), (0.4 * R, -0.15 * R)]
+        eye_offsets = [(-6 * self.size, -0.15 * R), (6 * self.size, -0.15 * R)]  # same eye spacing as standing
         cos_a, sin_a = math.cos(a), math.sin(a)
         for dx, dy in eye_offsets:
             x = round(dx * cos_a - dy * sin_a)
@@ -528,7 +528,7 @@ class YardPal(GooPal):
                 draw.point((ex, ey), fill=ink)
             else:
                 # 2x3 block
-                draw.rectangle((ex - 1, ey - 1, ex, ey + 1), fill=ink)
+                draw.rectangle((ex - 1, ey - 1, ex + 1, ey + 2), fill=ink)  # his usual 3x4 eyes
                 draw.point((ex - 1, ey - 1), fill=white)
         # smile points
         smile_points = [(-2, 0), (-1, 1), (0, 1), (1, 1), (2, 0)]
