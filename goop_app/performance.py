@@ -63,21 +63,26 @@ class PerformancePage:
         left.grid(row=0, column=0, sticky="nsw", padx=(0, 16))
         left.grid_propagate(False)
         left.grid_columnconfigure(0, weight=1)
-        left.grid_rowconfigure(1, weight=1)
+        left.grid_rowconfigure(2, weight=1)
         ctk.CTkLabel(left, text="Sessions", text_color=TEXT, anchor="w",
                      font=ctk.CTkFont(family=UI_FONT, size=15, weight="bold")).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 6))
         # How long you've played in all, quietly beside the heading.
         self.perf_total = ctk.CTkLabel(left, text="", anchor="e", text_color=TEXT_FAINT, font=(UI_FONT, 12))
         self.perf_total.grid(row=0, column=0, sticky="e", padx=18, pady=(14, 6))
+        # Only show one game's sessions (shown once you've played more than one game).
+        self._perf_game = None
+        self.perf_game_menu = ctk.CTkOptionMenu(left, values=["All games"], height=30, font=(UI_FONT, 12),
+                                                dynamic_resizing=False, command=self._on_perf_game_picked)
+        self.perf_game_menu.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 8))
         self.perf_list = ctk.CTkScrollableFrame(left, fg_color="transparent", corner_radius=0)
-        self.perf_list.grid(row=1, column=0, sticky="nsew", padx=(8, 4), pady=(0, 12))
+        self.perf_list.grid(row=2, column=0, sticky="nsew", padx=(8, 4), pady=(0, 12))
         self.perf_list.grid_columnconfigure(0, weight=1)
         self._perf_cards = {}
         self._perf_cards_key = None
         # Which setting has run best across your sessions.
         self.perf_best = ctk.CTkLabel(left, text="", anchor="w", justify="left", wraplength=250, text_color=TEXT_MUTED,
                                       fg_color=INPUT_BG, corner_radius=12, font=(UI_FONT, 12))
-        self.perf_best.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 14), ipadx=8, ipady=8)
+        self.perf_best.grid(row=3, column=0, sticky="ew", padx=12, pady=(0, 14), ipadx=8, ipady=8)
 
         # --- Right: the picked session ---
         right = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=22, border_width=1, border_color=CARD_BORDER)
@@ -205,8 +210,10 @@ class PerformancePage:
     def _render_history_list(self):
         if not hasattr(self, "perf_list"):
             return
-        items = self.benchmark_history_items[:self.PERF_MAX_CARDS]
+        items = self._perf_items()[:self.PERF_MAX_CARDS]
         live = self._live_session_summary()
+        if live and getattr(self, "_perf_game", None) not in (None, self._session_game(live)):
+            live = None
         key = (bool(live), tuple((item.get("path"), self._session_label(item)) for item in items))
         if key != self._perf_cards_key:
             self._perf_cards_key = key
@@ -252,20 +259,78 @@ class PerformancePage:
             widget.bind("<Button-1>", lambda _e, p=path: self.select_history_session(None if p == "__live__" else p, live=p == "__live__"))
         return card, stripe, number, color
 
+    def open_session_in_performance(self, game_id, path=None):
+        """From a game page: show that game's sessions on the Performance page, with path (or the newest) picked."""
+        self.switch_view("📊 Performance")
+        self._perf_game = game_id
+        self._update_history_views(select_newest=True)
+        if path in self.benchmark_session_paths:
+            self.select_history_session(path)
+
     def select_history_session(self, path, live=False):
         self._selected_history_path = path
         self._perf_selected_live = live
         self._render_history_list()
         self._perf_show_selected()
 
+    def _perf_items(self):
+        if getattr(self, '_perf_game', None) is None:
+            return self.benchmark_history_items
+        return [item for item in self.benchmark_history_items if self._session_game(item) == self._perf_game]
+
+    def _perf_game_choices(self):
+        choices = [('All games', None)]
+        seen_ids = set()
+        label_counts = {}
+        for item in self.benchmark_history_items:
+            game_id = self._session_game(item)
+            if game_id in seen_ids:
+                continue
+            seen_ids.add(game_id)
+            label = item.get('port')
+            if not label:
+                label = 'GTA VI' if game_id == 'gta' else 'Game'
+            base_label = label
+            count = label_counts.get(base_label, 0)
+            if count:
+                label = f"{base_label} ({count + 1})"
+            label_counts[base_label] = count + 1
+            choices.append((label, game_id))
+        return choices
+
+    def _on_perf_game_picked(self, label):
+        choices = self._perf_game_choices()
+        found = False
+        for lbl, gid in choices:
+            if lbl == label:
+                self._perf_game = gid
+                found = True
+                break
+        if not found:
+            self._perf_game = None
+        self._update_history_views(select_newest=True)
+
     def _update_history_views(self, select_newest=False):
         if not hasattr(self, "perf_list"):
             return
         self.perf_total.configure(text=self._play_time_text())
-        best = self._best_settings_text(self.benchmark_history_items)
+        choices = self._perf_game_choices()
+        ids = [gid for _, gid in choices]
+        if self._perf_game not in ids:
+            self._perf_game = None
+        labels = [lbl for lbl, _ in choices]
+        self.perf_game_menu.configure(values=labels)
+        current_label = next((lbl for lbl, gid in choices if gid == self._perf_game), 'All games')
+        self.perf_game_menu.set(current_label)
+        if len(choices) < 3:
+            self.perf_game_menu.grid_remove()
+        else:
+            self.perf_game_menu.grid()
+        items = self._perf_items()
+        best = self._best_settings_text(items)
         self.perf_best.configure(text=best)
         self.perf_best.grid() if best else self.perf_best.grid_remove()
-        paths = [item.get("path") for item in self.benchmark_history_items]
+        paths = [item.get("path") for item in items]
         if select_newest or self._selected_history_path not in paths:
             self._selected_history_path = paths[0] if paths else None
             self._perf_selected_live = False
@@ -392,7 +457,7 @@ class PerformancePage:
     def _play_time_text(self):
         """'12h 40m played · 23 sessions' over every kept session, or "" when there are none."""
         total, count = 0.0, 0
-        for item in self.benchmark_history_items:
+        for item in self._perf_items():
             duration = item.get("duration_seconds")
             if isinstance(duration, (int, float)) and not isinstance(duration, bool) and duration > 0 and not math.isnan(duration):
                 total += duration

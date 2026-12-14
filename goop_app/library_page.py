@@ -1126,6 +1126,10 @@ class LibraryPage:
             anchor="w"
         )
         heading_lbl.grid(row=4, column=0, sticky="w", pady=(20, 8))
+        perf_link = ctk.CTkLabel(frame, text="All in Performance ›", font=(UI_FONT, 12), text_color=TEXT_MUTED,
+                                 anchor="e", cursor="hand2")
+        perf_link.grid(row=4, column=0, sticky="e", pady=(20, 8))
+        perf_link.bind("<Button-1>", lambda _e: self.open_session_in_performance(game_id))
 
         # Sessions list
         sessions = [i for i in (self.benchmark_history_items or []) if i.get("game") == game_id]
@@ -1134,7 +1138,7 @@ class LibraryPage:
 
         if sessions:
             for n, sess in enumerate(sessions):
-                sess_frame = ctk.CTkFrame(frame, fg_color=CARD_BG, corner_radius=10)
+                sess_frame = ctk.CTkFrame(frame, fg_color=CARD_BG, corner_radius=10, cursor="hand2")
                 sess_frame.grid(row=5 + n, column=0, sticky="ew", pady=4)
                 sess_frame.grid_columnconfigure(0, weight=1)
 
@@ -1163,7 +1167,7 @@ class LibraryPage:
                 )
                 dur_lbl.grid(row=0, column=1, sticky="w", padx=8, pady=4)
 
-                fps = sess.get("fps_average")
+                fps = sess.get("benchmark_fps_average")
                 fps_text = f"{int(fps)} FPS avg" if fps else ""
                 fps_lbl = ctk.CTkLabel(
                     sess_frame,
@@ -1173,6 +1177,9 @@ class LibraryPage:
                     anchor="w"
                 )
                 fps_lbl.grid(row=0, column=2, sticky="w", padx=8, pady=4)
+                # Click a session to see its graph, stutters and tips on the Performance page.
+                for w in (sess_frame, date_lbl, dur_lbl, fps_lbl):
+                    w.bind("<Button-1>", lambda _e, p=sess.get("path"): self.open_session_in_performance(game_id, p))
         else:
             no_lbl = ctk.CTkLabel(
                 frame,
