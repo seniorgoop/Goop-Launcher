@@ -243,19 +243,26 @@ class GooPal(tkinter.Canvas):
         lean = q(math.sin(t * 0.15) * (0.6 + 1.6 * min(1.0, abs(self._squash) * 3)))
         if getattr(self, "_angry", 0) > 12:
             lean = 1.0 if int(t) % 2 else -1.0  # shaking with rage
-        key = (w, h, cx, bottom, reach, lean, face)
+        key = (w, h, cx, bottom, reach, lean, self._extra_key(), face)
         if key == getattr(self, "_shown_key", None):
             return  # nothing changed on screen: skip the redraw entirely
         self._shown_key = key
         cache = self.__dict__.setdefault("_frames", {})
-        base = cache.get(key[:6])
+        base = cache.get(key[:7])
         if base is None:
             if len(cache) > 96:
                 cache.clear()
-            base = cache[key[:6]] = self._paint_body(w, h, cx, bottom, top, reach, floor, lean)
+            base = cache[key[:7]] = self._paint_body(w, h, cx, bottom, top, reach, floor, lean)
         frame = base.copy()
         self._draw_face(ImageDraw.Draw(frame), cx + lean * 0.5, top, h, w)
         _blit(self, self._image_item, frame, self.CELL)
+
+    def _extra_key(self):
+        """Anything extra drawn into his goo (the Library yard's drops sinking in) that changes the frame."""
+        return None
+
+    def _extra_goo(self, draw, ss, cx, top):
+        """Draw extra goo into his body mask (merges with him); top is the top of his head, in cells."""
 
     def _paint_body(self, w, h, cx, bottom, top, reach, floor, lean=0.0):
         """The buddy without his face: a round, wobbly gumdrop of jelly with a little
@@ -279,6 +286,7 @@ class GooPal(tkinter.Canvas):
             pts.append((cx + wb * math.cos(a) + lean * math.sin(a) ** 2, base - (base - top) * math.sin(a) ** 0.6))
         pts.append((cx - wb * 1.04, base))
         draw.polygon([(x * ss, y * ss) for x, y in pts], fill=255)
+        self._extra_goo(draw, ss, cx, top)
         frame = self._cel.shade(soft, ground, blur=1.5)
         if w >= 6 and bottom - top >= 6:  # no shine on a puddle (blown up) or a half-formed blob
             shine = _mix_rgb(getattr(self, "_tint", ACCENT), "#ffffff", 0.7)

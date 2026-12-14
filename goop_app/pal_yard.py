@@ -1,4 +1,5 @@
-"""The slime buddy's yard along the bottom of the Library page: he hops around, naps, and plays with a ball."""
+"""The slime buddy's yard along the bottom of the Library page: he rolls around as a ball, naps, chases and soaks up
+the drips from the top bar, and plays with his ball and the little game covers that fall in."""
 import math
 import random
 from PIL import Image, ImageDraw
@@ -14,7 +15,6 @@ class YardPal(GooPal):
         """Initialize YardPal with a wide canvas and custom attributes."""
         self.x = 40.0
         self.goal = None
-        self.ball = {"x": 70.0, "vx": 0.0}
         self._idle = 0.0
         self._gone_for = 0.0
         self._bg = bg
@@ -28,6 +28,13 @@ class YardPal(GooPal):
         self._roll_v = 0.0
         self._pool_scale = 1.0
         self._trail = []
+        self._plan = None          # what he means to do when he gets there: "headbutt", "peek" or None
+        self._plan_toy = None
+        self._dizzy = 0.0          # crashed into a wall too fast
+        self._peek = 0.0           # looking up at the game card you're pointing at
+        self._absorbs = []         # drops sinking into him: dx from his centre, r, t (0 -> 1)
+        self._think = 40.0
+        self._init_toys()
         super().__init__(master, bg, width=600, height=height, can_explode=True)
         self.bind("<ButtonPress-1>", self._click)
         self.bind("<Configure>", self._resized)
@@ -46,7 +53,8 @@ class YardPal(GooPal):
         self._pebbles = None
         lo, hi = self._lo_hi()
         self.x = max(lo, min(hi, self.x))
-        self.ball["x"] = max(lo, min(hi, self.ball["x"]))
+        for t in self.toys:
+            t["x"] = max(t["w"] / 2 + 1, min(self._cols - t["w"] / 2 - 1, t["x"]))
         self._ball_key = None
         self.__dict__.pop("_frames", None)
         self._shown_key = None
@@ -59,9 +67,10 @@ class YardPal(GooPal):
         ex = event.x / self.CELL
         if abs(ex - self.x) < 14 * self.size:
             self._poke(event)
-        elif abs(ex - self.ball["x"]) < 5:
-            self.ball["vx"] = 2.2 if ex <= self.ball["x"] else -2.2
-            self.cheer()
+        elif self._toy_at(ex, event.y / self.CELL) is not None:
+            toy = self._toy_at(ex, event.y / self.CELL)
+            toy["vx"] = 2.2 if ex <= toy["x"] else -2.2
+            toy["vy"] = max(toy["vy"], 0.9)
         else:
             self.goal = ex
 
@@ -88,138 +97,346 @@ class YardPal(GooPal):
             "r": max(1.0, min(2.5, r_px / self.CELL))
         })
 
+    def _init_toys(self):
+        """initialize toys"""
+        self.toys = [{"kind": "ball", "x": 70.0, "y": 0.0, "vx": 0.0, "vy": 0.0,
+                      "w": 5, "h": 5, "img": None, "life": None, "leaving": False}]
+        self.icon_source = None
+        self._icon_wait = 400.0
+
+    def spawn_icon(self, img=None, x=None):
+        """spawn a new icon toy"""
+        if img is None:
+            if self.icon_source:
+                icons = self.icon_source()
+                if icons:
+                    img = random.choice(icons)
+                else:
+                    return
+            else:
+                return
+        if sum(1 for t in self.toys if t["kind"] == "icon") >= 2:
+            return
+        w, h = img.size
+        if x is None:
+            x = random.uniform(20, self._cols - 20)
+        self.toys.append({"kind": "icon", "x": x, "y": self._rows, "vx": random.uniform(-0.3, 0.3),
+                          "vy": 0.0, "w": w, "h": h, "img": img,
+                          "life": random.uniform(500, 900), "leaving": False})
+
+    def _step_toys(self, dt):
+        """update toy physics"""
+        self._icon_wait -= dt
+        if self._icon_wait <= 0:
+            self._icon_wait = random.uniform(500, 1100)
+            self.spawn_icon()
+        remaining = []
+        for toy in self.toys:
+            if toy["life"] is not None and toy["y"] == 0:  # time only runs out once it has landed
+                toy["life"] -= dt
+                if toy["life"] <= 0:
+                    toy["leaving"] = True
+            if toy["leaving"]:
+                toy["vy"] = 0.5
+                if toy["y"] > self._rows + 2:
+                    continue
+                remaining.append(toy)
+                continue
+            toy["vy"] -= 0.16 * dt
+            toy["y"] += toy["vy"] * dt
+            if toy["y"] <= 0:
+                toy["y"] = 0
+                if toy["vy"] < -0.7:  # bounces (cover icons are floppier than the ball)
+                    toy["vy"] = -toy["vy"] * (0.3 if toy["kind"] == "icon" else 0.45)
+                else:
+                    toy["vy"] = 0
+            toy["vx"] *= _damp(0.95 if toy["y"] == 0 else 0.995, dt)
+            if abs(toy["vx"]) < 0.02:
+                toy["vx"] = 0
+            toy["x"] += toy["vx"] * dt
+            half = toy["w"] / 2
+            left = half + 1
+            right = self._cols - half - 1
+            if toy["x"] < left:
+                toy["x"] = left
+                toy["vx"] = -toy["vx"] * 0.6
+            elif toy["x"] > right:
+                toy["x"] = right
+                toy["vx"] = -toy["vx"] * 0.6
+            remaining.append(toy)
+        self.toys = remaining
+        for i, a in enumerate(self.toys):
+            if a["y"] >= 3:
+                continue
+            for b in self.toys[i+1:]:
+                if b["y"] >= 3:
+                    continue
+                overlap = (a["w"] + b["w"]) / 2 - abs(a["x"] - b["x"])
+                if overlap > 0:
+                    if a["x"] < b["x"]:
+                        a["x"] -= overlap / 2
+                        b["x"] += overlap / 2
+                    else:
+                        a["x"] += overlap / 2
+                        b["x"] -= overlap / 2
+                    a["vx"], b["vx"] = b["vx"] * 0.8, a["vx"] * 0.8
+
+    def _push_toys(self, body_half, height, speed):
+        """push toys when moving body"""
+        hits = []
+        for toy in self.toys:
+            if toy["leaving"]:
+                continue
+            if abs(toy["x"] - self.x) < body_half + toy["w"] / 2 and toy["y"] < height:
+                side = 1 if toy["x"] >= self.x else -1
+                toy["x"] = self.x + side * (body_half + toy["w"] / 2)
+                toy["vx"] = side * max(0.6, abs(speed) * 1.3)
+                if abs(speed) > 1.2:
+                    toy["vy"] = max(toy["vy"], 1.1)
+                hits.append(toy)
+        return hits
+
+    def headbutt(self, toy):
+        """apply headbutt to a toy"""
+        toy["vy"] = 1.9 + random.uniform(0, 0.5)
+        toy["vx"] = random.uniform(-0.6, 0.6)
+
+    def _paint_toys(self, draw, img, gy):
+        """draw toys onto image"""
+        tint = getattr(self, "_tint", ACCENT)
+        for toy in self.toys:
+            bottom = gy - 1 - round(toy["y"])
+            if toy["kind"] == "ball":
+                cx, cy = round(toy["x"]), bottom - 2
+                draw.ellipse((cx-2, cy-2, cx+2, cy+2),
+                             fill=_mix_rgb(tint, "#ffffff", 0.35))
+                stripe_x = cx - 1 + (round(toy["x"] * 1.5) % 3)
+                draw.rectangle((stripe_x, cy-1, stripe_x, cy+1),
+                               fill=_mix_rgb(tint, self._bg, 0.45))
+            else:
+                left = round(toy["x"] - toy["w"] / 2)
+                top = bottom - toy["h"] + 1
+                img.paste(toy["img"], (left, top))
+                draw.rectangle((left-1, top-1, left+toy["w"], top+toy["h"]),
+                               outline=_rgb_tuple(BLACK))
+
+    def _toys_key(self):
+        """key for toy state"""
+        return tuple((round(t["x"]), round(t["y"]), t["kind"]) for t in self.toys)
+
+    def _toy_at(self, cx, cy_from_top):
+        """return toy under pointer"""
+        gy = int(self._rows - 3.0) + 2
+        for toy in self.toys:
+            left = toy["x"] - toy["w"] / 2 - 1
+            right = toy["x"] + toy["w"] / 2 + 1
+            if not (left <= cx <= right):
+                continue
+            bottom = gy - 1 - toy["y"]
+            top = bottom - toy["h"] - 1
+            if top <= cy_from_top <= bottom:
+                return toy
+        return None
+
+    def _land_drop(self, d):
+        """A drop hit the ground: a splat (merges with one close by)."""
+        for s in self._splats:
+            if abs(s["x"] - d["x"]) < 4:
+                s["w"] = min(7, s["w"] + 1)
+                s["x"] = (s["x"] + d["x"]) / 2
+                return
+        if len(self._splats) < 6:
+            self._splats.append({"x": d["x"], "w": 2 + round(d["r"])})
+
+    def _hits_me(self, d):
+        """Is the falling drop touching him (as a ball or sitting)?"""
+        if self.gone:
+            return False
+        balled = self._curl > 0.5
+        half = self._ball_r() if balled else 12 * self.size
+        top = self._rows - 3.0 - (2 * self._ball_r() if balled else 26 * self.size) - self._hop
+        return abs(d["x"] - self.x) < half and d["y"] + d["r"] >= top
+
+    def _think_up(self):
+        """Pick something to do by himself."""
+        lo, hi = self._lo_hi()
+        rng = self._rng
+        toys = [t for t in self.toys if not t["leaving"]]
+        options = [(2, "roll"), (1, "derp")]
+        if self._falling:
+            options.append((5, "drop"))
+        if toys:
+            options.append((4, "toy"))
+        if self._splats:
+            options.append((3, "splat"))
+        pick = rng.uniform(0, sum(w for w, _ in options))
+        for w, chosen in options:
+            pick -= w
+            if pick <= 0:
+                break
+        self._plan, self._plan_toy = None, None
+        if chosen == "drop":  # derpy aim: he often misses
+            self.goal = rng.choice(self._falling)["x"] + rng.uniform(-8, 8)
+        elif chosen == "toy":
+            toy = rng.choice(toys)
+            side = 1 if toy["x"] > self.x else -1
+            self.goal = toy["x"] - side * (self._ball_r() + toy["w"] / 2 + 1)
+            self._plan, self._plan_toy = "headbutt", toy
+        elif chosen == "splat":
+            self.goal = min(self._splats, key=lambda s: abs(s["x"] - self.x))["x"]
+        elif chosen == "roll":
+            self.goal = rng.uniform(lo, hi)
+        else:
+            self._look_target = [rng.uniform(-1, 1), rng.uniform(-1, 1)]
+            self._excited = 10
+        if self.goal is not None:
+            self.goal = max(lo, min(hi, self.goal))
+
     def step(self, dt=ANIM_DT):
         GooPal.step(self, dt)
-
         gy = int(self._rows - 3.0) + 2
-        new_falling = []
+        falling = []
         for d in self._falling:
             d["vy"] = min(3.0, d["vy"] + 0.12 * dt)
             d["y"] += d["vy"] * dt
-            if (not self.gone and abs(d["x"] - self.x) < 12 * self.size
-                    and d["y"] >= self._rows - 3.0 - 26 * self.size - self._hop):
-                self.cheer()
-                continue  # drop eaten
-            if d["y"] + d["r"] >= gy - 1:
-                merged = False
-                for s in self._splats:
-                    if abs(s["x"] - d["x"]) < 4:
-                        s["w"] = min(7, s["w"] + 1)
-                        s["x"] = (s["x"] + d["x"]) / 2
-                        merged = True
-                        break
-                if not merged and len(self._splats) < 6:
-                    self._splats.append({"x": d["x"], "w": 2 + round(d["r"])})
-                continue  # drop removed
-            new_falling.append(d)
-        self._falling = new_falling
-
+            if self._hits_me(d):  # it sinks into him
+                self._absorbs.append({"dx": d["x"] - self.x, "r": d["r"], "t": 0.0})
+                self._squash_v += 0.18
+            elif d["y"] + d["r"] >= gy - 1:
+                self._land_drop(d)
+            else:
+                falling.append(d)
+        self._falling = falling
+        for a in list(self._absorbs):
+            a["t"] += 0.045 * dt
+            if a["t"] >= 1:  # all soaked in: a happy gulp
+                self._absorbs.remove(a)
+                self._excited = 6
+                self._squash_v -= 0.25
+        self._step_toys(dt)
         if self.gone:
+            self._absorbs = []
             self._gone_for += dt
             if self._gone_for > 60:
                 self._gone_for = 0
                 self.revive()
             return
-
         self._idle += dt
         if self._idle > 900 and self.mood == "idle" and self.goal is None:
             self.mood = "sleepy"
         if self.mood == "sleepy":
             return
-
-        if self.goal is None and self.mood == "idle":
-            if self._splats and self._rng.random() < 0.03 * dt:
-                nearest = min(self._splats, key=lambda s: abs(s["x"] - self.x))
-                self.goal = nearest["x"]
-            elif self._rng.random() < 0.012 * dt:
-                lo, hi = self._lo_hi()
-                if self._rng.random() < 0.4:
-                    self.goal = self.ball["x"]
-                else:
-                    self.goal = self._rng.uniform(lo, hi)
+        self._dizzy = max(0.0, self._dizzy - dt)
+        self._peek = max(0.0, self._peek - dt)
+        if self._dizzy > 0:  # eyes spinning
+            self._look_target = [math.sin(self._t * 0.5), math.cos(self._t * 0.5)]
+        elif self.goal is None and not self._rolling and self._curl == 0 and self.mood == "idle" and self._peek == 0:
+            self._think -= dt
+            if self._think <= 0:
+                self._think = self._rng.uniform(25, 90)
+                self._think_up()
 
         # Moving: he curls into a ball and rolls; his puddle stays behind and a fading trail marks the way.
-        if self.goal is not None:
-            if not self._rolling:
-                self._rolling = True
-                self._squash_v += 0.35
-            if self._rolling:
-                self._curl = min(1.0, self._curl + 0.12 * dt)
-                if self._curl >= 1.0 and self.goal is not None:
-                    d = self.goal - self.x
-                    target = max(-1.6, min(1.6, d * 0.12))
-                    self._roll_v += (target - self._roll_v) * min(1, 0.15 * dt)
-                    prev_int_x = int(self.x)
-                    self.x += self._roll_v * dt
-                    self._spin += self._roll_v * dt / self._ball_r()
-                    if int(self.x) != prev_int_x:
-                        self._trail.append({"x": self.x, "life": 80.0})
-                        if len(self._trail) > 120:
-                            self._trail.pop(0)
-                    if abs(d) < 1.0 and abs(self._roll_v) < 0.3:
-                        self.goal = None
-        else:
-            self._rolling = False
-
-        if not self._rolling and self._curl > 0.0:
+        if self.goal is not None and not self._rolling and self._dizzy == 0:
+            self._rolling = True
+            self._squash_v += 0.35
+        if self._rolling and self.goal is None:
+            self._rolling = False  # goal dropped on the way (a crash, a nap): unroll
+        if self._rolling:
+            self._curl = min(1.0, self._curl + 0.12 * dt)
+            if self._curl >= 1 and self.goal is not None:
+                d = self.goal - self.x
+                target = max(-2.0, min(2.0, d * 0.14))
+                self._roll_v += (target - self._roll_v) * min(1, 0.12 * dt)
+                before = int(self.x)
+                self.x += self._roll_v * dt
+                self._spin += self._roll_v * dt / self._ball_r()
+                if int(self.x) != before:
+                    self._trail.append({"x": self.x, "life": 80.0})
+                    del self._trail[:-120]
+                if abs(d) < 1.5 and abs(self._roll_v) < 0.35:
+                    self.goal, self._rolling = None, False
+        elif self._curl > 0:
             self._curl = max(0.0, self._curl - 0.1 * dt)
             self._roll_v = 0.0
-            if self._curl == 0.0:
+            if self._curl == 0:  # plops back into shape, then does what he came for
                 self._squash_v += 0.45
                 self._pool_scale = 0.2
-
-        if self._curl > 0.0:
+                toy = self._plan_toy
+                if self._plan == "headbutt" and toy in self.toys and abs(toy["x"] - self.x) < self._ball_r() + toy["w"] / 2 + 6:
+                    self._hop_v = 1.3
+                    self.headbutt(toy)
+                    self._excited = 12
+                elif self._plan == "peek":
+                    self._peek = 60
+                    self._look_target = [0.0, -1.0]
+                self._plan, self._plan_toy = None, None
+        if self._curl > 0:
             self._pool_scale = max(0.0, self._pool_scale - 0.15 * dt)
         else:
             self._pool_scale = min(1.0, self._pool_scale + 0.04 * dt)
-
         for t in self._trail:
             t["life"] -= dt
         self._trail = [t for t in self._trail if t["life"] > 0]
-    
+
         lo, hi = self._lo_hi()
         if self.x < lo or self.x > hi:
             self.x = max(lo, min(hi, self.x))
-            self.goal = None
-            self._squash_v += 0.35
-            if self._rolling:
-                self._roll_v = 0.0
+            if abs(self._roll_v) > 1.3:  # crashed: dizzy for a bit
+                self._dizzy = 45
+                self._squash_v += 0.6
+            else:
+                self._squash_v += 0.35
+            self.goal, self._rolling, self._plan = None, False, None
+            self._roll_v = -self._roll_v * 0.3
 
-        if self._hop <= 0:
-            remaining_splats = []
-            for s in self._splats:
-                if abs(s["x"] - self.x) < 6:
-                    self._squash_v -= 0.2
-                    self._excited = 8
-                else:
-                    remaining_splats.append(s)
-            self._splats = remaining_splats
+        balled = self._curl > 0.5
+        hits = self._push_toys(self._ball_r() if balled else 14 * self.size * 1.5 * self._pool_scale + 1,
+                               2 * self._ball_r() if balled else 26 * self.size, self._roll_v if balled else 0)
+        if any(abs(t["vx"]) > 1.5 for t in hits) and self._rng.random() < 0.3:
+            self._excited = 8
+        if self._hop <= 0 and self._curl == 0:  # eats the splats he sits on
+            for s in [s for s in self._splats if abs(s["x"] - self.x) < 6]:
+                self._splats.remove(s)
+                self._squash_v -= 0.2
+                self._excited = 8
 
-        br = 2.5
-        reach = (self._ball_r() if self._curl > 0 else 14 * self.size * 1.5 * self._pool_scale) + br  # his puddle's edge (or the rolling ball) nudges it
-        if abs(self.ball["x"] - self.x) < reach:
-            side = 1 if self.ball["x"] >= self.x else -1
-            self.ball["x"] = self.x + side * reach
-            if abs(self.ball["vx"]) < 1.0:
-                self.ball["vx"] = side * 1.3
-            if self.goal is not None and abs(self.goal - self.ball["x"]) < 3:
-                self.goal = None
+    def peek_at(self, x_cells):
+        """You're pointing at a game card above him: he rolls under it and looks up."""
+        if self.gone or self.mood == "sleepy" or self._dizzy > 0:
+            return
+        lo, hi = self._lo_hi()
+        self.goal = max(lo, min(hi, x_cells))
+        self._plan, self._plan_toy = "peek", None
 
-        self.ball["x"] += self.ball["vx"] * dt
-        self.ball["vx"] *= _damp(0.95, dt)
-        if abs(self.ball["vx"]) < 0.02:
-            self.ball["vx"] = 0
-        if self.ball["x"] < 3:
-            self.ball["x"] = 3
-            self.ball["vx"] = -self.ball["vx"] * 0.6
-        elif self.ball["x"] > self._cols - 3:
-            self.ball["x"] = self._cols - 3
-            self.ball["vx"] = -self.ball["vx"] * 0.6
+    def _extra_key(self):
+        return tuple((round(a["dx"]), round(a["t"] * 6)) for a in self._absorbs) + (self._dizzy > 0, self._peek > 0)
+
+    def _extra_goo(self, draw, ss, cx, top):
+        """Drops that hit him sink in, shrinking as they go."""
+        for a in self._absorbs:
+            r = a["r"] * (1 - a["t"] * 0.7)
+            x = cx + a["dx"] * (1 - a["t"])
+            y = top - r + a["t"] * (r * 2 + 3)
+            draw.ellipse(((x - r) * ss, (y - r) * ss, (x + r) * ss, (y + r) * ss), fill=255)
+
+    def _draw_face(self, draw, cx, top, h, w):
+        if self._dizzy > 0:  # spiral eyes and a wobbly mouth
+            ink = _rgb_tuple(BLACK)
+            eye_y, k = round(top + h), int(self._t) % 4
+            ring = [(-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)]
+            for ex in (round(cx) - 6, round(cx) + 6):
+                draw.point([(ex + dx, eye_y + dy) for i, (dx, dy) in enumerate(ring) if (i + k * 2) % 8 < 6] + [(ex, eye_y)], fill=ink)
+            my = eye_y + 4
+            draw.point([(round(cx) + i, my + (i + k) % 2) for i in range(-2, 3)], fill=ink)
+            return
+        GooPal._draw_face(self, draw, cx, top - (1 if self._peek > 0 else 0), h, w)
 
     def _paint_backdrop(self):
         self._backdrop.paste(_rgb_tuple(self._bg), [0, 0, self._cols, self._rows])
         draw = ImageDraw.Draw(self._backdrop)
         gy = int(self._rows - 3.0) + 2
+        tint = getattr(self, "_tint", ACCENT)
         ground_color = _mix_rgb(ACCENT, self._bg, 0.82)
         draw.line([(0, gy), (self._cols - 1, gy)], fill=ground_color)
         if self._pebbles is None:
@@ -228,37 +445,22 @@ class YardPal(GooPal):
                              for _ in range(2 * self._cols // 40)]
         for x, w in self._pebbles:
             draw.rectangle([x, gy - 1, x + w - 1, gy - 1], fill=ground_color)
-        # Trail
-        for t in self._trail:
-            color = _mix_rgb(getattr(self, "_tint", ACCENT), self._bg,
-                             0.35 + 0.6 * (1 - t["life"] / 80))
-            draw.point((int(t["x"]), gy - 1), fill=color)
-        bx = round(self.ball["x"])
-        by = gy - 3  # resting on the ground line
-        ball_color = _mix_rgb(getattr(self, "_tint", ACCENT), "#ffffff", 0.35)
-        draw.ellipse([bx - 2, by - 2, bx + 2, by + 2], fill=ball_color)
-        stripe_x = bx - 1 + (round(self.ball["x"] * 1.5) % 3)
-        stripe_color = _mix_rgb(getattr(self, "_tint", ACCENT), self._bg, 0.45)
-        draw.rectangle([stripe_x, by - 1, stripe_x, by + 1], fill=stripe_color)
-
-        splat_color = _mix_rgb(getattr(self, "_tint", ACCENT), self._bg, 0.25)
+        for t in self._trail:  # his slime trail, fading
+            draw.point((int(t["x"]), gy - 1), fill=_mix_rgb(tint, self._bg, 0.35 + 0.6 * (1 - t["life"] / 80)))
+        self._paint_toys(draw, self._backdrop, gy)
+        splat_color = _mix_rgb(tint, self._bg, 0.25)
         for s in self._splats:
-            x = round(s["x"])
-            w = s["w"]
+            x, w = round(s["x"]), s["w"]
             draw.rectangle((round(x - w / 2), gy - 1, round(x + w / 2), gy - 1), fill=splat_color)
             draw.rectangle((round(x - w / 2) + 1, gy - 2, round(x + w / 2) - 1, gy - 2), fill=splat_color)
-
-        goo_color = _rgb_tuple(getattr(self, "_tint", ACCENT))
+        goo_color = _rgb_tuple(tint)
         for d in self._falling:
-            x = round(d["x"])
-            y = round(d["y"])
-            r = round(d["r"])
+            x, y, r = round(d["x"]), round(d["y"]), round(d["r"])
             draw.ellipse((x - r, y - r, x + r, y + r), fill=goo_color)
-            tail_y = y - r - round(1 + d["vy"])
-            draw.line((x, tail_y, x, y - r), fill=goo_color)
+            draw.line((x, y - r - round(1 + d["vy"]), x, y - r), fill=goo_color)
 
     def render(self):
-        key = (round(self.ball["x"]), self._cols,
+        key = (self._toys_key(), self._cols,
                tuple((round(d["x"]), round(d["y"])) for d in self._falling),
                tuple((round(s["x"]), s["w"]) for s in self._splats),
                tuple((int(t["x"]), int(t["life"] // 10)) for t in self._trail))
@@ -276,39 +478,36 @@ class YardPal(GooPal):
         return 9.0 * self.size
 
     def _render_ball(self):
+        """Him rolled up: a ball of goo with googly eyes and his tongue out."""
         R = self._ball_r() * (1.25 - 0.25 * self._curl)  # starts as wide as his body, then tightens
         cx = self.x
-        floor = self._rows - 3.0
-        cy = floor - 1 - R * (0.85 + 0.15 * self._curl) + 0.5
-        key = ("ball", round(cx * 2), round(R * 2), round(self._spin * 6) % 38, round(self._squash, 1))
+        cy = self._rows - 3.0 - 1 - R * (0.85 + 0.15 * self._curl) + 0.5
+        lag = max(-1, min(1, round(-self._roll_v)))  # pupils slosh behind the way he rolls
+        key = ("ball", round(cx * 2), round(R * 2), round(self._spin * 6) % 38, round(self._squash, 1), lag, self._extra_key())
         if key == self._shown_key:
             return
         self._shown_key = key
-
-        rx = R * (1 + 0.25 * self._squash)
-        ry = R * (1 - 0.25 * self._squash)
+        rx, ry = R * (1 + 0.25 * self._squash), R * (1 - 0.25 * self._squash)
         ss = GooCel.SS
         soft, mask = self._cel.canvas((self._cols, self._rows))
         mask.ellipse(((cx - rx) * ss, (cy - ry) * ss, (cx + rx) * ss, (cy + ry) * ss), fill=255)
+        self._extra_goo(mask, ss, cx, cy - ry)
         frame = self._cel.shade(soft, self._backdrop, blur=1.5)
-
-        # Eyes
-        ink = _rgb_tuple(BLACK)
-        for side in (-1, 1):
-            a = self._spin + side * 0.45 - math.pi / 2
-            ex = cx + math.cos(a) * R * 0.5
-            ey = cy + math.sin(a) * R * 0.5
-            if math.sin(a) < 0.2:
-                ImageDraw.Draw(frame).rectangle((round(ex), round(ey), round(ex) + 1, round(ey) + 1), fill=ink)
-
-        # Shine
-        shine_color = _mix_rgb(getattr(self, "_tint", ACCENT), "#ffffff", 0.7)
-        ImageDraw.Draw(frame).rectangle((round(cx - rx * 0.5), round(cy - ry * 0.5),
-                                         round(cx - rx * 0.5) + 1, round(cy - ry * 0.5) + 1),
-                                      fill=shine_color)
-        ImageDraw.Draw(frame).rectangle((round(cx - rx * 0.5), round(cy - ry * 0.5) + 1,
-                                         round(cx - rx * 0.5) + 1, round(cy - ry * 0.5) + 2),
-                                      fill=shine_color)
-
-        # Blit frame
+        draw = ImageDraw.Draw(frame)
+        tint = getattr(self, "_tint", ACCENT)
+        ink, white = _rgb_tuple(BLACK), (255, 255, 255)
+        for side in (-1, 1):  # googly eyes turning with the roll (hidden on the underside)
+            a = self._spin + side * 0.5 - math.pi / 2
+            if math.sin(a) < 0.3:
+                ex, ey = round(cx + math.cos(a) * R * 0.5), round(cy + math.sin(a) * R * 0.5)
+                draw.rectangle((ex - 1, ey - 1, ex + 1, ey + 1), fill=white)
+                draw.point((ex + lag, ey + (1 if side < 0 else 0)), fill=ink)  # derpy: each pupil its own way
+        if abs(self._roll_v) > 0.9:  # tongue out at speed
+            a = self._spin - math.pi / 2
+            tx, ty = round(cx + math.cos(a) * R * 0.25), round(cy + math.sin(a) * R * 0.25 + 3)
+            if math.sin(a) < 0.3:
+                draw.rectangle((tx, ty, tx, ty + 1), fill=_mix_rgb(tint, "#ff7aa8", 0.55))
+        sx, sy = round(cx - rx * 0.5), round(cy - ry * 0.5)
+        shine = _mix_rgb(tint, "#ffffff", 0.7)
+        draw.rectangle((sx, sy, sx, sy + 1), fill=shine)
         _blit(self, self._image_item, frame, self.CELL)

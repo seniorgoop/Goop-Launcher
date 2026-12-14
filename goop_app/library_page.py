@@ -129,6 +129,7 @@ class LibraryPage:
         self.library_yard, self._yard_after = None, None
         if Image is not None:
             self.library_yard = YardPal(self.content_area, BLACK)
+            self.library_yard.icon_source = self._yard_icons  # tiny game covers fall into his yard to play with
             if getattr(self, "_slime_topbar", False):
                 self.topbar.catchers.append(self.library_yard)  # drips from the top bar land in his yard
             ctk.CTkFrame(view, fg_color="transparent", width=1,
@@ -334,6 +335,25 @@ class LibraryPage:
         game[key] = not game.get(key)
         self._save_library()
         self.refresh_library()  # also redraws the game page
+
+    def _yard_icons(self):
+        """Pixel-sized copies of the Library's game covers, for the yard buddy to play with."""
+        cache = self.__dict__.setdefault("_yard_icon_cache", {})
+        icons = []
+        for frame in getattr(self, "_library_tiles", []):
+            data = getattr(frame, "_cover_data", None)
+            if not data:
+                continue
+            key = hash(data)
+            if key not in cache:
+                try:
+                    cache[key] = Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB").resize((8, 11), Image.LANCZOS)
+                except Exception:
+                    _note_error()
+                    cache[key] = None
+            if cache[key] is not None:
+                icons.append(cache[key])
+        return icons
 
     def _yard_tick(self):
         """Animate the yard buddy only while the Library is on screen."""
@@ -926,6 +946,9 @@ class LibraryPage:
         frame._cover_job = None
 
         def _on_enter(event):
+            yard = getattr(self, "library_yard", None)
+            if yard is not None and yard.winfo_ismapped():  # the buddy rolls over to look up at it
+                yard.peek_at((frame.winfo_rootx() + frame.winfo_width() / 2 - yard.winfo_rootx()) / yard.CELL)
             # Every hover drips a fresh pattern: the old drips snap back in and new ones run out.
             frame._cover_seed = random.getrandbits(32)
             frame._cover_frames = None
