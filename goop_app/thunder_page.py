@@ -33,7 +33,7 @@ class ThunderPage:
         if not game:
             self._goop_dialog(
                 "Get mods",
-                "Pick a game from your Library first. GTA VI mods aren't on Thunderstore.",
+                "GTA VI has no mods on Thunderstore or Nexus yet. Pick another game in the list next to Get mods, then press Get mods again.",
                 ("OK",),
             )
             return
