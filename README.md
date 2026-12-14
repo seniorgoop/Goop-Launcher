@@ -82,7 +82,7 @@ You need your own copy of the game (the folder with `game_scarlett_master.exe`),
 
 ```bash
 sudo dnf install -y git python3 python3-pip python3-tkinter python3-pillow
-pip install --user customtkinter
+pip install --user customtkinter keyring websocket-client
 
 # Recommended
 sudo dnf install -y umu-launcher gamemode mangohud vulkan-tools
@@ -95,7 +95,7 @@ sudo dnf install -y umu-launcher gamemode mangohud vulkan-tools
 
 ```bash
 sudo apt install -y git python3 python3-pip python3-tk python3-pil
-python3 -m pip install --user --break-system-packages customtkinter
+python3 -m pip install --user --break-system-packages customtkinter keyring websocket-client
 
 # Recommended
 sudo apt install -y gamemode mangohud vulkan-tools
@@ -110,7 +110,7 @@ sudo apt install -y gamemode mangohud vulkan-tools
 
 ```bash
 sudo pacman -S --needed git python python-pip tk python-pillow
-python -m pip install --user --break-system-packages customtkinter
+python -m pip install --user --break-system-packages customtkinter keyring websocket-client
 
 # Recommended
 sudo pacman -S --needed umu-launcher gamemode mangohud vulkan-tools
@@ -178,7 +178,7 @@ MangoHud's in-game FPS overlay has no Windows version; the Steam overlay or your
 2. In **PowerShell**, install the two libraries and start Goop:
 
    ```powershell
-   py -m pip install customtkinter pillow
+   py -m pip install customtkinter pillow keyring websocket-client
    py $HOME\Goop\GoopLauncher.py
    ```
 

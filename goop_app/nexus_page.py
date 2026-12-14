@@ -25,7 +25,7 @@ from goop_app.common import (
     LAUNCH_OPTIONS,
 )
 from goop_app.system import IS_WINDOWS, windowless_python
-from goop_app import nexus, inbox, library
+from goop_app import nexus, inbox, library, vault
 
 
 class NexusPage:
@@ -168,7 +168,9 @@ class NexusPage:
         else:
             name = self._nx_account.get("name", "Unknown")
             premium = self._nx_account.get("premium", False)
-            status_text = f"Connected as {name}" + (" (Premium)" if premium else "")
+            status_text = f"Connected as {name}" + (" (Premium)" if premium else "") + f" · key {vault.mask(nexus.get_key())}"
+            if not vault.available():
+                status_text += " · kept until Goop closes" 
             self._nx_status.configure(text=status_text)
 
             game = library.find_game(self.library_games, self._ts_game) if self._ts_game else None
@@ -211,8 +213,10 @@ class NexusPage:
         def worker():
             try:
                 nexus.validate(key)
-                nexus.set_key(key)
-                self._ui_call(self._nx_refresh)
+                saved = nexus.set_key(key)
+                if not saved:
+                    self.log("⚠️ Nexus Mods: " + vault.why_not())
+                self._ui_call(lambda: (self._nx_key.delete(0, "end"), self._nx_refresh()))
             except RuntimeError as exc:
                 msg = str(exc)
                 self._ui_call(lambda: self._nx_status.configure(text=msg))

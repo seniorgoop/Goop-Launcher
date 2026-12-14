@@ -68,7 +68,7 @@ if (-not $python) {
 Write-Host "Using Python: $python"
 
 Write-Host "Installing the libraries Goop needs..."
-& $python -m pip install --upgrade --disable-pip-version-check customtkinter pillow
+& $python -m pip install --upgrade --disable-pip-version-check customtkinter pillow keyring websocket-client
 if ($LASTEXITCODE -ne 0) {
     Fail "Couldn't install the libraries Goop needs. Check your internet connection and try again."
 }

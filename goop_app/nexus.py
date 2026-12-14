@@ -11,6 +11,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+from goop_app import vault
 from goop_app.common import APP_ROOT
 
 NEXUS_DIR = os.path.join(APP_ROOT, "nexus")
@@ -23,27 +24,20 @@ KEY_PAGE = "https://www.nexusmods.com/users/myaccount?tab=api"
 
 
 def get_key() -> str:
-    """Return the stored Nexus API key."""
-    try:
-        with open(KEY_FILE, "r", encoding="utf-8") as f:
-            return f.read().strip()
-    except OSError:
-        return ""
+    """Return the Nexus API key from the OS keyring (moving an old plain-text key file there first)."""
+    if os.path.exists(KEY_FILE):
+        vault.adopt_file("nexus", KEY_FILE)
+    return vault.get("nexus")
 
 
-def set_key(key):
-    """Store the Nexus API key."""
-    os.makedirs(NEXUS_DIR, exist_ok=True)
-    with open(KEY_FILE, "w", encoding="utf-8") as f:
-        f.write(key.strip())
-    try:
-        os.chmod(KEY_FILE, 0o600)
-    except OSError:
-        pass
+def set_key(key) -> bool:
+    """Save the Nexus API key in the OS keyring; False means it's kept only until Goop closes."""
+    return vault.save("nexus", key.strip())
 
 
 def clear_key():
-    """Remove the stored Nexus API key."""
+    """Forget the Nexus API key (keyring and any old key file)."""
+    vault.delete("nexus")
     try:
         os.remove(KEY_FILE)
     except OSError:

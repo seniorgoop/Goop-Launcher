@@ -262,7 +262,8 @@ def _note_error():
             mode = 'a'
         with open(HIDDEN_ERRORS_FILE, mode, encoding='utf-8') as f:
             timestamp = time.strftime('%Y-%m-%d %H:%M:%S')
-            exc_str = str(exc_value)[:300]
+            from goop_app import vault
+            exc_str = vault.redact(str(exc_value))[:300]
             line = f"{timestamp} | {file_rel}:{lineno} | {exc_type.__name__} | {exc_str}\n"
             f.write(line)
     except OSError:

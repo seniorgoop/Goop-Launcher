@@ -1,4 +1,5 @@
 """Settings cards, themes, the log and config.json. Part of the GoopLauncher window class."""
+from goop_app import vault
 import customtkinter as ctk
 import json
 import os
@@ -16,6 +17,8 @@ from goop_app.common import (
     GOOP_SCRIPT,
     ACCENT,
     ACCENT_HOVER,
+    DANGER,
+    DANGER_SOFT,
     ACTIVE_THEME,
     APP_ROOT,
     BLACK,
@@ -53,7 +56,7 @@ from goop_app.common import (
     WARNING,
 )
 from goop_app.common import LARP_PRESET
-from goop_app import runners
+from goop_app import runners, stores, nexus
 from goop_app.system import IS_WINDOWS
 from goop_app.system import create_windows_shortcut, start_menu_shortcut, windowless_python
 
@@ -245,6 +248,7 @@ class SettingsAndLog:
             self.build_ge_proton_card(playing, 2)
         self.build_app_menu_card(view, 6)
         self.build_steam_card(view, 7)
+        self.build_logins_card(view, 8)
         self._fold_cards(view, open_first=True)
 
         view = self.setup_sections["advanced"]
@@ -318,6 +322,94 @@ class SettingsAndLog:
         self.save_config()
         if IS_WINDOWS and self.mangohud_var.get() and not self._presentmon_allowed():
             self._allow_presentmon()
+
+    def build_logins_card(self, view, row):
+        card = self.create_card(
+            view,
+            "Saved logins",
+            row,
+            "Your Epic, GOG, Nexus Mods and GitHub logins are kept in your system's keyring (KWallet / GNOME Keyring, Windows Credential Manager or macOS Keychain), never in Goop's folder, and Goop talks to those sites directly."
+        )
+        card.grid_columnconfigure(0, weight=1)
+        self._logins_status = ctk.CTkLabel(
+            card,
+            text="",
+            font=(UI_FONT, 12),
+            text_color=TEXT_MUTED,
+            anchor="w",
+            justify="left",
+            wraplength=620,
+        )
+        self._logins_status.grid(
+            row=2,
+            column=0,
+            padx=15,
+            pady=(4, 14),
+            sticky="w",
+        )
+        status_text = (
+            "Keyring found: logins stay saved between starts."
+            if vault.available()
+            else vault.why_not()
+        )
+        self._logins_status.configure(text=status_text)
+        self._logins_btn = ctk.CTkButton(
+            card,
+            text="Log out everywhere",
+            width=170,
+            height=34,
+            fg_color=DANGER_SOFT,
+            text_color=DANGER,
+            hover_color=SURFACE_2,
+            border_width=1,
+            border_color=DANGER,
+            command=self._log_out_everywhere,
+        )
+        self._logins_btn.grid(
+            row=2,
+            column=1,
+            padx=15,
+            pady=(4, 14),
+        )
+        return card
+
+    def _log_out_everywhere(self):
+        choice = self._goop_dialog(
+            "Log out everywhere",
+            "Goop forgets your Epic, GOG, Nexus Mods and GitHub logins and wipes them from the keyring. Installed games and mods stay.",
+            ("Log out", "Cancel"),
+            default=1,
+            cancel=1,
+        )
+        if choice != 0:
+            return
+        self._logins_btn.configure(state="disabled", text="Logging out…")
+
+        def _logout_thread():
+            for action in (
+                stores.epic_logout,
+                stores.gog_logout,
+                nexus.clear_key,
+                vault.clear_all,
+            ):
+                try:
+                    action()
+                except Exception as exc:
+                    self.log("⚠️ Couldn't fully log out: " + str(exc))
+            def _ui_update():
+                self._logins_btn.configure(state="normal", text="Log out everywhere")
+                self._logins_status.configure(text="Logged out of everything.")
+                self.log("🔒 Logged out of Epic, GOG, Nexus Mods and GitHub.")
+                if hasattr(self, "_store_cache"):
+                    self._store_cache.clear()
+                if hasattr(self, "_nx_refresh"):
+                    try:
+                        self._nx_refresh()
+                    except Exception:
+                        _note_error()
+            self._ui_call(_ui_update)
+
+        threading.Thread(target=_logout_thread, daemon=True).start()
 
     def build_ge_proton_card(self, view, row):
         card = self.create_card(
@@ -743,7 +835,7 @@ class SettingsAndLog:
         """
         if self.closing:
             return
-        text = self._tab_named(str(message))
+        text = vault.redact(self._tab_named(str(message)))
         try:
             self._capture_runner_telemetry(text)
         except Exception:

@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb
-          python -m pip install customtkinter pyflakes
+          python -m pip install customtkinter pyflakes keyring websocket-client
       - name: Look for mistakes in the code
         run: python -m pyflakes GoopLauncher.py goop_app/*.py tests/*.py
       - name: Check the number crunching and parsing
