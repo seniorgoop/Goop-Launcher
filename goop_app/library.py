@@ -1297,6 +1297,124 @@ def _steam_app_info(path):
         info[aid] = (c.get("type"), c.get("name"))
     return info
 
+def steam_achievements(appid):
+    """Return list of achievements for given appid."""
+    try:
+        # find schema file
+        schema_path = None
+        for root in steam_roots():
+            path = os.path.join(root, "appcache", "stats", f"UserGameStatsSchema_{appid}.bin")
+            if os.path.isfile(path):
+                schema_path = path
+                break
+        if not schema_path:
+            return None
+        with open(schema_path, "rb") as f:
+            b = f.read()
+        schema_dict, _ = _binary_vdf(b, 0)
+        appid_str = str(appid)
+        if appid_str not in schema_dict:
+            return None
+        stats_dict = schema_dict[appid_str]["stats"]
+        # find user file
+        user_file = None
+        user_data = {}
+        user_times = {}
+        for root in steam_roots():
+            dirpath = os.path.join(root, "appcache", "stats")
+            if not os.path.isdir(dirpath):
+                continue
+            pattern = os.path.join(dirpath, f"UserGameStats_*_{appid}.bin")
+            files = glob.glob(pattern)
+            if files:
+                files.sort(key=os.path.getmtime, reverse=True)
+                user_file = files[0]
+                break
+        if user_file:
+            with open(user_file, "rb") as f:
+                b = f.read()
+            user_dict, _ = _binary_vdf(b, 0)
+            cache = user_dict.get("cache", {})
+            for statid, statdata in cache.items():
+                if not isinstance(statdata, dict):
+                    continue
+                data = statdata.get("data", 0)
+                times = statdata.get("AchievementTimes", {})
+                user_data[statid] = data
+                user_times[statid] = times
+        # build achievements list
+        achievements = []
+        for statid, stat in stats_dict.items():
+            bits = stat.get("bits")
+            if not bits:
+                continue
+            for bit, bitinfo in bits.items():
+                api_name = bitinfo.get("name", "")
+                display = bitinfo.get("display", {})
+                # name
+                name_val = display.get("name")
+                if isinstance(name_val, dict):
+                    name = name_val.get("english")
+                    if not name:
+                        for v in name_val.values():
+                            if isinstance(v, str) and v != "token":
+                                name = v
+                                break
+                    if not name:
+                        name = api_name
+                elif isinstance(name_val, str):
+                    name = name_val
+                else:
+                    name = api_name
+                # desc
+                desc_val = display.get("desc")
+                if isinstance(desc_val, dict):
+                    desc = desc_val.get("english")
+                    if not desc:
+                        for v in desc_val.values():
+                            if isinstance(v, str) and v != "token":
+                                desc = v
+                                break
+                    if not desc:
+                        desc = ""
+                elif isinstance(desc_val, str):
+                    desc = desc_val
+                else:
+                    desc = ""
+                # hidden
+                hidden_val = display.get("hidden", 0)
+                try:
+                    hidden = bool(int(hidden_val))
+                except Exception:
+                    hidden = False
+                # icons
+                icon = display.get("icon", "")
+                icon_gray = display.get("icon_gray", "")
+                icon_url = f"https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{appid}/{icon}" if icon else ""
+                icon_gray_url = f"https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{appid}/{icon_gray}" if icon_gray else ""
+                # unlocked
+                data = user_data.get(statid, 0)
+                times = user_times.get(statid, {})
+                bit_int = int(bit)
+                unlocked = ((data >> bit_int) & 1) == 1 or str(bit_int) in times
+                when = times.get(str(bit_int), 0)
+                achievements.append((int(statid), bit_int, {
+                    "id": api_name,
+                    "name": name,
+                    "desc": desc,
+                    "hidden": hidden,
+                    "icon": icon_url,
+                    "icon_gray": icon_gray_url,
+                    "unlocked": unlocked,
+                    "time": when
+                }))
+        # sort by statid then bit
+        achievements.sort(key=lambda x: (x[0], x[1]))
+        return [a[2] for a in achievements]
+    except Exception:
+        return None
+
+
 def steam_owned():
     """Return list of owned game apps not installed, sorted by name."""
     try:

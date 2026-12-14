@@ -1117,6 +1117,45 @@ class LibraryPage:
         play_canvas.pack(fill="x", padx=10, pady=8)
         self._draw_play_chart(play_canvas, days)
 
+        # Achievements: Steam keeps them in local files, no account key needed
+        achievements = library.steam_achievements(game["steam_appid"]) if game.get("steam_appid") else None
+        if achievements:
+            got = sorted((a for a in achievements if a["unlocked"]), key=lambda a: -a["time"])
+            ordered = got + [a for a in achievements if not a["unlocked"]]
+            ach_lbl = ctk.CTkLabel(frame, text=f"Achievements  ·  {len(got)} of {len(achievements)}"
+                                   f"  ({len(got) * 100 // len(achievements)}%)",
+                                   font=(UI_FONT, 16, "bold"), text_color=TEXT, anchor="w")
+            ach_lbl.grid(row=4, column=0, sticky="w", pady=(20, 8))
+            ach_card = ctk.CTkFrame(frame, fg_color=CARD_BG, corner_radius=10)
+            ach_card.grid(row=5, column=0, sticky="ew")
+            k = ach_card._get_widget_scaling()
+            bar = tkinter.Canvas(ach_card, height=round(14 * k), bg=CARD_BG, highlightthickness=0)
+            bar.pack(fill="x", padx=18, pady=(12, 2))
+
+            def draw_bar(_e=None, n=40):
+                bar.delete("all")
+                w = bar.winfo_width()
+                filled = round(n * len(got) / len(achievements))
+                for b in range(n):
+                    x0 = b * w / n
+                    bar.create_rectangle(x0 + 1, 0, x0 + w / n - 1, bar.winfo_height(), outline="",
+                                         fill=ACCENT if b < filled else _blend(CARD_BG, TEXT_FAINT, 0.25))
+            bar.bind("<Configure>", draw_bar)
+            ach_canvas = tkinter.Canvas(ach_card, bg=CARD_BG, highlightthickness=0)
+            ach_canvas.pack(fill="x", padx=10, pady=(6, 8))
+            ach_state = {"all": False}
+
+            def show_achievements():
+                self._draw_achievements(ach_canvas, ordered if ach_state["all"] else ordered[:5])
+                ach_more.configure(text="Show fewer ‹" if ach_state["all"] else f"Show all {len(ordered)} ›")
+            ach_more = ctk.CTkLabel(frame, text="", font=(UI_FONT, 12), text_color=TEXT_MUTED,
+                                    anchor="e", cursor="hand2")
+            ach_more.grid(row=4, column=0, sticky="e", pady=(20, 8))
+            ach_more.bind("<Button-1>", lambda _e: (ach_state.update(all=not ach_state["all"]), show_achievements()))
+            show_achievements()
+            if len(ordered) <= 5:
+                ach_more.grid_remove()
+
         # Recent sessions heading
         heading_lbl = ctk.CTkLabel(
             frame,
@@ -1125,10 +1164,10 @@ class LibraryPage:
             text_color=TEXT,
             anchor="w"
         )
-        heading_lbl.grid(row=4, column=0, sticky="w", pady=(20, 8))
+        heading_lbl.grid(row=6, column=0, sticky="w", pady=(20, 8))
         perf_link = ctk.CTkLabel(frame, text="All in Performance ›", font=(UI_FONT, 12), text_color=TEXT_MUTED,
                                  anchor="e", cursor="hand2")
-        perf_link.grid(row=4, column=0, sticky="e", pady=(20, 8))
+        perf_link.grid(row=6, column=0, sticky="e", pady=(20, 8))
         perf_link.bind("<Button-1>", lambda _e: self.open_session_in_performance(game_id))
 
         # Sessions list
@@ -1139,7 +1178,7 @@ class LibraryPage:
         if sessions:
             for n, sess in enumerate(sessions):
                 sess_frame = ctk.CTkFrame(frame, fg_color=CARD_BG, corner_radius=10, cursor="hand2")
-                sess_frame.grid(row=5 + n, column=0, sticky="ew", pady=4)
+                sess_frame.grid(row=7 + n, column=0, sticky="ew", pady=4)
                 sess_frame.grid_columnconfigure(0, weight=1)
 
                 try:
@@ -1188,9 +1227,128 @@ class LibraryPage:
                 text_color=TEXT_MUTED,
                 anchor="w"
             )
-            no_lbl.grid(row=5, column=0, sticky="w", pady=4)
+            no_lbl.grid(row=7, column=0, sticky="w", pady=4)
 
         self.switch_view(self.DETAIL_VIEW)
+
+    def _draw_achievements(self, canvas, items):
+        k = getattr(canvas, "_get_widget_scaling", lambda: 1.0)()
+        row_h = round(60 * k)
+        icon = round(44 * k)
+        canvas.configure(height=max(1, len(items)) * row_h)
+
+        photos = {}
+        canvas._ach_photos = photos
+
+        def draw(event=None):
+            canvas.delete("all")
+            width = canvas.winfo_width()
+            for i, item in enumerate(items):
+                y = i * row_h
+                if i > 0:
+                    sep_color = _blend(CARD_BG, TEXT_FAINT, 0.25)
+                    canvas.create_line(0, y, width, y, fill=sep_color)
+                x_icon = 8 * k
+                y_icon = y + (row_h - icon) / 2
+                photo = photos.get(i)
+                if photo:
+                    canvas.create_image(x_icon, y_icon, anchor='nw', image=photo)
+                else:
+                    canvas.create_rectangle(x_icon, y_icon, x_icon + icon, y_icon + icon,
+                                            fill=SURFACE_2, outline='')
+                # Determine title and description
+                if item.get("hidden") and not item.get("unlocked"):
+                    title = "Hidden achievement"
+                    desc = "Keep playing to find out."
+                    unlocked = False
+                else:
+                    title = item.get("name", "")
+                    desc = item.get("desc", "")
+                    unlocked = item.get("unlocked", False)
+                title_color = TEXT if unlocked else TEXT_MUTED
+                canvas.create_text(x_icon + icon + 12 * k, y + 18 * k,
+                                   text=title, font=_pixel_font((UI_FONT, -round(14 * k), "bold")),
+                                   fill=title_color, anchor='w')
+                desc_color = TEXT_MUTED if unlocked else TEXT_FAINT
+                x_desc = x_icon + icon + 12 * k
+                chars = max(10, int((width - x_desc - 130 * k) / (6 * k)))
+                if len(desc) > chars:
+                    desc = desc[:chars - 1] + "…"
+                canvas.create_text(x_desc, y + 40 * k,
+                                   text=desc, font=_pixel_font((UI_FONT, -round(12 * k))),
+                                   fill=desc_color, anchor='w')
+                x_right = width - 10 * k
+                if unlocked:
+                    if item.get("time"):
+                        try:
+                            import datetime
+                            d = datetime.datetime.fromtimestamp(item["time"])
+                            right_text = f"{d.day} {d:%b %Y}"
+                        except Exception:
+                            right_text = "Unlocked"
+                    else:
+                        right_text = "Unlocked"
+                    right_color = TEXT_FAINT
+                else:
+                    right_text = "Locked"
+                    right_color = TEXT_FAINT
+                canvas.create_text(x_right, y + row_h / 2,
+                                   text=right_text, font=_pixel_font((UI_FONT, -round(12 * k))),
+                                   fill=right_color, anchor='e')
+
+        canvas.bind("<Configure>", draw)
+        draw()
+
+        # Load icons in background
+        import concurrent.futures
+        from PIL import Image
+
+        def worker(idx, item):
+            try:
+                if item.get("unlocked"):
+                    url = item.get("icon", "")
+                else:
+                    url = item.get("icon_gray") or item.get("icon", "")
+                if not url:
+                    return None
+                name = f"ach_{zlib.crc32(url.encode()):08x}"
+                path = library.download_cover(url, name)
+                if not path:
+                    return None
+                with Image.open(path) as im:
+                    im = im.convert("RGBA").resize((icon, icon), Image.LANCZOS)
+                    buf = io.BytesIO()
+                    im.save(buf, format="PNG")
+                    return (idx, base64.b64encode(buf.getvalue()).decode())
+            except Exception:
+                return None
+
+        def apply(batch):
+            try:
+                if not canvas.winfo_exists():
+                    return
+                for idx, data in batch:
+                    photos[idx] = tkinter.PhotoImage(data=data, master=canvas)
+                draw()
+            except Exception:
+                pass
+
+        def load_all():
+            batch = []
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
+                futures = [executor.submit(worker, i, item) for i, item in enumerate(items)
+                           if not (item.get("hidden") and not item.get("unlocked"))]
+                for fut in concurrent.futures.as_completed(futures):
+                    result = fut.result()
+                    if result:
+                        batch.append(result)
+                        if len(batch) >= 12:
+                            self._ui_call(lambda b=batch: apply(b))
+                            batch = []
+            if batch:
+                self._ui_call(lambda b=batch: apply(b))
+
+        threading.Thread(target=load_all, daemon=True).start()
 
     def _draw_play_chart(self, canvas, days):
         def draw(event=None):
@@ -1252,7 +1410,7 @@ class LibraryPage:
                         anchor=anchor)
 
             # default hover text
-            default_text = canvas.create_text(
+            canvas.create_text(
                 left, 10 * k,
                 text='Hover a day',
                 fill=TEXT_FAINT,
