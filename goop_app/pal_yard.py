@@ -1,13 +1,14 @@
 """The slime buddy's yard along the bottom of the Library page: he hops around, naps, and plays with a ball."""
+import math
 import random
 from PIL import Image, ImageDraw
-from goop_app.common import ACCENT
-from goop_app.goo import ANIM_DT, _damp, _mix_rgb, _rgb_tuple
+from goop_app.common import ACCENT, BLACK
+from goop_app.goo import ANIM_DT, GooCel, _blit, _damp, _mix_rgb, _rgb_tuple
 from goop_app.goo_pal import GooPal
 
 
 class YardPal(GooPal):
-    """Slime buddy that wanders in a wide strip at the bottom of the Library page."""
+    """Slime buddy that rolls around a wide strip at the bottom of the Library page."""
 
     def __init__(self, master, bg, height=120):
         """Initialize YardPal with a wide canvas and custom attributes."""
@@ -21,6 +22,12 @@ class YardPal(GooPal):
         self._pebbles = None
         self._falling = []
         self._splats = []
+        self._curl = 0.0
+        self._rolling = False
+        self._spin = 0.0
+        self._roll_v = 0.0
+        self._pool_scale = 1.0
+        self._trail = []
         super().__init__(master, bg, width=600, height=height, can_explode=True)
         self.bind("<ButtonPress-1>", self._click)
         self.bind("<Configure>", self._resized)
@@ -82,23 +89,18 @@ class YardPal(GooPal):
         })
 
     def step(self, dt=ANIM_DT):
-        """Advance physics and handle ball interaction."""
         GooPal.step(self, dt)
 
-        # Move falling drops
         gy = int(self._rows - 3.0) + 2
         new_falling = []
         for d in self._falling:
             d["vy"] = min(3.0, d["vy"] + 0.12 * dt)
             d["y"] += d["vy"] * dt
-            # Check if drop lands on slime
             if (not self.gone and abs(d["x"] - self.x) < 12 * self.size
                     and d["y"] >= self._rows - 3.0 - 26 * self.size - self._hop):
                 self.cheer()
                 continue  # drop eaten
-            # Check if drop lands on ground
             if d["y"] + d["r"] >= gy - 1:
-                # create or merge splat
                 merged = False
                 for s in self._splats:
                     if abs(s["x"] - d["x"]) < 4:
@@ -125,10 +127,8 @@ class YardPal(GooPal):
         if self.mood == "sleepy":
             return
 
-        # Wander logic: prefer splats
         if self.goal is None and self.mood == "idle":
             if self._splats and self._rng.random() < 0.03 * dt:
-                # find nearest splat
                 nearest = min(self._splats, key=lambda s: abs(s["x"] - self.x))
                 self.goal = nearest["x"]
             elif self._rng.random() < 0.012 * dt:
@@ -138,24 +138,53 @@ class YardPal(GooPal):
                 else:
                     self.goal = self._rng.uniform(lo, hi)
 
+        # Moving: he curls into a ball and rolls; his puddle stays behind and a fading trail marks the way.
         if self.goal is not None:
-            d = self.goal - self.x
-            if abs(d) < 1:
-                self.goal = None
-            else:
-                if self._hop <= 0:
-                    self._hop_v = 0.7
-                    self._squash_v -= 0.15
-                if self._hop > 0:
-                    self.x += max(-1.1, min(1.1, d)) * dt
+            if not self._rolling:
+                self._rolling = True
+                self._squash_v += 0.35
+            if self._rolling:
+                self._curl = min(1.0, self._curl + 0.12 * dt)
+                if self._curl >= 1.0 and self.goal is not None:
+                    d = self.goal - self.x
+                    target = max(-1.6, min(1.6, d * 0.12))
+                    self._roll_v += (target - self._roll_v) * min(1, 0.15 * dt)
+                    prev_int_x = int(self.x)
+                    self.x += self._roll_v * dt
+                    self._spin += self._roll_v * dt / self._ball_r()
+                    if int(self.x) != prev_int_x:
+                        self._trail.append({"x": self.x, "life": 80.0})
+                        if len(self._trail) > 120:
+                            self._trail.pop(0)
+                    if abs(d) < 1.0 and abs(self._roll_v) < 0.3:
+                        self.goal = None
+        else:
+            self._rolling = False
 
+        if not self._rolling and self._curl > 0.0:
+            self._curl = max(0.0, self._curl - 0.1 * dt)
+            self._roll_v = 0.0
+            if self._curl == 0.0:
+                self._squash_v += 0.45
+                self._pool_scale = 0.2
+
+        if self._curl > 0.0:
+            self._pool_scale = max(0.0, self._pool_scale - 0.15 * dt)
+        else:
+            self._pool_scale = min(1.0, self._pool_scale + 0.04 * dt)
+
+        for t in self._trail:
+            t["life"] -= dt
+        self._trail = [t for t in self._trail if t["life"] > 0]
+    
         lo, hi = self._lo_hi()
         if self.x < lo or self.x > hi:
             self.x = max(lo, min(hi, self.x))
             self.goal = None
             self._squash_v += 0.35
+            if self._rolling:
+                self._roll_v = 0.0
 
-        # Eating splats when on ground
         if self._hop <= 0:
             remaining_splats = []
             for s in self._splats:
@@ -167,7 +196,7 @@ class YardPal(GooPal):
             self._splats = remaining_splats
 
         br = 2.5
-        reach = 14 * self.size * 1.5 + br  # he nudges it with the edge of his puddle
+        reach = (self._ball_r() if self._curl > 0 else 14 * self.size * 1.5 * self._pool_scale) + br  # his puddle's edge (or the rolling ball) nudges it
         if abs(self.ball["x"] - self.x) < reach:
             side = 1 if self.ball["x"] >= self.x else -1
             self.ball["x"] = self.x + side * reach
@@ -188,7 +217,6 @@ class YardPal(GooPal):
             self.ball["vx"] = -self.ball["vx"] * 0.6
 
     def _paint_backdrop(self):
-        """Paint the static backdrop including ground, pebbles, and ball."""
         self._backdrop.paste(_rgb_tuple(self._bg), [0, 0, self._cols, self._rows])
         draw = ImageDraw.Draw(self._backdrop)
         gy = int(self._rows - 3.0) + 2
@@ -200,6 +228,11 @@ class YardPal(GooPal):
                              for _ in range(2 * self._cols // 40)]
         for x, w in self._pebbles:
             draw.rectangle([x, gy - 1, x + w - 1, gy - 1], fill=ground_color)
+        # Trail
+        for t in self._trail:
+            color = _mix_rgb(getattr(self, "_tint", ACCENT), self._bg,
+                             0.35 + 0.6 * (1 - t["life"] / 80))
+            draw.point((int(t["x"]), gy - 1), fill=color)
         bx = round(self.ball["x"])
         by = gy - 3  # resting on the ground line
         ball_color = _mix_rgb(getattr(self, "_tint", ACCENT), "#ffffff", 0.35)
@@ -208,7 +241,6 @@ class YardPal(GooPal):
         stripe_color = _mix_rgb(getattr(self, "_tint", ACCENT), self._bg, 0.45)
         draw.rectangle([stripe_x, by - 1, stripe_x, by + 1], fill=stripe_color)
 
-        # Draw splats
         splat_color = _mix_rgb(getattr(self, "_tint", ACCENT), self._bg, 0.25)
         for s in self._splats:
             x = round(s["x"])
@@ -216,7 +248,6 @@ class YardPal(GooPal):
             draw.rectangle((round(x - w / 2), gy - 1, round(x + w / 2), gy - 1), fill=splat_color)
             draw.rectangle((round(x - w / 2) + 1, gy - 2, round(x + w / 2) - 1, gy - 2), fill=splat_color)
 
-        # Draw falling drops
         goo_color = _rgb_tuple(getattr(self, "_tint", ACCENT))
         for d in self._falling:
             x = round(d["x"])
@@ -227,13 +258,57 @@ class YardPal(GooPal):
             draw.line((x, tail_y, x, y - r), fill=goo_color)
 
     def render(self):
-        """Render the slime and ball, repainting backdrop if needed."""
         key = (round(self.ball["x"]), self._cols,
                tuple((round(d["x"]), round(d["y"])) for d in self._falling),
-               tuple((round(s["x"]), s["w"]) for s in self._splats))
+               tuple((round(s["x"]), s["w"]) for s in self._splats),
+               tuple((int(t["x"]), int(t["life"] // 10)) for t in self._trail))
         if key != self._ball_key:
             self._ball_key = key
             self._paint_backdrop()
             self.__dict__.pop("_frames", None)
             self._shown_key = None
+        if self._curl > 0 and not self.gone:
+            self._render_ball()
+            return
         GooPal.render(self)
+
+    def _ball_r(self):
+        return 9.0 * self.size
+
+    def _render_ball(self):
+        R = self._ball_r() * (1.25 - 0.25 * self._curl)  # starts as wide as his body, then tightens
+        cx = self.x
+        floor = self._rows - 3.0
+        cy = floor - 1 - R * (0.85 + 0.15 * self._curl) + 0.5
+        key = ("ball", round(cx * 2), round(R * 2), round(self._spin * 6) % 38, round(self._squash, 1))
+        if key == self._shown_key:
+            return
+        self._shown_key = key
+
+        rx = R * (1 + 0.25 * self._squash)
+        ry = R * (1 - 0.25 * self._squash)
+        ss = GooCel.SS
+        soft, mask = self._cel.canvas((self._cols, self._rows))
+        mask.ellipse(((cx - rx) * ss, (cy - ry) * ss, (cx + rx) * ss, (cy + ry) * ss), fill=255)
+        frame = self._cel.shade(soft, self._backdrop, blur=1.5)
+
+        # Eyes
+        ink = _rgb_tuple(BLACK)
+        for side in (-1, 1):
+            a = self._spin + side * 0.45 - math.pi / 2
+            ex = cx + math.cos(a) * R * 0.5
+            ey = cy + math.sin(a) * R * 0.5
+            if math.sin(a) < 0.2:
+                ImageDraw.Draw(frame).rectangle((round(ex), round(ey), round(ex) + 1, round(ey) + 1), fill=ink)
+
+        # Shine
+        shine_color = _mix_rgb(getattr(self, "_tint", ACCENT), "#ffffff", 0.7)
+        ImageDraw.Draw(frame).rectangle((round(cx - rx * 0.5), round(cy - ry * 0.5),
+                                         round(cx - rx * 0.5) + 1, round(cy - ry * 0.5) + 1),
+                                      fill=shine_color)
+        ImageDraw.Draw(frame).rectangle((round(cx - rx * 0.5), round(cy - ry * 0.5) + 1,
+                                         round(cx - rx * 0.5) + 1, round(cy - ry * 0.5) + 2),
+                                      fill=shine_color)
+
+        # Blit frame
+        _blit(self, self._image_item, frame, self.CELL)

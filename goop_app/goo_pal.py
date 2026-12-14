@@ -235,7 +235,7 @@ class GooPal(tkinter.Canvas):
         # His puddle stays put: same size while he sits, breathes, wobbles or jumps (it's goo,
         # not a shadow). It only spreads when he lands on it or gets squished into it.
         splat = max(0.0, self._squash) if self._hop <= 0 else 0.0
-        reach = q((14.0 * self.size * (1 + splat * 0.3)) * 1.5 + 1)
+        reach = q((14.0 * self.size * (1 + splat * 0.3)) * 1.5 * getattr(self, "_pool_scale", 1.0) + 1)
         face = (self.mood, self._blink > 0, self._wince > 0, getattr(self, "_excited", 0) > 0, getattr(self, "_angry", 0) > 0, sulk > 0, getattr(self, "_smug", 0) > 0,
                 getattr(self, "_wary", False), round(self._look[0] * 1.2),
                 (self._t // 4) % 12 if self.mood == "sleepy" else 0)
