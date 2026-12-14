@@ -35,6 +35,7 @@ class BackDrops:
         self.frame = 0
         self._mine = set()          # all strip canvases
         self._pts = {}              # cached point scans
+        self._bgrgb = tuple(v >> 8 for v in root.winfo_rgb(bg))
         self._ext = {}              # painted rows per column of each rendered drop
 
     def _render(self, r, stretch):
@@ -78,7 +79,21 @@ class BackDrops:
             if cls != "Canvas":
                 return False
             lx, ly = w.canvasx(rx - w.winfo_rootx()), w.canvasy(ry - w.winfo_rooty())
-            for i in w.find_overlapping(lx - 1, ly - 1, lx + 1, ly + 1):
+            items = w.find_overlapping(lx - 1, ly - 1, lx + 1, ly + 1)
+            skins = [k for k, i in enumerate(items) if "goo_skin" in w.gettags(items[k])]
+            if skins:  # a goo card's skin hides what's under it: its own pixel says (corner notches are page color)
+                k = skins[-1]
+                x0, y0 = w.coords(items[k])
+                photo = w.itemcget(items[k], "image")
+                px, py = int(lx - x0), int(ly - y0)
+                if not (0 <= px < int(w.tk.call("image", "width", photo)) and 0 <= py < int(w.tk.call("image", "height", photo))):
+                    return False
+                got = w.tk.call(photo, "get", px, py)
+                rgb = tuple(int(v) for v in (got.split() if isinstance(got, str) else got))[:3]
+                if rgb != self._bgrgb:
+                    return False
+                items = items[k + 1:]
+            for i in items:
                 kind = w.type(i)
                 if kind == "window":
                     continue
