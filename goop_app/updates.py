@@ -11,6 +11,7 @@ from goop_app.system import IS_WINDOWS
 from goop_app.common import (
     _note_error,
     APP_ROOT,
+    IS_APPIMAGE,
     GOOP_RELEASE_API,
     GOOP_VERSION,
     LARP_RELEASES_API,
@@ -163,11 +164,47 @@ class Updates:
         if tag_nums <= version_nums:
             return
 
-        self._goop_release = {"version": tag.lstrip("vV"), "zip": zip_url}
+        appimage = next((a.get("browser_download_url") for a in release.get("assets") or []
+                         if str(a.get("name", "")).endswith("x86_64.AppImage")), None)
+        if IS_APPIMAGE and not appimage:
+            return  # the AppImage isn't up yet: wait for it rather than offer a source ZIP
+        self._goop_release = {"version": tag.lstrip("vV"), "zip": zip_url, "appimage": appimage}
         self._goop_update_count = 1
         self.log(f"⬆️ Goop {self._goop_release['version']} is out (you have {GOOP_VERSION}). Click Update Goop on the Library page.")
         self._ui_call(self.show_library_update)
         self._ui_call(lambda: self.status_version_label.configure(text=f"Goop {GOOP_VERSION}  ·  update available"))
+
+    def _install_goop_appimage(self, release):
+        '''Goop running as an AppImage: download the release's .AppImage over the running one.
+        Returns None when it worked, otherwise what went wrong. Worker thread.'''
+        target = os.environ.get('APPIMAGE')
+        if not target:
+            return "Goop doesn't know where its AppImage is."
+        url = release.get('appimage')
+        if not url:
+            return "This release has no AppImage yet."
+        tmp = target + '.new'
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': f'GoopLauncher/{GOOP_VERSION}'})
+            with urllib.request.urlopen(req, timeout=60) as resp, open(tmp, 'wb') as f:
+                shutil.copyfileobj(resp, f)
+            if os.path.getsize(tmp) <= 1_000_000:
+                os.remove(tmp)
+                return "The download didn't look like Goop."
+            with open(tmp, 'rb') as f:
+                header = f.read(4)
+            if header != b'\x7fELF':
+                os.remove(tmp)
+                return "The download didn't look like Goop."
+            os.chmod(tmp, 0o755)
+            os.replace(tmp, target)
+        except Exception as exc:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return str(exc) or type(exc).__name__
+        return None
 
     def _install_goop_release(self, release):
         """Download a release and copy it over this Goop folder; personal data is never touched.
@@ -232,11 +269,12 @@ class Updates:
         release = getattr(self, "_goop_release", None)
         if release:
             def release_worker():
-                error = self._install_goop_release(release)
+                error = (self._install_goop_appimage if IS_APPIMAGE else self._install_goop_release)(release)
                 self._goop_updating = False
                 if error:
                     return self.log(f"❌ Couldn't update Goop: {error}\n"
-                                    "   Download the newest ZIP from github.com/seniorgoop/Goop-Launcher/releases instead.")
+                                    "   Download the newest " + ("AppImage" if IS_APPIMAGE else "ZIP")
+                                    + " from github.com/seniorgoop/Goop-Launcher/releases instead.")
                 self.log(f"✅ Goop {release['version']} is in. Restarting…")
                 self._goop_release, self._goop_update_count = None, 0
 

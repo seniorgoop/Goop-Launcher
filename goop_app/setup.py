@@ -14,6 +14,7 @@ from goop_app.common import (
     ACCENT,
     ACCENT_HOVER,
     APP_ROOT,
+    DATA_ROOT,
     BLACK,
     BORDER_COLOR,
     CARD_BG,
@@ -144,7 +145,7 @@ class SetupPage:
             ("Shader cache", self.SHADER_ROOT),
             ("Play sessions", self._benchmark_history_directory()),
             ("Logs", LOG_DIR),
-            ("Goop", APP_ROOT),
+            ("Goop", DATA_ROOT),
         ) if target[0] in self.FOLDER_LABELS)
 
     def _build_setup_folders(self, view):
@@ -596,7 +597,7 @@ class SetupPage:
             (os.path.join(home, ".local/share/lutris"), 7),
             (os.path.join(home, ".local/share/larp"), 8),
             (os.path.join(home, ".local/share/GoopLauncher/prefixes"), 8),
-            (os.path.join(APP_ROOT, "prefixes"), 8),
+            (os.path.join(DATA_ROOT, "prefixes"), 8),
         ]
         # Extra Steam libraries (other drives) from Steam's own list.
         for vdf in (os.path.join(home, ".local/share/Steam/steamapps/libraryfolders.vdf"),

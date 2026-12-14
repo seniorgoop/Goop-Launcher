@@ -25,3 +25,7 @@ performance/
 library.json
 covers/
 owned-games.json*
+
+# AppImage build
+build/
+dist/

@@ -9,7 +9,7 @@ import time
 import uuid
 from datetime import datetime
 from goop_app.common import (
-    APP_ROOT,
+    DATA_ROOT,
     DANGER,
     RESOLUTION_LABELS,
     SUCCESS,
@@ -338,7 +338,7 @@ class Launching:
                 self.log("❌ MangoHud is enabled but the mangohud package was not found. Install MangoHud or turn the option off.")
                 return
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "_" + uuid.uuid4().hex[:8]
-            session_root = os.path.join(APP_ROOT, "performance", "mangohud", stamp)
+            session_root = os.path.join(DATA_ROOT, "performance", "mangohud", stamp)
             mangohud_csv_dir = os.path.join(session_root, "csv")
             mangohud_config_path = None if IS_WINDOWS else os.path.join(session_root, "MangoHud.conf")
             try:

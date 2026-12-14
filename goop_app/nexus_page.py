@@ -8,7 +8,7 @@ import urllib.parse
 
 import customtkinter as ctk
 
-from goop_app.common import (
+from goop_app.common import (goop_command, 
     ACCENT,
     ACCENT_HOVER,
     BLACK,
@@ -249,7 +249,7 @@ class NexusPage:
     def _nx_register(self):
         """Register Goop as a Nexus download handler."""
         python = windowless_python() if IS_WINDOWS else sys.executable
-        problem = inbox.register_nxm(python, GOOP_SCRIPT)
+        problem = inbox.register_nxm(python, GOOP_SCRIPT) if IS_WINDOWS else inbox.register_nxm(*goop_command())
         if problem:
             self._goop_dialog("Nexus downloads", problem, ("OK",))
         self._nx_refresh()

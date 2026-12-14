@@ -12,9 +12,9 @@ import tempfile
 import glob
 
 from goop_app.system import IS_WINDOWS
-from goop_app.common import APP_ROOT, _note_error, _parse_env_text
+from goop_app.common import DATA_ROOT, _note_error, _parse_env_text
 
-LIBRARY_FILE = os.path.join(APP_ROOT, "library.json")
+LIBRARY_FILE = os.path.join(DATA_ROOT, "library.json")
 PREFIXES_DIR = os.path.expanduser("~/.local/share/GoopLauncher/prefixes")
 RUN_WITH = ("Native", "Proton", "Wine", "Steam", "Epic", "GOG")
 STORE_RUNS = ("Steam", "Epic", "GOG")  # games another launcher starts (no program path of their own)
@@ -270,7 +270,7 @@ def write_game_desktop_entry(path, game, python, script, workdir, icon) -> None:
         "Type=Application",
         f"Name={name}",
         f"Comment=Play {name} with Goop",
-        f"Exec={q(python)} {q(script)} --game {game.get('id', '')} --exit-on-close",
+        f"Exec={q(python)}{' ' + q(script) if script else ''} --game {game.get('id', '')} --exit-on-close",
         f"Path={workdir}",
         f"Icon={icon}",
         "Terminal=false",
@@ -1089,13 +1089,13 @@ _COVER_FAILED = {}  # url -> time of the last failed download (tried again after
 
 def download_cover(url, name) -> str:
     """
-    Save the image to os.path.join(APP_ROOT, "covers", name + ext).
+    Save the image to os.path.join(DATA_ROOT, "covers", name + ext).
     """
     if not url.startswith("https://"):
         return ""
 
     ext = ".png" if url.lower().split("?")[0].endswith(".png") else ".jpg"
-    covers_dir = os.path.join(APP_ROOT, "covers")
+    covers_dir = os.path.join(DATA_ROOT, "covers")
     dest_path = os.path.join(covers_dir, name + ext)
 
     if os.path.exists(dest_path) and os.path.getsize(dest_path) > 0:
@@ -1183,7 +1183,7 @@ def find_cover_online(name) -> str:
 
 def import_cover(src, game_id) -> str:
     """
-    Copy a user-selected image into APP_ROOT/covers as custom_<game_id><ext>.
+    Copy a user-selected image into DATA_ROOT/covers as custom_<game_id><ext>.
     Only .png, .jpg, .jpeg, .webp, .gif, .bmp are allowed.
     Returns the new file path or an empty string on failure.
     """
@@ -1193,7 +1193,7 @@ def import_cover(src, game_id) -> str:
     allowed_exts = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
     if ext not in allowed_exts:
         return ""
-    covers_dir = os.path.join(APP_ROOT, "covers")
+    covers_dir = os.path.join(DATA_ROOT, "covers")
     os.makedirs(covers_dir, exist_ok=True)
     # Remove older custom files for this game_id
     for old_ext in allowed_exts:

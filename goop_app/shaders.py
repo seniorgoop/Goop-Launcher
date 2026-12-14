@@ -14,6 +14,7 @@ from goop_app.common import (
     ACCENT,
     ACCENT_HOVER,
     APP_ROOT,
+    DATA_ROOT,
     BLACK,
     BORDER_COLOR,
     DANGER,
@@ -239,7 +240,7 @@ class Shaders:
         if not messagebox.askyesno("Clear shader cache?", "Delete Goop's compiled GTA VI shaders?\n\nUse this if you see graphical glitches after "
                                    "a driver or port update. Your recordings are kept, so the next precompile rebuilds everything."):
             return
-        if os.path.isdir(self.SHADER_CACHE_DIR) and os.path.commonpath([self.SHADER_CACHE_DIR, APP_ROOT]) == APP_ROOT:
+        if os.path.isdir(self.SHADER_CACHE_DIR) and os.path.commonpath([self.SHADER_CACHE_DIR, DATA_ROOT]) == DATA_ROOT:
             shutil.rmtree(self.SHADER_CACHE_DIR, ignore_errors=True)
         state = self._load_shader_state()
         state["replayed"] = {}

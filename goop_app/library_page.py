@@ -5,7 +5,6 @@ import json
 import os
 import random
 import shutil
-import sys
 import uuid
 import subprocess
 import threading
@@ -38,14 +37,14 @@ from goop_app.common import (
 )
 from goop_app.system import IS_LINUX, IS_WINDOWS, open_path
 from goop_app.system import create_windows_shortcut, windowless_python
-from goop_app.common import APP_ROOT, GOOP_SCRIPT
+from goop_app.common import APP_ROOT, DATA_ROOT, GOOP_SCRIPT, goop_command, goop_icon
 from goop_app import library
 from goop_app import stores
 from goop_app.goo import cover_goo_frames
 
 
 
-OWNED_CACHE = os.path.join(library.APP_ROOT, "owned-games.json")
+OWNED_CACHE = os.path.join(library.DATA_ROOT, "owned-games.json")
 
 
 def _load_owned_cache() -> list:
@@ -552,7 +551,7 @@ class LibraryPage:
             return
         icon = game.get("cover") or ""
         if not os.path.isfile(icon):
-            icon = os.path.join(APP_ROOT, "assets", "goop_logo_256.png")
+            icon = goop_icon()
         if IS_WINDOWS:
             problem = create_windows_shortcut(path, windowless_python(),
                                               f"\"{GOOP_SCRIPT}\" --game {game['id']} --exit-on-close",
@@ -563,7 +562,7 @@ class LibraryPage:
                 return
         else:
             try:
-                library.write_game_desktop_entry(path, game, sys.executable, GOOP_SCRIPT, APP_ROOT, icon)
+                library.write_game_desktop_entry(path, game, *goop_command(), DATA_ROOT, icon)
             except OSError as exc:
                 self.log(f"❌ Couldn't add the shortcut: {exc}")
                 return
@@ -1766,7 +1765,7 @@ class LibraryPage:
                 self.log("❌ FPS recording (MangoHud) is on but isn't installed. Install MangoHud or turn it off in Settings → Playing.")
                 return None
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "_" + uuid.uuid4().hex[:8]
-            session_root = os.path.join(APP_ROOT, "performance", "mangohud", stamp)
+            session_root = os.path.join(DATA_ROOT, "performance", "mangohud", stamp)
             csv_dir = os.path.join(session_root, "csv")
             try:
                 os.makedirs(csv_dir, mode=0o700)

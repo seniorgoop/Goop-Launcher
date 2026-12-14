@@ -18,7 +18,7 @@ from datetime import datetime
 from tkinter import filedialog, messagebox
 from goop_app.common import (
     require_free_space,
-    APP_ROOT,
+    DATA_ROOT,
     DANGER,
     DOWNLOADS_DIR,
     GOOP_VERSION,
@@ -683,7 +683,7 @@ class Installing:
                 return current
         if prefer_larp_default:
             return larp_default
-        return os.path.abspath(os.path.join(APP_ROOT, "prefixes", port_name))
+        return os.path.abspath(os.path.join(DATA_ROOT, "prefixes", port_name))
 
     def _apply_port_configuration(self, folder, entry, arguments, launch_mode, status, prefix=None):
         def apply():

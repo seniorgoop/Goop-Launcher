@@ -21,7 +21,7 @@ from goop_app.common import (
     _note_error,
     ACCENT,
     ACCENT_HOVER,
-    APP_ROOT,
+    DATA_ROOT,
     BLACK,
     BORDER_COLOR,
     CARD_BG,
@@ -1129,7 +1129,7 @@ class PlayPage:
     #     builds (.foz files).
     #  3. Before the next launch, fossilize-replay compiles those recordings into
     #     the same cache, so the game finds them ready instead of compiling mid-game.
-    SHADER_ROOT = os.path.join(APP_ROOT, "shaders")
+    SHADER_ROOT = os.path.join(DATA_ROOT, "shaders")
     SHADER_CACHE_DIR = os.path.join(SHADER_ROOT, "cache")
     SHADER_RECORDINGS_DIR = os.path.join(SHADER_ROOT, "recordings")
     SHADER_STATE_FILE = os.path.join(SHADER_ROOT, "state.json")

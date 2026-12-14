@@ -5,10 +5,10 @@ import subprocess
 import time
 import uuid
 
-from goop_app.common import APP_ROOT
+from goop_app.common import DATA_ROOT
 from goop_app.system import IS_WINDOWS
 
-INBOX_DIR = os.path.join(APP_ROOT, "inbox")
+INBOX_DIR = os.path.join(DATA_ROOT, "inbox")
 DESKTOP_NAME = "goop-nxm.desktop"
 
 
@@ -88,8 +88,8 @@ def register_nxm(python: str, script: str) -> str | None:
             f.write("[Desktop Entry]\n")
             f.write("Type=Application\n")
             f.write("Name=Goop (Nexus Mods links)\n")
-            f.write(f"Exec={quote(python)} {quote(script)} --nxm %u\n")
-            f.write(f"Path={os.path.dirname(script)}\n")
+            f.write(f"Exec={quote(python)}{' ' + quote(script) if script else ''} --nxm %u\n")
+            f.write(f"Path={os.path.dirname(script) or DATA_ROOT}\n")
             f.write("NoDisplay=true\n")
             f.write("Terminal=false\n")
             f.write("MimeType=x-scheme-handler/nxm;\n")

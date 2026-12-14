@@ -13,9 +13,9 @@ import urllib.request
 import zipfile
 
 from goop_app import vault
-from goop_app.common import APP_ROOT
+from goop_app.common import DATA_ROOT
 
-NEXUS_DIR = os.path.join(APP_ROOT, "nexus")
+NEXUS_DIR = os.path.join(DATA_ROOT, "nexus")
 KEY_FILE = os.path.join(NEXUS_DIR, "apikey")
 API = "https://api.nexusmods.com/v1"
 APP_NAME = "Goop"

@@ -6,7 +6,6 @@ import os
 import platform
 import re
 import shutil
-import sys
 import threading
 import webbrowser
 import time
@@ -22,6 +21,9 @@ from goop_app.common import (
     DANGER_SOFT,
     ACTIVE_THEME,
     APP_ROOT,
+    DATA_ROOT,
+    goop_command,
+    goop_icon,
     BLACK,
     BORDER_COLOR,
     CARD_BG,
@@ -705,17 +707,17 @@ class SettingsAndLog:
                 self.log(f"❌ Couldn't add Goop to the Start menu: {problem}" if problem else
                          "📌 Added Goop to the Start menu. Look for Goop Launcher.")
             else:
-                script = GOOP_SCRIPT
-                icon = os.path.join(APP_ROOT, "assets", "goop_logo_256.png")
+                icon = goop_icon()
                 quote = lambda text: '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+                command = " ".join(quote(part) for part in goop_command() if part)
                 os.makedirs(os.path.dirname(self.DESKTOP_ENTRY), exist_ok=True)
                 with open(self.DESKTOP_ENTRY, "w", encoding="utf-8") as handle:
                     handle.write("[Desktop Entry]\nType=Application\nName=Goop Launcher\n"
                                  "Comment=Set up and play GTA VI ports on Linux\n"
-                                 f"Exec={quote(sys.executable)} {quote(script)}\nPath={APP_ROOT}\nIcon={icon}\n"
+                                 f"Exec={command}\nPath={DATA_ROOT}\nIcon={icon}\n"
                                  "Terminal=false\nCategories=Game;\nActions=play;\n\n"
                                  "[Desktop Action play]\nName=Play GTA VI\n"
-                                 f"Exec={quote(sys.executable)} {quote(script)} --play\n")
+                                 f"Exec={command} --play\n")
                 self.log("📌 Added Goop to the app menu. Look for Goop Launcher under Games.")
         except OSError as exc:
             self.log(f"❌ Couldn't change the app menu entry: {exc}")

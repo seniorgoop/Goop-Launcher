@@ -44,7 +44,8 @@ from goop_app.common import (
     _note_error,
     ACCENT,
     ACCENT_HOVER,
-    APP_ROOT,
+    DATA_ROOT,
+    goop_command,
     BLACK,
     CARD_BG,
     CARD_BORDER,
@@ -691,8 +692,8 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
         if getattr(self, "_restart_after_exit", False):
             # Start a fresh Goop so every widget picks up the new theme.
             try:
-                subprocess.Popen([sys.executable, os.path.abspath(__file__)], **new_group_kwargs(),
-                                 cwd=os.path.dirname(os.path.abspath(__file__)), stdin=subprocess.DEVNULL,
+                subprocess.Popen([part for part in goop_command() if part], **new_group_kwargs(),
+                                 cwd=DATA_ROOT, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError as exc:
                 print(f"Could not restart Goop Launcher: {exc}", file=sys.stderr)
@@ -1003,12 +1004,12 @@ def _goop_folder_problem():
     try:
         for folder in (RUNNERS_DIR, PORTS_DIR, LOG_DIR):
             os.makedirs(folder, exist_ok=True)
-        probe = os.path.join(APP_ROOT, ".goop-write-test")
+        probe = os.path.join(DATA_ROOT, ".goop-write-test")
         with open(probe, "w", encoding="utf-8"):
             pass
         os.remove(probe)
     except OSError as exc:
-        where = exc.filename or APP_ROOT
+        where = exc.filename or DATA_ROOT
         why = ("a file is in the way where Goop needs a folder" if isinstance(exc, FileExistsError)
                else "Goop isn't allowed to save files there" if isinstance(exc, PermissionError)
                else exc.strerror or str(exc))
@@ -1025,7 +1026,7 @@ def _claim_single_instance():
     """Allow one Goop at a time: two would fight over settings and could both start
     the game. A theme restart briefly overlaps the old copy, so wait a few seconds."""
     for attempt in range(25):
-        handle = lock_single_instance(os.path.join(APP_ROOT, ".goop.lock"))
+        handle = lock_single_instance(os.path.join(DATA_ROOT, ".goop.lock"))
         if handle is not None:
             return handle  # keep it open for as long as Goop runs
         time.sleep(0.2)

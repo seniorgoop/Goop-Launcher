@@ -16,7 +16,7 @@ from goop_app import cloud_saves
 from goop_app.common import (
     ACCENT,
     ACCENT_HOVER,
-    APP_ROOT,
+    DATA_ROOT,
     BLACK,
     BORDER_COLOR,
     CARD_BG,
@@ -49,7 +49,7 @@ class ModsAndSaves:
             roots += [self.active_game_folder(), library.prefix_for(game)]
             if game.get("steam_appid"):
                 roots += [os.path.join(lib, "steamapps", "compatdata", game["steam_appid"]) for lib in library.steam_library_dirs()]
-        roots += [APP_ROOT, PORTS_DIR, RUNNERS_DIR, os.path.expanduser("~/.local/share/larp"),
+        roots += [DATA_ROOT, PORTS_DIR, RUNNERS_DIR, os.path.expanduser("~/.local/share/larp"),
                  os.path.expanduser("~/.local/share/GoopLauncher")]
         for entry_name in ("game_folder_entry", "path_entry", "wineprefix_entry"):
             entry = getattr(self, entry_name, None)
@@ -661,7 +661,7 @@ class ModsAndSaves:
             current_prefix = self.wineprefix_entry.get().strip()
         prefixes = []
         for candidate in [current_prefix, "~/.local/share/larp/pfx",
-                          *glob.glob(os.path.join(APP_ROOT, "prefixes", "*")),
+                          *glob.glob(os.path.join(DATA_ROOT, "prefixes", "*")),
                           *glob.glob(os.path.expanduser("~/.local/share/GoopLauncher/prefixes/*"))]:
             if candidate:
                 path = os.path.abspath(os.path.expanduser(candidate))

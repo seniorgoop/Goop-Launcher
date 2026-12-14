@@ -79,6 +79,17 @@ You need your own copy of the game (the folder with `game_scarlett_master.exe`),
 
 ### <img src="docs/art/icon-launch.png" width="22" align="top"> Linux
 
+**Easiest: the AppImage.** Download `Goop-Launcher-…-x86_64.AppImage` from the [latest release](https://github.com/seniorgoop/Goop-Launcher/releases/latest), then make it runnable and open it:
+
+```bash
+chmod +x Goop-Launcher-*-x86_64.AppImage
+./Goop-Launcher-*-x86_64.AppImage
+```
+
+Python and everything else Goop needs come inside it. It keeps your data in `~/.local/share/goop`, and **Update Goop** swaps in the new AppImage for you.
+
+**Or run it from source** (the steps below), which gives you Git updates:
+
 **1. Install what Goop needs.** Open the block for your system and paste it into a terminal.
 
 <details open>
@@ -277,7 +288,7 @@ Right-clicking Goop in your app menu also offers **Play GTA VI**. If you added G
 
 ### <img src="docs/art/icon-saves.png" width="22" align="top"> Where Goop keeps things
 
-Everything lives in Goop's own folder (the one with `GoopLauncher.py`). None of it is uploaded to GitHub.
+Everything lives in Goop's own folder (the one with `GoopLauncher.py`), or in `~/.local/share/goop` for the AppImage. None of it is uploaded to GitHub.
 
 | Folder | Contents |
 |---|---|

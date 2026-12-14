@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 
 from goop_app import github_auth, login_files, vault
-from goop_app.common import APP_ROOT, RUNNERS_DIR
+from goop_app.common import DATA_ROOT, RUNNERS_DIR
 from goop_app.system import IS_WINDOWS, new_group_kwargs
 
 LEGENDARY_API = "https://api.github.com/repos/derrod/legendary/releases/latest"
@@ -302,7 +302,7 @@ def epic_uninstall(app) -> None:
 
 GOGDL_API = "https://api.github.com/repos/Heroic-Games-Launcher/heroic-gogdl/releases/latest"
 GOG_LOGIN_URL = "https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient&response_type=code&layout=client2"
-GOG_DIR = os.path.join(APP_ROOT, "gog")
+GOG_DIR = os.path.join(DATA_ROOT, "gog")
 GOG_AUTH = os.path.join(GOG_DIR, "auth.json")
 GOG_INSTALLED = os.path.join(GOG_DIR, "installed.json")
 

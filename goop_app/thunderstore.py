@@ -9,10 +9,10 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from goop_app.common import APP_ROOT
+from goop_app.common import DATA_ROOT
 
 SCHEMA_URL = "https://thunderstore.io/api/experimental/schema/dev/latest/"
-TS_DIR = os.path.join(APP_ROOT, "thunderstore")
+TS_DIR = os.path.join(DATA_ROOT, "thunderstore")
 USER_AGENT = "GoopLauncher"
 HIDDEN = {"ebkr-r2modman"}  # other mod managers, not mods
 # The game's Thunderstore schema entry ("r2modman" list item) looks like:

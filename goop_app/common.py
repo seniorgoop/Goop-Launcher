@@ -218,8 +218,36 @@ def _rgb(hex_color, alpha=255):
 
 # Goop keeps everything next to this file, so it runs from wherever it was downloaded.
 APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Personal data (settings, library, saves, downloads) lives in DATA_ROOT: Goop's own folder, except in
+# the AppImage, whose folder is read-only, where it is ~/.local/share/goop. GOOP_DATA_DIR overrides both.
+IS_APPIMAGE = bool(os.environ.get("APPDIR")) and APP_ROOT.startswith(os.environ["APPDIR"].rstrip("/") + "/")
+DATA_ROOT = os.environ.get("GOOP_DATA_DIR") or (
+    os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "goop")
+    if IS_APPIMAGE else APP_ROOT)
 GOOP_SCRIPT = os.path.join(APP_ROOT, "GoopLauncher.py")
-LOG_DIR = os.path.join(APP_ROOT, "logs")
+
+
+def goop_command():
+    """[program, script] that starts Goop again (restarts, menu entries, link handlers). In the
+    AppImage that's the .AppImage file alone: its mount path changes every run."""
+    if IS_APPIMAGE and os.environ.get("APPIMAGE"):
+        return [os.environ["APPIMAGE"], ""]
+    return [sys.executable, GOOP_SCRIPT]
+
+
+def goop_icon():
+    """Goop's 256 px logo at a path that stays put (the AppImage's own copy goes away when it closes)."""
+    icon = os.path.join(APP_ROOT, "assets", "goop_logo_256.png")
+    if not IS_APPIMAGE:
+        return icon
+    kept = os.path.join(DATA_ROOT, "assets", "goop_logo_256.png")
+    try:
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        shutil.copy2(icon, kept)
+    except OSError:
+        return icon
+    return kept
+LOG_DIR = os.path.join(DATA_ROOT, "logs")
 LOG_FILE = os.path.join(LOG_DIR, "goop.log")
 # Errors Goop catches and carries on from are noted here, once per spot per run.
 _NOTED_ERRORS = set()
@@ -270,10 +298,10 @@ def _note_error():
         pass
 
 
-CONFIG_FILE = os.path.join(APP_ROOT, "config.json")
-RUNNERS_DIR = os.path.join(APP_ROOT, "runners")
-PORTS_DIR = os.path.join(APP_ROOT, "ports")
-SESSIONS_DIR = os.path.join(APP_ROOT, "performance", "sessions")
+CONFIG_FILE = os.path.join(DATA_ROOT, "config.json")
+RUNNERS_DIR = os.path.join(DATA_ROOT, "runners")
+PORTS_DIR = os.path.join(DATA_ROOT, "ports")
+SESSIONS_DIR = os.path.join(DATA_ROOT, "performance", "sessions")
 DOWNLOADS_DIR = os.path.join(cache_dir(), "downloads")
 
 # Require at least 3,000 post-warm-up frame times (roughly 50 seconds at 60 FPS)
@@ -484,7 +512,7 @@ def _themed_logo_files():
     if ACCENT.lower() == LOGO_BASE_COLOR:
         return originals
     import colorsys
-    out_dir = os.path.join(logo_dir, "themed", ACTIVE_THEME.replace(" ", "_"))
+    out_dir = os.path.join(DATA_ROOT, "assets", "themed", ACTIVE_THEME.replace(" ", "_"))
     themed = [os.path.join(out_dir, os.path.basename(p)) for p in originals]
     try:
         if all(os.path.exists(t) and os.path.getmtime(t) >= os.path.getmtime(o) for t, o in zip(themed, originals)):
@@ -519,10 +547,10 @@ def _themed_logo_files():
 #   Goop's folder/Saves/Game Saves -> link to the game's real save folder (auto-detected)
 #   Goop's folder/Saves/Backups    -> save backups
 #   Goop's folder/Mods             -> default mods folder
-GOOP_SAVES_DIR = os.path.join(APP_ROOT, "Saves")
+GOOP_SAVES_DIR = os.path.join(DATA_ROOT, "Saves")
 GOOP_SAVES_LINK = os.path.join(GOOP_SAVES_DIR, "Game Saves")
-GOOP_MODS_DIR = os.path.join(APP_ROOT, "Mods")
-LEGACY_SAVE_BACKUP_DIR = os.path.join(APP_ROOT, "backups", "saves")
+GOOP_MODS_DIR = os.path.join(DATA_ROOT, "Mods")
+LEGACY_SAVE_BACKUP_DIR = os.path.join(DATA_ROOT, "backups", "saves")
 
 # Persistent activity log and on-screen console limits.
 LOG_FILE_MAX_START_BYTES = 2 * 1024 * 1024      # rotate to goop.log.1 at startup above this
