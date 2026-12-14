@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
-from goop_app import login_files, vault
+from goop_app import github_auth, login_files, vault
 from goop_app.common import APP_ROOT, RUNNERS_DIR
 from goop_app.system import IS_WINDOWS, new_group_kwargs
 
@@ -44,9 +44,7 @@ def _get_tool(api, exe_name, tool, label, progress=None, cancelled=None) -> str:
         "Accept": "application/vnd.github+json",
     }
     try:
-        with urllib.request.urlopen(
-            urllib.request.Request(api, headers=headers), timeout=20
-        ) as resp:
+        with github_auth.open_api(api, headers, 20) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, ValueError):
         raise RuntimeError(

@@ -12,6 +12,8 @@ import tempfile
 import urllib.request
 import urllib.error
 
+from goop_app import github_auth
+
 REPO_API = "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases"
 USER_AGENT = "GoopLauncher"
 
@@ -28,9 +30,8 @@ def ge_releases(limit=8) -> list[dict]:
         "User-Agent": USER_AGENT,
         "Accept": "application/vnd.github+json",
     }
-    req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with github_auth.open_api(url, headers, 20) as resp:
             data = resp.read()
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"GitHub answered HTTP {e.code}. Try again later.") from e

@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import threading
+import webbrowser
 import time
 from tkinter import messagebox
 from datetime import datetime
@@ -56,7 +57,7 @@ from goop_app.common import (
     WARNING,
 )
 from goop_app.common import LARP_PRESET
-from goop_app import runners, stores, nexus
+from goop_app import runners, stores, nexus, github_auth
 from goop_app.system import IS_WINDOWS
 from goop_app.system import create_windows_shortcut, start_menu_shortcut, windowless_python
 
@@ -371,6 +372,7 @@ class SettingsAndLog:
             padx=15,
             pady=(4, 14),
         )
+        self._build_github_login(card)
         return card
 
     def _log_out_everywhere(self):
@@ -390,6 +392,7 @@ class SettingsAndLog:
                 stores.epic_logout,
                 stores.gog_logout,
                 nexus.clear_key,
+                github_auth.logout,
                 vault.clear_all,
             ):
                 try:
@@ -402,6 +405,7 @@ class SettingsAndLog:
                 self.log("🔒 Logged out of Epic, GOG, Nexus Mods and GitHub.")
                 if hasattr(self, "_store_cache"):
                     self._store_cache.clear()
+                self._gh_refresh()
                 if hasattr(self, "_nx_refresh"):
                     try:
                         self._nx_refresh()
@@ -410,6 +414,102 @@ class SettingsAndLog:
             self._ui_call(_ui_update)
 
         threading.Thread(target=_logout_thread, daemon=True).start()
+
+    def _build_github_login(self, card):
+        if not github_auth.enabled():
+            return
+        self._gh_status = ctk.CTkLabel(
+            card,
+            text="",
+            font=(UI_FONT, 12),
+            text_color=TEXT_MUTED,
+            anchor="w",
+            justify="left",
+            wraplength=620,
+        )
+        self._gh_status.grid(row=3, column=0, padx=15, pady=(0, 14), sticky="w")
+        self._gh_btn = ctk.CTkButton(
+            card,
+            text="",
+            width=170,
+            height=34,
+            command=self._gh_click,
+        )
+        self._gh_btn.grid(row=3, column=1, padx=15, pady=(0, 14))
+        self._gh_cancel = None
+        self._gh_refresh()
+
+    def _gh_refresh(self):
+        if not hasattr(self, "_gh_btn"):
+            return
+        self._gh_cancel = None
+        if github_auth.logged_in():
+            self._gh_status.configure(
+                text="GitHub: logged in. Goop can check for updates more often."
+            )
+            self._gh_btn.configure(text="Log out of GitHub")
+            def fetch_name():
+                name = github_auth.account()
+                if name:
+                    self._ui_call(
+                        lambda: self._gh_status.configure(
+                            text=f"GitHub: logged in as {name}. Goop can check for updates more often."
+                        )
+                    )
+            threading.Thread(target=fetch_name, daemon=True).start()
+        else:
+            self._gh_status.configure(
+                text="GitHub (optional): log in so Goop never hits GitHub's hourly limit when checking for updates."
+            )
+            self._gh_btn.configure(text="Log in with GitHub")
+        self._gh_btn.configure(state="normal")
+
+    def _gh_click(self):
+        if self._gh_cancel is not None:
+            self._gh_cancel["stop"] = True
+            return
+        if github_auth.logged_in():
+            github_auth.logout()
+            self.log(
+                "🔒 Logged out of GitHub. To remove Goop's access completely, revoke it at github.com/settings/applications."
+            )
+            self._gh_refresh()
+            return
+        flag = {"stop": False}
+        self._gh_cancel = flag
+        self._gh_btn.configure(text="Cancel")
+        self._gh_status.configure(text="Asking GitHub for a code…")
+
+        def worker():
+            try:
+                start = github_auth.start_login()
+
+                def copy_and_open():
+                    if flag["stop"]:
+                        return
+                    self.clipboard_clear()
+                    self.clipboard_append(start["user_code"])
+                    self._gh_status.configure(
+                        text=f"Enter the code {start['user_code']} on the GitHub page that just opened (it is copied already)."
+                    )
+                    webbrowser.open(start["verification_uri"])
+
+                self._ui_call(copy_and_open)
+
+                tok = github_auth.finish_login(start, lambda: flag["stop"])
+                self._ui_call(self._gh_refresh)
+                if tok:
+                    self._ui_call(lambda: self.log("🔑 Logged in to GitHub."))
+            except RuntimeError as exc:
+                msg = str(exc)
+
+                def error():
+                    self._gh_refresh()
+                    self._gh_status.configure(text=msg)
+
+                self._ui_call(error)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def build_ge_proton_card(self, view, row):
         card = self.create_card(

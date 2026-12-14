@@ -30,6 +30,7 @@ from goop_app.common import (
     TEXT_MUTED,
     WARNING,
 )
+from goop_app import github_auth
 from goop_app.system import IS_WINDOWS, windows_gpu_vendor
 from goop_app.system import OS_NAME
 from goop_app.system import user_data_dir
@@ -208,12 +209,9 @@ class Installing:
 
     @staticmethod
     def _http_json(url):
-        request = urllib.request.Request(
-            url,
-            headers={"User-Agent": f"GoopLauncher/{GOOP_VERSION}", "Accept": "application/vnd.github+json"},
-        )
+        headers = {"User-Agent": f"GoopLauncher/{GOOP_VERSION}", "Accept": "application/vnd.github+json"}
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with github_auth.open_api(url, headers, 30) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             if exc.code in (403, 429) and exc.headers.get("X-RateLimit-Remaining") == "0":
