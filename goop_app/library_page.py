@@ -720,7 +720,7 @@ class LibraryPage:
                 if stores.gogdl_path() and stores.gog_account():
                     for g in stores.gog_owned():
                         url = g.get("cover_url")
-                        name = f"gog-{library.safe_slug(g['name'])}-{library.safe_slug(g['app'])}"
+                        name = f"gogv-{library.safe_slug(g['name'])}-{library.safe_slug(g['app'])}"
                         owned.append(dict(g, store="gog", cover=library.download_cover(url, name) if url else ""))
                 if stores.legendary_path() and stores.epic_account():
                     epic = [dict(g, store="epic") for g in stores.epic_owned()]
@@ -1666,8 +1666,9 @@ class LibraryPage:
             found = library.scan_gog()
             covers = {}
             for f in found:
-                if f.get("cover_url"):
-                    covers[f["app"]] = library.download_cover(f["cover_url"], f"gog-{library.safe_slug(f['name'])}-{library.safe_slug(f['app'])}")
+                url = stores.gog_vertical_cover(f["app"]) or f.get("cover_url")
+                if url:
+                    covers[f["app"]] = library.download_cover(url, f"gogv-{library.safe_slug(f['name'])}-{library.safe_slug(f['app'])}")
             self._ui_call(lambda: done(found, covers))
         def done(found, covers):
             dialog = (lambda *a: None) if quiet else self._goop_dialog
@@ -1689,7 +1690,8 @@ class LibraryPage:
                 if g.get("gog_app") in found_map:
                     g["install_dir"] = found_map[g["gog_app"]]["install_dir"]
                     g["gog_source"] = found_map[g["gog_app"]]["source"]
-                    if not g.get("cover") and covers.get(g["gog_app"]):
+                    old = os.path.basename(g.get("cover") or "")
+                    if (not old or old.startswith("gog-")) and covers.get(g["gog_app"]):  # gog-: old wide image
                         g["cover"] = covers[g["gog_app"]]
                         added_cover = True
             if found:

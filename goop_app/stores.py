@@ -348,6 +348,44 @@ def gog_logout() -> None:
         pass
 
 
+GOG_COVERS = os.path.join(GOG_DIR, "covers.json")
+
+
+def gog_vertical_cover(app) -> str:
+    """URL of a GOG game's tall box art (from GOG's public games database), or ""; remembered in gog/covers.json."""
+    app = str(app)
+    try:
+        with open(GOG_COVERS, encoding="utf-8") as f:
+            known = json.load(f)
+    except (OSError, ValueError):
+        known = {}
+    if app in known:
+        return known[app]
+    url = ""
+    try:
+        req = urllib.request.Request(f"https://gamesdb.gog.com/platforms/gog/external_releases/{app}",
+                                     headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            game = json.loads(resp.read().decode()).get("game") or {}
+        fmt = ((game.get("vertical_cover") or {}).get("url_format") or "")
+        if fmt.startswith("https://"):
+            url = fmt.replace("{formatter}", "").replace("{ext}", "jpg")
+    except urllib.error.HTTPError:
+        url = ""  # not in the database: remember that, use the wide image
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, AttributeError):
+        return ""  # offline: try again next time
+    known[app] = url
+    try:
+        os.makedirs(GOG_DIR, exist_ok=True)
+        tmp = GOG_COVERS + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(known, f)
+        os.replace(tmp, GOG_COVERS)
+    except OSError:
+        pass
+    return url
+
+
 def gog_owned() -> list[dict]:
     token = gog_token()
     if not token:
@@ -366,7 +404,7 @@ def gog_owned() -> list[dict]:
             owned.append({
                 "app": str(p["id"]),
                 "name": p.get("title") or str(p["id"]),
-                "cover_url": cover
+                "cover_url": gog_vertical_cover(p["id"]) or cover
             })
         total_pages = int(data.get("totalPages") or 1)
         if page >= total_pages:
