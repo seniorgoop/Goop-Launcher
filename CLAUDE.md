@@ -1,0 +1,41 @@
+# Goop Launcher: code map
+
+Python + CustomTkinter desktop launcher (Linux and Windows). Start: `python3 GoopLauncher.py`.
+`GoopLauncher` (GoopLauncher.py) is one window class built from mixins, one per `goop_app/` module.
+Checks: `python3 -m pyflakes GoopLauncher.py goop_app/*.py`, `python3 tests/test_logic.py`, `python3 tests/smoke.py` (opens every page on a copy of Goop).
+
+## Pages (`switch_view(name, section=None)` in GoopLauncher.py)
+| View name | What | Built in |
+|---|---|---|
+| `📚 Library` (LIBRARY_VIEW) | Grid of game covers, filters, store sync | library_page.py |
+| `🎮 Game` (DETAIL_VIEW) | One Library game's page (play time, achievements, mods/saves) | library_page.py |
+| `🏠 Dashboard` | GTA VI's own page ("Play"): banner, quick settings, Next up, slime buddy | play.py, banner.py, goo_pal.py |
+| `🌐 Port Status` | PortWatch ranking of GTA VI ports, GTA VI only | ports.py |
+| `📊 Performance` | Recorded sessions, graphs, per-game filter | performance.py, metrics.py |
+| `🧩 Mods` / `🌐 Get mods` (TS_VIEW) | Mods, mod sets, Thunderstore, Nexus | mods_saves.py, thunder_page.py, nexus_page.py |
+| `🧰 Setup` ("Settings") | Rail of sections, SETUP_SECTIONS in shaders.py | setup.py, settings.py, troubleshoot.py |
+
+The top tabs are only Library, Performance and Mods (nav_items in GoopLauncher.py; drawn by topbar.py).
+The Settings rail groups are ALL GAMES / GTA VI / GOOP / HELP. The GTA VI group (`GTA_SETUP_KEYS`: game, port, launch) only shows while GTA VI is the picked game (`setup._fit_setup_rail_to_game`).
+
+## The game being looked at
+- game_context.py: `active_game_id` (`GTA_ID = "gta"` or a library id), `switch_active_game`, `is_gta_active`. Mods/Saves/Troubleshoot follow it.
+- Opening `🏠 Dashboard`, `🌐 Port Status` or a GTA VI Settings section switches to GTA VI (switch_view).
+- `gta_launch` is "Port" or "Steam" (Edit GTA VI in the Library). Port things are hidden when it is Steam.
+
+## Paths (common.py)
+- `APP_ROOT` = the code folder (assets, GoopLauncher.py). `DATA_ROOT` = personal data: same as APP_ROOT, but `~/.local/share/goop` in the AppImage (`IS_APPIMAGE`), and `GOOP_DATA_DIR` overrides it.
+- Everything personal (config.json, library.json, covers/, ports/, runners/, Saves/, Mods/, performance/, logs/) goes under DATA_ROOT.
+- `goop_command()` / `goop_icon()`: how to start Goop again and a stable icon path (menu entries, restarts, nxm handler).
+
+## Other modules
+- library.py: library.json, scanning Steam/Epic/GOG/itch, covers, achievements, desktop entries. stores.py: store logins/downloads (Heroic-style).
+- install.py / winports.py: installing and building ports (Linux / Windows-only ports). launch.py: starting and stopping games.
+- updates.py: port updates and Goop self-update (git pull, ZIP release, or AppImage swap).
+- system.py: everything that differs between Linux and Windows. common.py: themes, colors, fonts, small helpers.
+- goo.py: pixel goo widgets. backdrops.py: falling drops. controller.py / big_screen.py: gamepad and big-screen mode.
+- packaging/build-appimage.sh + .github/workflows/appimage.yml: the Linux AppImage (attached to each release).
+
+## Conventions
+- Wording is for newcomers: plain words, no jargon. Logs use one emoji prefix.
+- Some pages are built once at startup. To see a change, close and reopen Goop.
