@@ -6,7 +6,9 @@ import platform
 import re
 import shutil
 import sys
+import threading
 import time
+from tkinter import messagebox
 from datetime import datetime
 from goop_app.common import (
     FRAME_RECORDER,
@@ -51,6 +53,7 @@ from goop_app.common import (
     WARNING,
 )
 from goop_app.common import LARP_PRESET
+from goop_app import runners
 from goop_app.system import IS_WINDOWS
 from goop_app.system import create_windows_shortcut, start_menu_shortcut, windowless_python
 
@@ -238,6 +241,8 @@ class SettingsAndLog:
             text_color=TEXT_MUTED
         ).pack(side="left", padx=(8, 0))
 
+        if not IS_WINDOWS:
+            self.build_ge_proton_card(playing, 2)
         self.build_app_menu_card(view, 6)
         self.build_steam_card(view, 7)
         self.build_store_games_card(view, 8)
@@ -314,6 +319,166 @@ class SettingsAndLog:
         self.save_config()
         if IS_WINDOWS and self.mangohud_var.get() and not self._presentmon_allowed():
             self._allow_presentmon()
+
+    def build_ge_proton_card(self, view, row):
+        card = self.create_card(
+            view,
+            "GE-Proton",
+            row,
+            "A community build of Proton that fixes many games that the regular Proton struggles with. Goop and Steam can both use it.",
+        )
+        card.grid_columnconfigure(0, weight=1)
+        self._ge_list = ctk.CTkFrame(card, fg_color="transparent")
+        self._ge_list.grid(row=2, column=0, columnspan=2, sticky="ew", padx=15)
+        self._ge_status = ctk.CTkLabel(
+            card,
+            text="",
+            font=(UI_FONT, 12),
+            text_color=TEXT_MUTED,
+            anchor="w",
+        )
+        self._ge_status.grid(row=3, column=0, padx=15, pady=(4, 14), sticky="w")
+        self._ge_btn = ctk.CTkButton(
+            card,
+            text="Get the newest",
+            width=170,
+            height=34,
+            fg_color=ACCENT,
+            text_color=BLACK,
+            hover_color=ACCENT_HOVER,
+            command=self._ge_get_newest,
+        )
+        self._ge_btn.grid(row=3, column=1, padx=15, pady=(4, 14))
+        self._ge_bar = ctk.CTkProgressBar(card, height=10, corner_radius=3)
+        self._ge_cancel = False
+        self._ge_busy = False
+        self._ge_refresh()
+        return card
+
+    def _ge_refresh(self):
+        for child in self._ge_list.winfo_children():
+            child.destroy()
+        for name, path in runners.installed_ge():
+            row_frame = ctk.CTkFrame(self._ge_list, fg_color="transparent")
+            row_frame.pack(fill="x", pady=2)
+            ctk.CTkLabel(
+                row_frame,
+                text=name,
+                text_color=TEXT,
+                anchor="w",
+            ).pack(side="left", fill="x", expand=True)
+            ctk.CTkButton(
+                row_frame,
+                text="Remove",
+                width=80,
+                height=28,
+                fg_color=SURFACE_2,
+                text_color=TEXT,
+                hover_color=HOVER_BG,
+                command=lambda p=path, n=name: self._ge_remove(p, n),
+            ).pack(side="right")
+        if not self._ge_list.winfo_children():
+            ctk.CTkLabel(
+                    self._ge_list,
+                text="None yet.",
+                text_color=TEXT_FAINT,
+                anchor="w",
+            ).pack(anchor="w")
+        if not self._ge_busy:
+            self._ge_status.configure(text="")
+
+    def _ge_changed(self):
+        """A build came or went: redraw the list and the GTA VI Proton picker."""
+        self._ge_refresh()
+        if hasattr(self, "proton_menu"):
+            self.refresh_proton_versions()
+
+    def _ge_get_newest(self):
+        if self._ge_busy:
+            self._ge_cancel = True
+            self._ge_status.configure(text="Stopping…")
+            return
+        self._ge_busy = True
+        self._ge_cancel = False
+        self._ge_btn.configure(text="Cancel", fg_color=SURFACE_2, text_color=TEXT)
+        self._ge_status.configure(text="Looking for the newest version…")
+        self._ge_bar.set(0)
+        self._ge_bar.grid(
+            row=4, column=0, columnspan=2, sticky="ew", padx=15, pady=(0, 14)
+        )
+
+        def worker():
+            final_status = ""
+            try:
+                releases = runners.ge_releases(1)
+                if not releases:
+                    raise RuntimeError("GitHub listed no GE-Proton versions.")
+                release = releases[0]
+                name = release["name"]
+                if runners.installed_path(name):
+                    final_status = f"{name} is the newest and you have it."
+                else:
+                    def progress(done, total):
+                        def ui():
+                            if total:
+                                self._ge_bar.set(done / total)
+                                self._ge_status.configure(
+                                    text=f"Downloading {name}… {done/1048576:.0f} of {total/1048576:.0f} MB"
+                                )
+                        self._ui_call(ui)
+
+                    runners.install_ge(
+                        release,
+                        progress=progress,
+                        cancelled=lambda: self._ge_cancel,
+                    )
+                    final_status = (
+                        f"{name} is ready. Pick it in a game's Edit window under Proton version."
+                    )
+                    self.log("✅ Installed " + name)
+            except RuntimeError as exc:
+                final_status = str(exc)
+            except OSError as exc:
+                final_status = f"Could not install: {exc}"
+            finally:
+                def ui_finish():
+                    self._ge_busy = False
+                    self._ge_cancel = False
+                    self._ge_bar.grid_remove()
+                    self._ge_btn.configure(
+                        text="Get the newest", fg_color=ACCENT, text_color=BLACK
+                    )
+                    self._ge_changed()
+                    self._ge_status.configure(text=final_status)
+
+                self._ui_call(ui_finish)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _ge_remove(self, path, name):
+        games = self.library_games
+        users = runners.games_using(path, games)
+        msg = f"Remove {name}?"
+        if users:
+            msg += (
+                "\n\nThese games use it and will go back to the automatic Proton: "
+                + ", ".join(users)
+            )
+        if not messagebox.askyesno("Remove GE-Proton", msg):
+            return
+        try:
+            runners.remove_ge(path)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Remove GE-Proton", f"Could not remove it: {exc}")
+            return
+        if users:
+            for g in games:
+                proton_path = g.get("proton") or ""
+                if os.path.realpath(proton_path) == os.path.realpath(path):
+                    g["proton"] = ""
+            self._save_library()
+        self.log("🗑 Removed " + name)
+        self._ge_changed()
 
     def build_app_menu_card(self, view, row):
         card = self.create_card(view, "Start menu" if IS_WINDOWS else "App menu", row,
