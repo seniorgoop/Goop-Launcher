@@ -27,6 +27,9 @@ class StorePage:
     """Mixin for the Store page."""
 
     STORE_VIEW = "🛒 Store"
+    _store_job = None  # app id being installed (from this page or a Library tile)
+    _store_cancel = False
+    _store_percent = ""
 
     def show_store(self):
         """Open the store page (made once; an install keeps running while you're elsewhere)."""
@@ -87,9 +90,6 @@ class StorePage:
         # Initialise state
         self._store_owned = None
         self._store_installed = {}
-        self._store_job = None
-        self._store_cancel = False
-        self._store_percent = ""
 
         self.switch_view(self.STORE_VIEW)
         self._store_refresh()
@@ -507,7 +507,7 @@ class StorePage:
         self._store_cancel = False
         self._store_percent = ""
         self.log(f"⬇ Installing {game['name']} from Epic…")
-        self._store_fill_games()
+        self._store_changed()
 
         def worker():
             try:
@@ -524,19 +524,25 @@ class StorePage:
                 self._ui_call(lambda: setattr(self, "_store_installed", installed))
                 self._ui_call(lambda: self.log(f"✅ {game['name']} is installed."))
                 self._ui_call(lambda: self.find_epic_games(quiet=True))
-                self._ui_call(self._store_fill_games)
+                self._ui_call(self._store_changed)
             except RuntimeError as err:
                 e = err
                 self._ui_call(lambda: setattr(self, "_store_job", None))
-                self._ui_call(self._store_fill_games)
+                self._ui_call(self._store_changed)
                 self._ui_call(lambda: self._goop_dialog("Install stopped", str(e), ("OK",)))
             except Exception as err:
                 e = err
                 self._ui_call(lambda: setattr(self, "_store_job", None))
-                self._ui_call(self._store_fill_games)
+                self._ui_call(self._store_changed)
                 self._ui_call(lambda: self._goop_dialog("Install stopped", str(e), ("OK",)))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _store_changed(self):
+        """An install started or ended: redraw the Install page (if built) and the Library."""
+        if getattr(self, "_store_games_frame", None) is not None and self._store_games_frame.winfo_exists():
+            self._store_fill_games()
+        self.refresh_library()
 
     def _update_progress(self, percent, eta):
         """Update progress text."""

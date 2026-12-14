@@ -37,6 +37,7 @@ from goop_app.system import IS_LINUX, IS_WINDOWS, new_group_kwargs, open_path
 from goop_app.system import create_windows_shortcut, windowless_python
 from goop_app.common import APP_ROOT, GOOP_SCRIPT
 from goop_app import library
+from goop_app import stores
 from goop_app.goo import cover_goo_frames
 
 
@@ -134,6 +135,7 @@ class LibraryPage:
 
         self.refresh_library()
         self.after(1500, self.find_store_games)  # quietly bring in new Steam, Epic and GOG games
+        self.after(2500, self._fetch_owned_games)  # owned but not installed Epic games
         if any(g.get("steam_appid") and not g.get("install_dir") for g in self.library_games):
             self.after(3000, self._fill_steam_folders)
 
@@ -174,6 +176,15 @@ class LibraryPage:
             tiles.append(("builtin", None))
         for g in library.filter_games(self.library_games, query, show, self.library_sort_var.get()):
             tiles.append(("game", g))
+        if show in ("All games", "Epic"):  # owned on Epic but not installed: greyed tiles with Install
+            have = set()  # the Epic launcher's ids look like ns:item:Fortnite, Legendary's like Fortnite
+            for g in self.library_games:
+                if g.get("epic_app"):
+                    have.update((g["epic_app"], g["epic_app"].rsplit(":", 1)[-1], g["name"].casefold()))
+            for g in sorted(getattr(self, "_library_owned", []), key=lambda g: g["name"].casefold()):
+                name = library.clean_name(g["name"])
+                if not {g["app"], name.casefold()} & have and (not query or query in name.lower()):
+                    tiles.append(("owned", dict(g, name=name)))
         if not query and show in ("All games", "Other"):
             tiles.append(("add", None))
 
@@ -450,6 +461,8 @@ class LibraryPage:
     def _make_tile(self, kind, game):
         if kind == "add":
             return self._make_add_tile()
+        if kind == "owned":
+            return self._make_owned_tile(game)
         frame = ctk.CTkFrame(
             self.library_grid,
             fg_color=CARD_BG,
@@ -569,6 +582,139 @@ class LibraryPage:
             Image.new("RGB", (self.TILE_W - 16, self.COVER_H), SURFACE_2).save(buf, format="PNG")
             self._blank_cover_data = base64.b64encode(buf.getvalue())
         return getattr(self, "_blank_cover_data", None)
+
+    def _make_owned_tile(self, game):
+        frame = ctk.CTkFrame(
+            self.library_grid,
+            fg_color=CARD_BG,
+            corner_radius=14,
+            border_width=1,
+            border_color=CARD_BORDER,
+            width=self.TILE_W,
+        )
+
+        blank = tkinter.PhotoImage(width=self.TILE_W - 16, height=self.COVER_H)
+        self._library_images.append(blank)
+        cover = tkinter.Label(
+            frame,
+            bg=SURFACE_2,
+            fg=TEXT_FAINT,
+            width=self.TILE_W - 16,
+            height=self.COVER_H,
+            image=blank,
+            compound="center",
+            text=game["name"][0].upper(),
+            font=(UI_FONT, 40, "bold"),
+            borderwidth=0,
+            highlightthickness=0,
+        )
+        cover.grid(row=0, padx=8, pady=(8, 6))
+        frame.cover = cover
+
+        name_lbl = ctk.CTkLabel(
+            frame,
+            text=game["name"],
+            font=(UI_FONT, 13, "bold"),
+            text_color=TEXT_MUTED,
+            anchor="w",
+            justify="left",
+            wraplength=self.TILE_W - 20,
+            width=self.TILE_W - 20,
+        )
+        name_lbl.grid(row=1, sticky="ew", padx=10)
+
+        info_lbl = ctk.CTkLabel(
+            frame,
+            text="Epic · not installed",
+            font=(UI_FONT, 11),
+            text_color=TEXT_FAINT,
+            anchor="w",
+            width=self.TILE_W - 20,
+        )
+        info_lbl.grid(row=2, sticky="ew", padx=10)
+
+        btn_frame = ctk.CTkFrame(frame, fg_color="transparent")
+        btn_frame.grid(row=3, column=0, sticky="sew", padx=8, pady=(6, 10))
+        frame.grid_columnconfigure(0, weight=1)
+        frame.grid_rowconfigure(3, weight=1)
+        btn_frame.grid_columnconfigure(0, weight=1)
+
+        if self._store_job == game["app"]:
+            self._store_percent_lbl = ctk.CTkLabel(
+                btn_frame,
+                text=f"Installing… {self._store_percent}",
+                font=(UI_FONT, 12),
+                text_color=TEXT_MUTED,
+                anchor="w",
+            )
+            self._store_percent_lbl.grid(row=0, column=0, sticky="ew")
+
+            cancel_btn = ctk.CTkButton(
+                btn_frame,
+                text="Cancel",
+                width=64,
+                height=32,
+                fg_color=SURFACE_2,
+                text_color=TEXT,
+                hover_color=HOVER_BG,
+                command=lambda: setattr(self, "_store_cancel", True),
+            )
+            cancel_btn.grid(row=0, column=1)
+        else:
+            install_btn = ctk.CTkButton(
+                btn_frame,
+                text="⬇ Install",
+                height=32,
+                fg_color=ACCENT,
+                text_color=BLACK,
+                hover_color=ACCENT_HOVER,
+                font=(UI_FONT, 12, "bold"),
+                command=lambda g=game: self._store_install(g),
+            )
+            install_btn.grid(row=0, column=0, sticky="ew")
+            if self._store_job:
+                install_btn.configure(state="disabled")
+
+        frame.cover_path = game.get("cover", "")
+        frame.cover_grey = True
+        return frame
+
+    def _fetch_owned_games(self):
+        if getattr(self, "_owned_fetching", False):
+            return
+        self._owned_fetching = True
+
+        def worker():
+            owned = None
+            try:
+                if not stores.legendary_path() or not stores.epic_account():
+                    owned = []
+                else:
+                    owned = stores.epic_owned()
+                    urls = library.epic_cover_urls()
+                    for g in owned:
+                        url = urls.get(g["app"])
+                        if url:
+                            slug = library.safe_slug(g["name"])
+                            crc = zlib.crc32(g["app"].encode())
+                            filename = f"epic-{slug}-{crc:08x}"
+                            g["cover"] = library.download_cover(url, filename)
+                        else:
+                            g["cover"] = ""
+            except Exception:
+                _note_error()
+                owned = None
+
+            def done():
+                self._owned_fetching = False
+                if owned is not None:
+                    self._library_owned = owned
+                    self.refresh_library()
+
+            self._ui_call(done)
+
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
 
     def show_game_detail(self, game_id):
         game = library.find_game(self.library_games, game_id)
@@ -876,6 +1022,19 @@ class LibraryPage:
             _note_error()
             return None
 
+    @staticmethod
+    def _grey_cover(data):
+        """Washed-out grey version of a cover (for games that aren't installed)."""
+        try:
+            img = Image.open(io.BytesIO(base64.b64decode(data))).convert("L").convert("RGB")
+            img = Image.blend(img, Image.new("RGB", img.size, SURFACE_2), 0.45)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            return base64.b64encode(buf.getvalue())
+        except Exception:
+            _note_error()
+            return data
+
     def _load_library_covers(self):
         """Resize cover art in the background (a big JPEG takes a moment), then show it."""
         tasks = [(frame, frame.cover_path) for frame in getattr(self, "_library_tiles", [])
@@ -894,6 +1053,8 @@ class LibraryPage:
                 if data is None:
                     data = self._library_cover_png(path, self.TILE_W - 16, self.COVER_H)
                     self._library_covers[key] = data
+                if data and getattr(frame, "cover_grey", False):
+                    data = self._grey_cover(data)
                 if data:
                     results.append((frame, data))
             self._ui_call(lambda: self._apply_cover_results(results))
