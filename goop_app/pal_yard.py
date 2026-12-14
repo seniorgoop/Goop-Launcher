@@ -2,6 +2,7 @@
 the drips from the top bar, and plays with his ball and the little game covers that fall in."""
 import math
 import random
+import tkinter
 from PIL import Image, ImageDraw
 from goop_app.common import ACCENT, BLACK, _blend
 from goop_app.goo import ANIM_DT, GooCel, _blit, _damp, _mix_rgb, _rgb_tuple
@@ -46,10 +47,12 @@ class YardPal(GooPal):
 
     def _resized(self, event):
         """Handle canvas resize and reset backdrop and pebbles."""
-        cols = max(60, event.width // self.CELL)
-        if cols == self._cols:
+        cols = max(40, event.width // self.CELL)
+        rows = max(30, event.height // self.CELL)
+        self.coords(self._image_item, 0, max(0, event.height - rows * self.CELL))  # floor flush with the bottom edge
+        if (cols, rows) == (self._cols, self._rows):
             return
-        self._cols = cols
+        self._cols, self._rows = cols, rows
         self._backdrop = Image.new("RGB", (cols, self._rows), _rgb_tuple(self._bg))
         self._pebbles = None
         lo, hi = self._lo_hi()
@@ -460,14 +463,16 @@ class YardPal(GooPal):
             # Floor rectangle
             mdraw.rectangle(
                 (
-                    int(2 * ss),
+                    int(10 * ss),
                     int((gy - 1.5) * ss),
-                    int((self._cols - 2) * ss),
+                    int((self._cols - 10) * ss),
                     int((self._rows + 2) * ss),
                 ),
                 fill=255,
             )
 
+            for end, out in ((10, -1), (self._cols - 10, 1)):  # the ends slope down instead of stopping square
+                mdraw.polygon([(end * ss, (gy - 1.5) * ss), ((end + out * 9) * ss, (self._rows + 2) * ss), (end * ss, (self._rows + 2) * ss)], fill=255)
             # Soft, uneven swells along its top (a fixed pattern, so it doesn't crawl)
             rng = random.Random(11)
             x = rng.uniform(10, 40)
@@ -591,4 +596,82 @@ class YardPal(GooPal):
         sx, sy = round(cx - rx * 0.5), round(cy - ry * 0.5)
         shine = _mix_rgb(tint, "#ffffff", 0.7)
         draw.rectangle((sx, sy, sx, sy + 1), fill=shine)
+        _blit(self, self._image_item, frame, self.CELL)
+
+
+class FloorStrip(tkinter.Canvas):
+    """A thin strip of puddle goo under the last row of game cards: they stand on it, and it runs into the buddy's floor."""
+
+    CELL = 3
+
+    def __init__(self, master, bg, height=12):
+        self._bg = bg
+        self._cols = 60
+        self._rows = height // self.CELL
+        self.open_span = None  # (x0_px, x1_px) where buddy's canvas sits above
+        super().__init__(
+            master,
+            height=self._rows * self.CELL,
+            bg=bg,
+            highlightthickness=0,
+            borderwidth=0,
+        )
+        self._image_item = self.create_image(0, 0, anchor='nw')
+        self._key = None
+        self.bind('<Configure>', self._resized)
+
+    def _resized(self, event):
+        cols = max(10, event.width // self.CELL)
+        if cols != self._cols:
+            self._cols = cols
+            self.redraw()
+
+    def set_open_span(self, span):
+        if span != self.open_span:
+            self.open_span = span
+            self.redraw()
+
+    def redraw(self):
+        key = (self._cols, self._rows, self.open_span)
+        if key == self._key:
+            return
+        self._key = key
+
+        backdrop = Image.new('RGB', (self._cols, self._rows), _rgb_tuple(self._bg))
+        cel = GooCel(_blend(ACCENT, BLACK, 0.35), BLACK)
+        soft, _ = cel.canvas((self._cols, self._rows))
+        ss = GooCel.SS
+
+        draw = ImageDraw.Draw(soft)
+
+        # Main band
+        x0 = 2 * ss
+        y0 = 1 * ss
+        x1 = (self._cols - 2) * ss
+        y1 = (self._rows - 1.5) * ss
+        draw.rectangle([x0, y0, x1, y1], fill=255)
+
+        # Soft uneven swells along the top
+        rng = random.Random(5)
+        x = rng.uniform(10, 40)
+        while x < self._cols - 10:
+            hw = rng.uniform(7, 15)
+            hh = rng.uniform(0.6, 1.2)
+            left = (x - hw) * ss
+            top = (1 - hh) * ss
+            right = (x + hw) * ss
+            bottom = (1 + hh) * ss
+            draw.ellipse([left, top, right, bottom], fill=255)
+            x += rng.uniform(35, 80)
+
+        # Open span rectangle that extends above the top edge
+        if self.open_span:
+            x0_px, x1_px = self.open_span
+            x0 = (x0_px / self.CELL) * ss
+            y0 = -3 * ss
+            x1 = (x1_px / self.CELL) * ss
+            y1 = (self._rows - 1.5) * ss
+            draw.rectangle([x0, y0, x1, y1], fill=255)
+
+        frame = cel.shade(soft, backdrop, blur=0.5)
         _blit(self, self._image_item, frame, self.CELL)
