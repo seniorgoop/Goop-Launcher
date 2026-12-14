@@ -398,6 +398,29 @@ def gog_installed() -> dict:
     return {e.get("appName"): e["install_path"] for e in entries if e.get("appName") and os.path.isdir(e.get("install_path", ""))}
 
 
+def _gogdl_forget(app) -> None:
+    """Delete gogdl's saved manifest for a game, so a fresh install downloads everything.
+
+    gogdl remembers what it installed in heroic_gogdl/manifests/<id>; if the files are
+    gone (uninstalled), it would otherwise say "Nothing to do" and download nothing."""
+    bases = []
+    if os.environ.get("GOGDL_CONFIG_PATH"):
+        bases.append(os.environ["GOGDL_CONFIG_PATH"])
+    if IS_WINDOWS:
+        bases.append(os.environ.get("APPDATA", ""))
+    else:
+        bases.append(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"))
+    for base in bases:
+        if not base:
+            continue
+        manifest = os.path.join(base, "heroic_gogdl", "manifests", str(app))
+        try:
+            if os.path.isfile(manifest):
+                os.remove(manifest)
+        except OSError:
+            pass
+
+
 def gog_install(app, name, base_path, progress=None, cancelled=None, cover_url="") -> None:
     path = gogdl_path()
     if not path:
@@ -421,6 +444,8 @@ def gog_install(app, name, base_path, progress=None, cancelled=None, cover_url="
         raise RuntimeError("GOG has no Windows download for this game.")
     os.makedirs(base_path, exist_ok=True)
     install_path = os.path.join(base_path, folder)
+    if not os.path.isdir(install_path):
+        _gogdl_forget(app)
     proc = subprocess.Popen(
         [path, "--auth-config-path", GOG_AUTH, "download", app,
          "--platform", platform, "--path", base_path,
@@ -456,6 +481,8 @@ def gog_install(app, name, base_path, progress=None, cancelled=None, cover_url="
     if proc.returncode != 0:
         error_line = next((l for l in reversed(last_lines) if "ERROR" in l or "error" in l), last_lines[-1] if last_lines else "unknown error")
         raise RuntimeError(f"gogdl couldn't install it: {error_line}")
+    if not os.path.isdir(install_path):
+        raise RuntimeError("gogdl finished but no game files were downloaded. Try Install again.")
     entries = [e for e in _gog_read_installed() if e.get("appName") != app]
     entries.append({
         "appName": app,
@@ -475,6 +502,7 @@ def gog_uninstall(app) -> None:
     if not entry:
         raise RuntimeError("Goop didn't install this GOG game.")
     path = entry["install_path"]
+    _gogdl_forget(app)
     if os.path.isdir(path):
         try:
             shutil.rmtree(path)
