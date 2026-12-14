@@ -766,7 +766,7 @@ def _match_known_messages(text):
     ]
 
 
-LAUNCH_OPTIONS = {"play": False, "game": None, "nxm": None, "console": None, "exit_on_close": False}
+LAUNCH_OPTIONS = {"play": False, "game": None, "nxm": None, "console": None, "exit_on_close": False, "big_screen": False}
 
 
 def _parse_launch_options(argv):
@@ -777,7 +777,8 @@ def _parse_launch_options(argv):
     parser.add_argument("--game", metavar="ID", help="start this Library game as soon as Goop opens")
     parser.add_argument("--nxm", metavar="URL", help="download this Nexus Mods link (nxm://...)")
     parser.add_argument("--console", choices=("s", "x"), help="Series S or X for this start only")
+    parser.add_argument("--big-screen", action="store_true", help="open in big screen mode (for a TV and a controller)")
     parser.add_argument("--exit-on-close", action="store_true", help="close Goop when the game closes")
     args, _unknown = parser.parse_known_args(argv)
     return {"play": args.play, "game": args.game, "nxm": args.nxm, "console": {"s": "Series S", "x": "Series X"}.get(args.console),
-            "exit_on_close": args.exit_on_close}
+            "exit_on_close": args.exit_on_close, "big_screen": args.big_screen}

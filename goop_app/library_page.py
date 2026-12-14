@@ -34,7 +34,7 @@ from goop_app.common import (
     Image,
     _note_error,
 )
-from goop_app.system import IS_LINUX, IS_WINDOWS, new_group_kwargs, open_path
+from goop_app.system import IS_LINUX, IS_WINDOWS, open_path
 from goop_app.system import create_windows_shortcut, windowless_python
 from goop_app.common import APP_ROOT, GOOP_SCRIPT
 from goop_app import library
@@ -149,6 +149,10 @@ class LibraryPage:
         ctk.CTkButton(
             filter_row, text="🔎 Look for games", width=150, height=34, fg_color=SURFACE_2, text_color=TEXT,
             hover_color=HOVER_BG, command=lambda: self.find_store_games(quiet=False),
+        ).pack(side="left", padx=(10, 0))
+        ctk.CTkButton(
+            filter_row, text="📺 Big screen", width=130, height=34, fg_color=SURFACE_2, text_color=TEXT,
+            hover_color=HOVER_BG, command=self.open_big_screen,
         ).pack(side="left", padx=(10, 0))
 
         # Grid
@@ -1331,6 +1335,7 @@ class LibraryPage:
             self._library_running = None
         self._save_library()
         self.refresh_library()
+        self._big_refresh()
         self._restore_after_game(token)
 
     def _save_library(self):

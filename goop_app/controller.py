@@ -691,6 +691,10 @@ class Controller:
         if not self._gamepad_active(code):
             return
         self._pad_state()
+        if self._pad_overlay() is None and self.big_screen_button(code):
+            return
+        if code == self.PAD_START and self._pad_overlay() is None:
+            return self.open_big_screen()
         if not self._pad_mode and code == self.PAD_A:
             return self._pad_set_mode(True)  # the first press only shows where you are
         self._pad_set_mode(True)
@@ -732,6 +736,8 @@ class Controller:
             if code == 0x04:
                 self._pad_set_mode(True)
                 self._pad_scroll(direction)
+        elif self._pad_overlay() is None and self.big_screen_axis(code, direction):
+            pass
         elif not self._pad_mode:
             return self._pad_set_mode(True)  # the first press only shows where you are
         elif code in (0x00, 0x10):

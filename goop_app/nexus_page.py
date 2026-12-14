@@ -272,6 +272,8 @@ class NexusPage:
                 self.deiconify()
                 self.lift()
                 self.focus_force()
+                if msg.get("big_screen"):
+                    self.open_big_screen()
                 if msg.get("nxm"):
                     self.nexus_handle_link(msg["nxm"])
                 elif msg.get("game"):

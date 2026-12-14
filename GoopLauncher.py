@@ -22,6 +22,7 @@ from goop_app.settings import SettingsAndLog  # noqa: E402
 from goop_app.install import Installing  # noqa: E402
 from goop_app.launch import Launching  # noqa: E402
 from goop_app.controller import Controller  # noqa: E402
+from goop_app.big_screen import BigScreen  # noqa: E402
 from goop_app.updates import Updates  # noqa: E402
 from goop_app.winports import WindowsPorts  # noqa: E402
 from goop_app.presentmon import PresentMon  # noqa: E402
@@ -81,7 +82,7 @@ from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
 from goop_app.system import link_folder
 
 
-class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, Updates, WindowsPorts, PresentMon, ctk.CTk):
+class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, BigScreen, Updates, WindowsPorts, PresentMon, ctk.CTk):
     def __init__(self):
         _install_goo_skin()
         _install_auto_scrollbars()
@@ -279,6 +280,8 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
         self.after(1000, self._start_gamepad_watch)
         self._install_goop_dialogs()
         self._start_nexus()
+        if LAUNCH_OPTIONS.get("big_screen"):
+            self.after(800, self.open_big_screen)
         if LAUNCH_OPTIONS["play"] or LAUNCH_OPTIONS["game"]:
             self.after(1500, self._cli_play)
         else:
@@ -753,7 +756,7 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
         self.switch_view(name)
 
     def _ceiling_shown(self):
-        return (not self.closing and getattr(self, "_window_active", True)
+        return (not self.closing and getattr(self, "_window_active", True) and not self._big_alive()
                 and self._current_view is not None and (self._slime_topbar or self._current_view != "🏠 Dashboard"))
 
     def _ceiling_tick(self):
@@ -1021,11 +1024,11 @@ def _claim_single_instance():
         if handle is not None:
             return handle  # keep it open for as long as Goop runs
         time.sleep(0.2)
-        if attempt == 2 and (LAUNCH_OPTIONS.get("nxm") or LAUNCH_OPTIONS.get("game")):
+        if attempt == 2 and (LAUNCH_OPTIONS.get("nxm") or LAUNCH_OPTIONS.get("game") or LAUNCH_OPTIONS.get("big_screen")):
             break  # a link or shortcut while Goop is open: hand it over instead of waiting
-    if LAUNCH_OPTIONS.get("nxm") or LAUNCH_OPTIONS.get("game"):
+    if LAUNCH_OPTIONS.get("nxm") or LAUNCH_OPTIONS.get("game") or LAUNCH_OPTIONS.get("big_screen"):
         from goop_app import inbox
-        inbox.post({key: LAUNCH_OPTIONS[key] for key in ("nxm", "game")})
+        inbox.post({key: LAUNCH_OPTIONS.get(key) for key in ("nxm", "game", "big_screen")})
         return None
     root = tkinter.Tk()
     root.withdraw()
