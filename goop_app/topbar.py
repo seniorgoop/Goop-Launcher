@@ -1,5 +1,5 @@
 """The top bar: a thin slime line along the window top with the tabs hanging from it as
-even lobes of goo. The open tab has the darkest label and a bead of goo under it; hovering
+even lobes of goo. The open tab has the darkest label and hangs lower than the others; hovering
 a tab stretches it and grows drips. Drips between the tabs let go and fall down the whole
 window, behind the cards (see backdrops.py)."""
 import math
@@ -53,8 +53,7 @@ class SlimeTopBar(tkinter.Canvas):
         self.W = 0
         self.back = None
         self.hover = None
-        self.bead = 0.0
-        self.st = {n: {"l": 0.0, "w": 1.0, "dr": 0.0} for n, _ in self.all_tabs}
+        self.st = {n: {"l": 0.0, "w": 1.0, "dr": 0.0, "a": 1.0 if n == self.active else 0.0} for n, _ in self.all_tabs}
         self.item = self.create_image(0, 0, anchor="nw")
         self.logo = logo
         self.logo_item = self.create_image(0, 0, image=logo) if logo is not None else None
@@ -161,7 +160,6 @@ class SlimeTopBar(tkinter.Canvas):
         if name not in self.st or name == self.active:
             return
         self.active = name
-        self.bead = 0.0
         st = self.st[name]
         st["w_v"] = st.get("w_v", 0) + 0.18
         for n, it in self.labels.items():
@@ -212,13 +210,15 @@ class SlimeTopBar(tkinter.Canvas):
             hov = name == self.hover
             _spring(st, "l", 0.5 if hov else 0.0, 0.14, 0.8)
             _spring(st, "w", 1.0, 0.2, 0.7)
+            _spring(st, "a", 1.0 if name == self.active else 0.0, 0.12, 0.78)  # the open tab sags lower
             st["dr"] += ((1.0 if hov else 0.0) - st["dr"]) * (0.08 if hov else 0.05)
             x = self.pos[name][0] / p
             band = 2.6 * res
             breathe = 0.35 * math.sin(self.t * 0.07 + i * 0.6)
             wob = st["l"] * 0.8 * math.sin(self.t * 0.35 + i)
             hw = hw0 * st["w"] + wob * 0.4
-            bottom = band + rest + 10 * s / p * st["l"] + breathe
+            bottom = band + rest + 10 * s / p * st["l"] + 9 * s / p * st["a"] + breathe
+            self.coords(self.labels[name], self.pos[name][0], self.label_y + 4.5 * s * st["a"])  # stays centered as it sags
             R = (bottom - band) * 0.5  # round bottom corners; the top ones hide in the line
             d.rounded_rectangle(((x - hw) * ss, -R * ss, (x + hw) * ss, bottom * ss), radius=R * ss, fill=255)
             for side in (-1, 1):  # fillets: the lobe flows out of the line like poured goo
@@ -233,12 +233,5 @@ class SlimeTopBar(tkinter.Canvas):
                     d.polygon([((dx - r * 1.4) * ss, (bottom - 2) * ss), ((dx + r * 1.4) * ss, (bottom - 2) * ss),
                                ((dx + r * 0.6) * ss, (bottom + L) * ss), ((dx - r * 0.6) * ss, (bottom + L) * ss)], fill=255)
                     d.ellipse(((dx - r) * ss, (bottom + L - r) * ss, (dx + r) * ss, (bottom + L + r) * ss), fill=255)
-            if name == self.active and not hov:  # a bead of goo hanging under the open tab
-                self.bead += (1.0 - self.bead) * 0.08
-                r = 3.0 * self.bead + 0.4 * math.sin(self.t * 0.1)
-                L = 6.0 * self.bead + 0.8 * math.sin(self.t * 0.06)
-                d.polygon([((x - 2.2) * ss, (bottom - 2) * ss), ((x + 2.2) * ss, (bottom - 2) * ss),
-                           ((x + 0.8) * ss, (bottom + L) * ss), ((x - 0.8) * ss, (bottom + L) * ss)], fill=255)
-                d.ellipse(((x - r) * ss, (bottom + L - r) * ss, (x + r) * ss, (bottom + L + r) * ss), fill=255)
         img = self.grab.cel.shade(soft, self.bg, blur=0.9)
         G._blit(self, self.item, img, p)
