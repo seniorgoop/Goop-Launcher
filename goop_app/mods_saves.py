@@ -12,6 +12,7 @@ import threading
 import zipfile
 from datetime import datetime
 from tkinter import filedialog, messagebox
+from goop_app import cloud_saves
 from goop_app.common import (
     ACCENT,
     ACCENT_HOVER,
@@ -585,6 +586,8 @@ class ModsAndSaves:
         self.game_picker(actions).pack(side="left", padx=(0, 12))
         ctk.CTkButton(actions, text="Open folder", width=110, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=self._open_goop_saves_folder).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(actions, text="☁ Sync folder", width=120, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
+                      font=(UI_FONT, 13, "bold"), command=self._pick_cloud_folder).pack(side="left", padx=(0, 8))
         self.backup_now_btn = ctk.CTkButton(actions, text="Back up now", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
                                             hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.backup_saves_now)
         self.backup_now_btn.pack(side="left")
@@ -832,6 +835,68 @@ class ModsAndSaves:
                     pass
         return final
 
+    def _cloud_root(self):
+        """Return the cloud sync root directory if set and exists."""
+        root = getattr(self, "cloud_saves_dir", "")
+        return root if root and os.path.isdir(root) else None
+
+    def _cloud_pull_before_play(self, name, folder):
+        """Check for newer cloud saves before starting a game."""
+        root = self._cloud_root()
+        if not root or not folder:
+            return
+        try:
+            copy = cloud_saves.newer_copy(folder, root, name)
+        except OSError as exc:
+            self.log(f"⚠️ Couldn't check the sync folder: {exc}")
+            return
+        if copy:
+            when = datetime.fromtimestamp(copy["saved"]).strftime("%d %b %H:%M")
+            idx = self._goop_dialog(
+                "Newer saves found",
+                f"{copy['machine']} has newer saves for {name} (saved {when}).\n\n"
+                "Use them? Goop backs up your saves on this PC first, so you can go back.",
+                ("Use newer saves", "Keep mine")
+            )
+            if idx == 0:
+                try:
+                    backup = self.backup_saves("before-cloud", folder)
+                    if backup:
+                        self.log(f"💾 Saves on this PC backed up first: {os.path.basename(backup)}")
+                    os.makedirs(folder, exist_ok=True)
+                    self._safe_extract_zip(copy["zip"], folder)
+                    self.log(f"☁ Got {name}'s saves from {copy['machine']}.")
+                except Exception as exc:
+                    self.log(f"❌ Couldn't use the synced saves: {exc}")
+                    self._goop_dialog("Couldn't use the synced saves", str(exc), ("OK",))
+
+    def _cloud_push_after_play(self, name, folder):
+        """Push local saves to the cloud after a game ends."""
+        root = self._cloud_root()
+        if not root or not folder or not os.path.isdir(folder):
+            return
+        try:
+            result = cloud_saves.push(folder, root, name)
+        except Exception as exc:
+            self.log(f"⚠️ Couldn't copy saves to the sync folder: {exc}")
+            return
+        if result == "pushed":
+            self.log(f"☁ {name}'s saves copied to your sync folder.")
+
+    def _pick_cloud_folder(self):
+        """Let the user pick a cloud sync folder."""
+        path = filedialog.askdirectory(
+            title="Pick a folder that Dropbox, Syncthing or Nextcloud syncs",
+            initialdir=self._cloud_root() or os.path.expanduser("~")
+        )
+        if not path:
+            return
+        self.cloud_saves_dir = path
+        self.save_config()
+        self.log(f"☁ Saves will be copied to {path}/Goop Saves after you play.")
+        if hasattr(self, "saves_list"):
+            self.refresh_saves()
+
     def backup_saves_now(self):
         folder, problem = self._save_dir_status()
         if not folder or not os.path.isdir(folder):
@@ -928,7 +993,7 @@ class ModsAndSaves:
             saves.sort(key=lambda item: item["modified"], reverse=True)
             backups = []
             labels = {"auto": "Automatic", "playing": "While playing", "manual": "Manual", "before-restore": "Before restore",
-                      "before-update": "Before update"}
+                      "before-update": "Before update", "before-cloud": "Before synced saves"}
             for path in glob.glob(os.path.join(self.SAVE_BACKUP_DIR, "*.zip")):
                 try:
                     info = os.stat(path)

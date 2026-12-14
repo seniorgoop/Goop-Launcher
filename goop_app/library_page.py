@@ -1175,6 +1175,8 @@ class LibraryPage:
             return
 
         self.switch_active_game(game_id)  # Saves (auto backups) and Mods follow the game being played
+        cloud_folder = self._save_dir()
+        self._cloud_pull_before_play(game["name"], cloud_folder)
         command, env_updates, cwd, error = library.build_command(game)
         if error:
             self._goop_dialog(
@@ -1293,6 +1295,7 @@ class LibraryPage:
                     game.get("play_seconds") or 0
                 ) + int(time.monotonic() - started)
                 game["last_played"] = datetime.now().isoformat(timespec="seconds")
+                self._cloud_push_after_play(game["name"], cloud_folder)
                 self._finish_operation(token)
                 self._ui_call(lambda: self._library_game_closed(token))
 

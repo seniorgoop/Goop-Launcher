@@ -1040,6 +1040,7 @@ class SettingsAndLog:
             "gta_launch": self.gta_launch,
             "epic_install_dir": getattr(self, "epic_install_dir", ""),
             "gog_install_dir": getattr(self, "gog_install_dir", ""),
+            "cloud_saves_dir": getattr(self, "cloud_saves_dir", ""),
             "library_view": {"show": self.library_show_var.get(), "sort": self.library_sort_var.get()}
             if hasattr(self, "library_sort_var") else getattr(self, "_library_view_prefs", {}),
             # Poked him 8+ times this run: he greets you coldly next time.
@@ -1118,6 +1119,8 @@ class SettingsAndLog:
                 self.epic_install_dir = cfg["epic_install_dir"]
             if isinstance(cfg.get("gog_install_dir"), str):
                 self.gog_install_dir = cfg["gog_install_dir"]
+            if isinstance(cfg.get("cloud_saves_dir"), str):
+                self.cloud_saves_dir = cfg["cloud_saves_dir"]
             if cfg.get("gta_launch") in ("Port", "Steam"):
                 self.gta_launch = cfg["gta_launch"]
             prefs = cfg.get("library_view")

@@ -70,6 +70,8 @@ class Launching:
     def run_runner(self):
         """Validate the GTA VI setup and start the selected port in a managed process group."""
         self.switch_active_game(self.GTA_ID)  # Saves (auto backups) and Mods follow the game being played
+        cloud_folder = self._save_dir()
+        self._cloud_pull_before_play("GTA VI", cloud_folder)
         runner_file = os.path.expanduser(self.launch_file_entry.get().strip())
         runner_dir = os.path.abspath(os.path.expanduser(self.path_entry.get().strip())) if self.path_entry.get().strip() else ""
         game_dir = os.path.abspath(os.path.expanduser(self.game_folder_entry.get().strip())) if self.game_folder_entry.get().strip() else ""
@@ -495,6 +497,7 @@ class Launching:
                 self.log(f"❌ Couldn't start the game: {message}")
                 self._ui_call(lambda: self.runner_status.configure(text="❌ Couldn't start the game. See the activity log.", text_color=DANGER))
             finally:
+                self._cloud_push_after_play("GTA VI", cloud_folder)
                 self._finish_operation(token)
                 self._ui_call(lambda: self._restore_after_game(token))
 

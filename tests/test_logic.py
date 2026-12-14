@@ -24,6 +24,7 @@ from goop_app.setup import SetupPage  # noqa: E402
 from goop_app.settings import _clean_config  # noqa: E402
 from goop_app.install import Installing  # noqa: E402
 from goop_app import library  # noqa: E402
+from goop_app import cloud_saves  # noqa: E402
 from goop_app import thunderstore as ts  # noqa: E402
 from goop_app.game_context import GameContext  # noqa: E402
 
@@ -1321,6 +1322,77 @@ class ThunderstoreTests(unittest.TestCase):
             os.makedirs(os.path.join(d, 'BepInEx'))
             env = library.build_command(game, umu='/bin/true')[1]
             self.assertEqual(env['WINEDLLOVERRIDES'], 'winhttp=n,b')
+
+
+class CloudSavesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_game_key(self):
+        self.assertEqual(
+            cloud_saves.game_key('Dark Souls™ Remastered'),
+            'dark-souls-remastered'
+        )
+
+    def test_push_empty_folder(self):
+        save_folder = os.path.join(self.tmp, 'save_empty')
+        os.makedirs(save_folder)
+        sync_root = os.path.join(self.tmp, 'sync_root')
+        os.makedirs(sync_root)
+        name = 'TestGame'
+        result = cloud_saves.push(save_folder, sync_root, name)
+        self.assertEqual(result, 'nothing')
+
+    def test_push_and_up_to_date(self):
+        save_folder = os.path.join(self.tmp, 'save_folder')
+        os.makedirs(save_folder)
+        sync_root = os.path.join(self.tmp, 'sync_root')
+        os.makedirs(sync_root)
+        name = 'TestGame'
+        # Create a file in the save folder
+        file_path = os.path.join(save_folder, 'file.txt')
+        with open(file_path, 'w') as f:
+            f.write('test')
+        # First push
+        result1 = cloud_saves.push(save_folder, sync_root, name)
+        self.assertEqual(result1, 'pushed')
+        # Second push
+        result2 = cloud_saves.push(save_folder, sync_root, name)
+        self.assertEqual(result2, 'up-to-date')
+        # Check that the zip file exists
+        key = cloud_saves.game_key(name)
+        zip_path = os.path.join(sync_root, 'Goop Saves', key, 'saves.zip')
+        self.assertTrue(os.path.exists(zip_path))
+
+    def test_newer_copy(self):
+        save_folder = os.path.join(self.tmp, 'save_folder')
+        os.makedirs(save_folder)
+        sync_root = os.path.join(self.tmp, 'sync_root')
+        os.makedirs(sync_root)
+        name = 'TestGame'
+        # Create a file in the save folder
+        file_path = os.path.join(save_folder, 'file.txt')
+        with open(file_path, 'w') as f:
+            f.write('test')
+        # Push to create meta
+        cloud_saves.push(save_folder, sync_root, name)
+        # After our own push, newer_copy should return None
+        result = cloud_saves.newer_copy(save_folder, sync_root, name)
+        self.assertIsNone(result)
+        # Capture the real machine name
+        real_machine = cloud_saves.machine_name()
+        # Patch machine_name to simulate a different machine
+        with mock.patch.object(cloud_saves, 'machine_name', return_value='other'):
+            # Set local file mtime to 1000
+            os.utime(file_path, (1000, 1000))
+            result2 = cloud_saves.newer_copy(save_folder, sync_root, name)
+            self.assertIsNotNone(result2)
+            self.assertEqual(result2['machine'], real_machine)
+            self.assertIn('zip', result2)
+            self.assertTrue(os.path.exists(result2['zip']))
 
 
 if __name__ == "__main__":
