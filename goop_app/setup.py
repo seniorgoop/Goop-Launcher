@@ -73,12 +73,15 @@ class SetupPage:
             _note_error()
             scale = 1.0
         self._icon_zoom = 3 if scale >= 1.5 else 2
+        self.setup_rail_seps = {}
         row, group = 0, None
         for key, group_name, title, caption in self.SETUP_SECTIONS:
             if key == "shaders" and IS_WINDOWS:
                 continue  # Goop's shader tools are for Linux (Mesa / DXVK / Fossilize)
             if group is not None and group_name != group:
-                ctk.CTkFrame(rail, height=2, width=28, corner_radius=1, fg_color=BORDER_COLOR).grid(row=row, column=0, pady=8)
+                sep = ctk.CTkFrame(rail, height=2, width=28, corner_radius=1, fg_color=BORDER_COLOR)
+                sep.grid(row=row, column=0, pady=8)
+                self.setup_rail_seps[group_name] = sep
                 row += 1
             group = group_name
             item = self._setup_nav_item(rail, key)
@@ -123,6 +126,7 @@ class SetupPage:
         self._build_setup_folders(self.setup_sections["folders"])
         self.build_compatibility_view(self.setup_sections["troubleshoot"])
         self.show_setup_section("game" if not self.setup_complete else "playing")
+        self._fit_setup_rail_to_game()
 
     FOLDER_LABELS = ("Game", "Port", "Game saves", "Save backups", "Mods", "Wine prefix",
                      "Shader cache", "Play sessions", "Logs", "Goop")
@@ -361,9 +365,25 @@ class SetupPage:
         if self._setup_tip is not None:
             self._setup_tip.place_forget()
 
+    def _fit_setup_rail_to_game(self):
+        """GTA VI's Game, Port and Launch only show in the Settings rail while GTA VI is the picked game."""
+        if not getattr(self, "setup_nav", None):
+            return
+        show = self.is_gta_active()
+        for key, group_name, _title, _caption in self.SETUP_SECTIONS:
+            if group_name == "GTA VI" and key in self.setup_nav:
+                self.setup_nav[key]["frame"].grid() if show else self.setup_nav[key]["frame"].grid_remove()
+        sep = self.setup_rail_seps.get("GTA VI")
+        if sep is not None:
+            sep.grid() if show else sep.grid_remove()
+        if not show and self._setup_section in self.GTA_SETUP_KEYS:
+            self.show_setup_section("playing")
+
     def show_setup_section(self, key):
         if key not in self.setup_sections:
             key = "game"
+        if key in self.GTA_SETUP_KEYS and not self.is_gta_active():
+            key = "playing"  # GTA VI's sections only show while GTA VI is the picked game
         changed = key != self._setup_section
         self._setup_section = key
         if changed:
@@ -923,7 +943,9 @@ class SetupPage:
             self.log(f"🔁 Switched to {choice}. Set it up below with its setup button.")
 
     def on_preset_change(self, choice):
-        self._port_current = choice
+        previous, self._port_current = getattr(self, "_port_current", None), choice
+        if previous is not None and previous != choice and hasattr(self, "library_grid"):
+            self.refresh_library()  # the GTA VI card names the port
         is_custom = choice == "Custom URL"
         is_larp = choice in {LARP_PRESET, "LarpCity (source)"}
         self._update_port_settings_hints(choice)

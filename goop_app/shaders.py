@@ -430,6 +430,7 @@ class Shaders:
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
         ("advanced", "HELP", "Advanced", "Build options and environment"),
     )
+    GTA_SETUP_KEYS = tuple(key for key, group, _t, _c in SETUP_SECTIONS if group == "GTA VI")
     SETUP_DOT_COLORS = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}
     # 12x12 pixel-art icons for the Setup rail ('#' = filled).
     SETUP_ICONS = {

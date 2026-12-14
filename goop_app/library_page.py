@@ -514,6 +514,9 @@ class LibraryPage:
 
     def _active_port_name(self):
         name = self.preset_var.get() if hasattr(self, "preset_var") else "LarpCity"
+        if name == "Custom URL":
+            url = self.custom_url_entry.get().strip().rstrip("/") if hasattr(self, "custom_url_entry") else ""
+            name = url.rsplit("/", 1)[-1].removesuffix(".git") or "Custom port"
         return name.replace(" (Linux)", "").replace(" (Windows)", "")
 
     def _toggle_game_flag(self, game, key):
