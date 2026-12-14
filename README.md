@@ -10,7 +10,7 @@
   <img alt="Platform: Linux and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-b4e430?labelColor=1c2216">
   <img alt="Tested on Fedora" src="https://img.shields.io/badge/tested%20on-Fedora-b4e430?labelColor=1c2216">
   <img alt="Python 3" src="https://img.shields.io/badge/Python-3-b4e430?labelColor=1c2216">
-  <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 2.5.1" src="https://img.shields.io/badge/version-2.5.1-b4e430?labelColor=1c2216"></a>
+  <a href="https://github.com/seniorgoop/Goop-Launcher/releases/latest"><img alt="Version 2.6.0" src="https://img.shields.io/badge/version-2.6.0-b4e430?labelColor=1c2216"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-b4e430?labelColor=1c2216"></a>
 </p>
 
@@ -63,6 +63,10 @@
   <tr>
     <td width="50%"><img src="docs/screenshots/performance.png" alt="Performance page"><br><sub><b>Performance</b>: how each session ran, and why</sub></td>
     <td width="50%"><img src="docs/screenshots/troubleshoot.png" alt="Troubleshoot page"><br><sub><b>Troubleshoot</b>: every check needed to play, with fixes</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/get-mods.png" alt="Get mods page"><br><sub><b>Get mods</b>: install mods from Thunderstore and Nexus Mods in one click</sub></td>
+    <td width="50%"></td>
   </tr>
 </table>
 
@@ -206,12 +210,12 @@ MangoHud's in-game FPS overlay has no Windows version; the Steam overlay or your
     <td valign="top"><img src="docs/art/icon-chart.png" width="22" align="top"> <b>Performance</b><br>Every session you play, color-coded by how smoothly it ran. A pixel FPS graph with the average and worst dip marked; point at any moment to see that minute's FPS, stutters, GPU load and video memory. Goo bars show how hard your <b>graphics card, video memory, processor and RAM</b> worked (AMD and NVIDIA), and the slime tells you what slowed it down. Each session says <b>what changed since the one before</b> (Proton, upscaler, port version, driver…) and how much your FPS moved. Your <b>total play time</b> sits above the list. Goop also tells you which setting has <b>run best for you</b>, and you can <b>label</b>, <b>copy</b> (a short summary for asking for help) or <b>delete</b> sessions. FPS comes from <b>MangoHud</b> (<b>PresentMon</b> on Windows).</td>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/art/icon-saves.png" width="22" align="top"> <b>Mods and saves</b><br>For <b>every game</b>: pick the game at the top, and it gets its own mods folder, save folder, backups and mod sets. <b>Find</b> looks for a game's saves in its Proton folder and Steam Cloud. Add, switch off, search and remove mods, and save <b>mod sets</b> to switch between in one pick. <b>Back up your saves</b> with one click (with an optional note, like “before the final mission”) or automatically on every Play and every 30 minutes while you play, and <b>restore</b> any earlier backup.</td>
+    <td valign="top"><img src="docs/art/icon-saves.png" width="22" align="top"> <b>Mods and saves</b><br>For <b>every game</b>: pick the game at the top, and it gets its own mods folder, save folder, backups and mod sets. <b>Find</b> looks for a game's saves in its Proton folder and Steam Cloud. Add, switch off, search and remove mods, and save <b>mod sets</b> to switch between in one pick. <b>Get mods</b> browses <b>Thunderstore</b> for the picked game and installs mods with their dependencies and BepInEx in one click; connect <b>Nexus Mods</b> and its <b>Mod Manager Download</b> buttons send mods straight into Goop. <b>Back up your saves</b> with one click (with an optional note, like “before the final mission”) or automatically on every Play and every 30 minutes while you play, and <b>restore</b> any earlier backup.</td>
     <td valign="top"><img src="docs/art/icon-globe.png" width="22" align="top"> <b>Ports</b><br>On the GTA VI page: a live <b>Port status</b> board from <a href="https://portwatch-vi.xyz/">PortWatch</a>: which ports are playable right now, how many testers say they work, and Linux FPS where enough people reported it.</td>
   </tr>
   <tr>
     <td valign="top"><img src="docs/art/icon-troubleshoot.png" width="22" align="top"> <b>Troubleshooting</b><br><b>Run checks</b> tests game files, port, Proton/UMU, Vulkan, audio, GameMode, MangoHud, Fossilize and NTSYNC, with a fix for every problem. If the game crashes, Goop tells you <b>what probably went wrong</b> right away, with a pop-up if Goop isn't in front. After a game update, Goop warns you before you play, since ports often need an update too. <b>Explain an error message</b> tells you what an error means and whether it matters.</td>
-    <td valign="top"><img src="docs/art/icon-chip.png" width="22" align="top"> <b>Light on your PC</b><br><b>Minimize Goop while playing</b> is on by default. Animations run only while Goop is on screen and focused, so it uses no CPU while you play. A diagnostic report export strips your home folder path.</td>
+    <td valign="top"><img src="docs/art/icon-chip.png" width="22" align="top"> <b>Light on your PC</b><br><b>Minimize Goop while playing</b> is on by default. Animations run only while Goop is on screen and focused, so it uses no CPU while you play. A diagnostic report export strips your home folder path. Your Epic, GOG and Nexus logins are kept in your system's <b>keyring</b>, never in a file, and <b>Log out everywhere</b> (Settings → Launch) forgets them all.</td>
   </tr>
   <tr>
     <td valign="top"><img src="docs/art/icon-game.png" width="22" align="top"> <b>Steam and updates</b><br>Add Goop to Steam with <code>--play --exit-on-close</code> for the overlay, controller settings and Remote Play. Goop checks for its own updates on startup and updates in one click. It also tells you when your <b>port has a newer version</b>.</td>
