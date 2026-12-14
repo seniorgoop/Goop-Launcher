@@ -205,13 +205,15 @@ class LibraryPage:
             tiles.append(("builtin", None))
         for g in library.filter_games(self.library_games, query, show, self.library_sort_var.get()):
             tiles.append(("game", g))
-        if show in ("All games", "Epic", "GOG"):  # owned on Epic/GOG but not installed: greyed tiles with Install
+        if show in ("All games", "Epic", "GOG", "Steam"):  # owned on Epic/GOG/Steam but not installed: greyed tiles with Install
             have = set()  # the Epic launcher's ids look like ns:item:Fortnite, Legendary's like Fortnite
             for g in self.library_games:
                 if g.get("epic_app"):
                     have.update((g["epic_app"], g["epic_app"].rsplit(":", 1)[-1], g["name"].casefold()))
                 if g.get("gog_app"):
                     have.update((g["gog_app"], g["name"].casefold()))
+                if g.get("steam_appid"):
+                    have.update((str(g["steam_appid"]), g["name"].casefold()))
             for g in sorted(getattr(self, "_library_owned", []), key=lambda g: g["name"].casefold()):
                 if show != "All games" and show.lower() != g.get("store", "epic"):
                     continue
@@ -658,7 +660,7 @@ class LibraryPage:
 
         info_lbl = ctk.CTkLabel(
             frame,
-            text=("GOG" if game.get("store") == "gog" else "Epic") + " · not installed",
+            text={"gog": "GOG", "steam": "Steam"}.get(game.get("store"), "Epic") + " · not installed",
             font=(UI_FONT, 11),
             text_color=TEXT_FAINT,
             anchor="w",
@@ -739,6 +741,11 @@ class LibraryPage:
                             g["cover"] = library.download_cover(url, filename)
                         else:
                             g["cover"] = ""
+                for g in library.steam_owned():
+                    cover = library.steam_cover(g["app"]) or library.download_cover(
+                        f"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{g['app']}/library_600x900.jpg",
+                        f"steam-{g['app']}")
+                    owned.append(dict(g, store="steam", cover=cover))
             except Exception:
                 _note_error()
                 owned = None

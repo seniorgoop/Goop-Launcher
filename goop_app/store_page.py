@@ -1,4 +1,5 @@
 import os
+import subprocess
 import threading
 import webbrowser
 from tkinter import filedialog
@@ -18,7 +19,7 @@ from goop_app.common import (
     TEXT_MUTED,
     UI_FONT,
 )
-from goop_app import stores
+from goop_app import library, stores
 
 # What differs between the stores Goop installs from.
 STORE_KINDS = {
@@ -574,6 +575,12 @@ class StorePage:
 
     def _store_install(self, game):
         """Install a game from Epic or GOG (game["store"])."""
+        if game.get("store") == "steam":  # Steam installs it in its own window
+            command = library.build_command({"run_with": "Steam", "steam_appid": game["app"]})[0]
+            command[-1] = f"steam://install/{game['app']}"
+            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            self.log(f"⬇ Steam is opening the install for {game['name']}. Press Look for games once it's done.")
+            return
         if self._store_job:
             return
         kind = game.get("store", self._store_kind)

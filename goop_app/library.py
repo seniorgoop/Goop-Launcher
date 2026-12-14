@@ -1,5 +1,6 @@
 """The game library: the games Goop launches, saved in library.json, plus finding Steam and Epic games."""
 import os
+import struct
 import json
 import re
 import shlex
@@ -1013,6 +1014,116 @@ def steam_cover(appid) -> str:
                     if fn.lower() in ("library_600x900.jpg", "library_capsule.jpg"):
                         return os.path.join(dirpath, fn)
     return ""
+
+
+def _binary_vdf(b, i, keys=None):
+    """Parse binary VDF starting at index i, optionally using a string table."""
+    d = {}
+    while True:
+        t = b[i]
+        i += 1
+        if t == 8:
+            return d, i
+        if keys is not None:
+            k = keys[struct.unpack_from("<I", b, i)[0]]
+            i += 4
+        else:
+            e = b.index(0, i)
+            k = b[i:e].decode("utf-8", "replace")
+            i = e + 1
+        if t == 0:
+            v, i = _binary_vdf(b, i, keys)
+        elif t == 1:
+            e = b.index(0, i)
+            v = b[i:e].decode("utf-8", "replace")
+            i = e + 1
+        elif t in (2, 4, 6):
+            v = struct.unpack_from("<i", b, i)[0]
+            i += 4
+        elif t == 3:
+            v = struct.unpack_from("<f", b, i)[0]
+            i += 4
+        elif t in (7, 10):
+            v = struct.unpack_from("<Q", b, i)[0]
+            i += 8
+        else:
+            raise ValueError(t)
+        d[k] = v
+
+def _steam_package_apps(path):
+    """Return set of appids from packageinfo.vdf in the given Steam root."""
+    p = os.path.join(path, "appcache", "packageinfo.vdf")
+    try:
+        with open(p, "rb") as f:
+            b = f.read()
+    except Exception:
+        return set()
+    magic, _ = struct.unpack_from("<II", b, 0)
+    i = 8
+    apps = set()
+    while True:
+        pid = struct.unpack_from("<I", b, i)[0]
+        i += 4
+        if pid == 0xFFFFFFFF:
+            break
+        i += 20 + 4 + (8 if magic & 0xff >= 0x28 else 0)
+        d, i = _binary_vdf(b, i)
+        for p in d.values():
+            for a in (p.get("appids") or {}).values():
+                apps.add(a)
+    return apps
+
+def _steam_app_info(path):
+    """Return dict mapping appid to (type, name) from appinfo.vdf in the given Steam root."""
+    p = os.path.join(path, "appcache", "appinfo.vdf")
+    try:
+        with open(p, "rb") as f:
+            b = f.read()
+    except Exception:
+        return {}
+    magic, _, off = struct.unpack_from("<IIQ", b, 0)
+    cnt = struct.unpack_from("<I", b, off)[0]
+    keys = b[off + 4:].split(b"\0")[:cnt]
+    keys = [k.decode("utf-8", "replace") for k in keys]
+    i = 16
+    info = {}
+    while True:
+        aid = struct.unpack_from("<I", b, i)[0]
+        if aid == 0:
+            break
+        size = struct.unpack_from("<I", b, i + 4)[0]
+        start = i + 8
+        i = start + size
+        try:
+            d, _ = _binary_vdf(b, start + 4 + 4 + 8 + 20 + 4 + 20, keys)
+        except Exception:
+            continue
+        c = d.get("appinfo", d).get("common", {})
+        info[aid] = (c.get("type"), c.get("name"))
+    return info
+
+def steam_owned():
+    """Return list of owned game apps not installed, sorted by name."""
+    try:
+        for root in steam_roots():
+            pkg_path = os.path.join(root, "appcache", "packageinfo.vdf")
+            app_path = os.path.join(root, "appcache", "appinfo.vdf")
+            if not (os.path.isfile(pkg_path) and os.path.isfile(app_path)):
+                continue
+            package_apps = _steam_package_apps(root)
+            app_info = _steam_app_info(root)
+            installed = {int(d["appid"]) for d in scan_steam()}
+            result = []
+            for aid in package_apps:
+                if aid in app_info:
+                    typ, name = app_info[aid]
+                    if str(typ).lower() == "game" and name and aid not in installed:
+                        result.append({"app": str(aid), "name": clean_name(name)})
+            result.sort(key=lambda x: x["name"].casefold())
+            return result
+        return []
+    except Exception:
+        return []
 
 
 def proton_versions() -> list:
