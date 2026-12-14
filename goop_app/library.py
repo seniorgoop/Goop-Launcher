@@ -1168,7 +1168,7 @@ def build_command(game, umu=None, wine=None):
                         user_env.setdefault("PROTONPATH", game["proton"])
             else:
                 return [], {}, None, ("Legendary isn't installed (it started this Epic game before). "
-                                       "Get it in Library → Epic store, or add the game again with Settings → Store games → Look for games.")
+                                       "Get it in Library → Epic store, or add the game again with Library → Look for games.")
         elif source == "heroic":
             from urllib.parse import quote
             url = f"heroic://launch?appName={quote(app)}&runner=legendary"

@@ -121,6 +121,10 @@ class LibraryPage:
             filter_row, text="⬇ Install games", width=150, height=34, fg_color=SURFACE_2, text_color=TEXT,
             hover_color=HOVER_BG, command=self.show_store,
         ).pack(side="left", padx=(10, 0))
+        ctk.CTkButton(
+            filter_row, text="🔎 Look for games", width=150, height=34, fg_color=SURFACE_2, text_color=TEXT,
+            hover_color=HOVER_BG, command=lambda: self.find_store_games(quiet=False),
+        ).pack(side="left", padx=(10, 0))
 
         # Grid
         self.library_grid = ctk.CTkFrame(view, fg_color="transparent")

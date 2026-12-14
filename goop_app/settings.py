@@ -245,7 +245,6 @@ class SettingsAndLog:
             self.build_ge_proton_card(playing, 2)
         self.build_app_menu_card(view, 6)
         self.build_steam_card(view, 7)
-        self.build_store_games_card(view, 8)
         self._fold_cards(view, open_first=True)
 
         view = self.setup_sections["advanced"]
@@ -491,33 +490,6 @@ class SettingsAndLog:
                                           hover_color=HOVER_BG, command=self.toggle_app_menu_entry)
         self.app_menu_btn.grid(row=2, column=1, padx=15, pady=(4, 14))
         self._refresh_app_menu_card()
-
-    def build_store_games_card(self, view, row):
-        card = self.create_card(
-            view,
-            "Store games",
-            row,
-            "Goop adds your installed Steam, Epic and GOG games by itself each time it starts.",
-        )
-        card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(
-            card,
-            text="Installed something new? Look again now.",
-            font=(UI_FONT, 12),
-            text_color=TEXT_MUTED,
-            anchor="w",
-        ).grid(row=2, column=0, padx=15, pady=(4, 14), sticky="w")
-        ctk.CTkButton(
-            card,
-            text="Look for games",
-            width=170,
-            height=34,
-            fg_color=SURFACE_2,
-            text_color=TEXT,
-            hover_color=HOVER_BG,
-            command=lambda: self.find_store_games(quiet=False),
-        ).grid(row=2, column=1, padx=15, pady=(4, 14))
-        return card
 
     def _refresh_app_menu_card(self):
         added = os.path.isfile(self.DESKTOP_ENTRY)
