@@ -700,6 +700,21 @@ class TestLibrary(unittest.TestCase):
         self.assertEqual([library.format_play_time(t) for t in (0, None, 30, 600, 3600, 3725)],
                          ["Never played", "Never played", "< 1 min", "10 min", "1 h", "1 h 2 min"])
 
+    def test_play_time_days(self):
+        import datetime
+        game = {'play_seconds': 100}
+        start = datetime.datetime(2026, 3, 10, 23, 30)
+        start_ts = start.timestamp()
+        end_ts = start_ts + 3600  # crosses midnight
+        library.add_play_time(game, start_ts, end_ts)
+        self.assertEqual(game['play_seconds'], 3700)
+        self.assertEqual(game['play_days'], {'2026-03-10': 1800, '2026-03-11': 1800})
+        days = library.play_time_days(game, 3, today=datetime.date(2026, 3, 11))
+        self.assertEqual([s for _d, s in days], [0, 1800, 1800])
+        self.assertEqual(days[-1][0], datetime.date(2026, 3, 11))
+        library.add_play_time(game, end_ts, start_ts)  # reversed timestamps
+        self.assertEqual(game['play_seconds'], 3700)
+
 
 class LibraryFilterTests(unittest.TestCase):
     def _g(self, name, run_with="Native", favorite=False, hidden=False,

@@ -1520,3 +1520,59 @@ def format_play_time(seconds) -> str:
             return f"{hours} h {mins} min"
         return f"{hours} h"
     return f"{minutes} min"
+
+
+def add_play_time(game, start_ts, end_ts):
+    """Add play time between start_ts and end_ts to game."""
+    if end_ts <= start_ts:
+        return
+    import datetime
+    delta_seconds = int(end_ts - start_ts)
+    game['play_seconds'] = (game.get('play_seconds') or 0) + delta_seconds
+    play_days = game.get('play_days')
+    if not isinstance(play_days, dict):
+        play_days = {}
+        game['play_days'] = play_days
+    start_dt = datetime.datetime.fromtimestamp(start_ts)
+    end_dt = datetime.datetime.fromtimestamp(end_ts)
+    while start_dt < end_dt:
+        next_midnight = datetime.datetime.combine(
+            start_dt.date() + datetime.timedelta(days=1),
+            datetime.time.min
+        )
+        if next_midnight > end_dt:
+            next_midnight = end_dt
+        seconds = int((next_midnight - start_dt).total_seconds())
+        day_key = start_dt.date().isoformat()
+        play_days[day_key] = play_days.get(day_key, 0) + seconds
+        start_dt = next_midnight
+    cutoff_date = (end_dt - datetime.timedelta(days=400)).date()
+    for key in list(play_days.keys()):
+        try:
+            key_date = datetime.date.fromisoformat(key)
+            if key_date < cutoff_date:
+                del play_days[key]
+        except Exception:
+            del play_days[key]
+
+
+def play_time_days(game, days, today=None):
+    """Return list of (date, seconds) for the last `days` days ending today."""
+    import datetime
+    if today is None:
+        today = datetime.date.today()
+    if days <= 0:
+        return []
+    play_days = game.get('play_days')
+    if not isinstance(play_days, dict):
+        play_days = {}
+    start_date = today - datetime.timedelta(days=days - 1)
+    result = []
+    for i in range(days):
+        current_date = start_date + datetime.timedelta(days=i)
+        key = current_date.isoformat()
+        seconds = play_days.get(key, 0)
+        if not isinstance(seconds, int):
+            seconds = 0
+        result.append((current_date, seconds))
+    return result

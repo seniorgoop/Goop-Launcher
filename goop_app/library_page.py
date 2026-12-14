@@ -33,6 +33,8 @@ from goop_app.common import (
     UI_FONT,
     Image,
     _note_error,
+    _blend,
+    _pixel_font,
 )
 from goop_app.system import IS_LINUX, IS_WINDOWS, open_path
 from goop_app.system import create_windows_shortcut, windowless_python
@@ -1095,6 +1097,26 @@ class LibraryPage:
                     self.log("⚠️ " + err)
             add_secondary("Open folder", open_folder)
 
+        # Play time: the last 30 days as 8-bit blocks
+        days = library.play_time_days(game, 30)
+        week = sum(s for _d, s in days[-7:])
+        month = sum(s for _d, s in days)
+        play_lbl = ctk.CTkLabel(
+            frame,
+            text=f"Play time  ·  this week {library.format_play_time(week) if week else 'none'}"
+                 f"  ·  last 30 days {library.format_play_time(month) if month else 'none'}",
+            font=(UI_FONT, 16, "bold"),
+            text_color=TEXT,
+            anchor="w"
+        )
+        play_lbl.grid(row=2, column=0, sticky="w", pady=(20, 8))
+        play_card = ctk.CTkFrame(frame, fg_color=CARD_BG, corner_radius=10)
+        play_card.grid(row=3, column=0, sticky="ew")
+        play_canvas = tkinter.Canvas(play_card, height=round(120 * play_card._get_widget_scaling()),
+                                     bg=CARD_BG, highlightthickness=0)
+        play_canvas.pack(fill="x", padx=10, pady=8)
+        self._draw_play_chart(play_canvas, days)
+
         # Recent sessions heading
         heading_lbl = ctk.CTkLabel(
             frame,
@@ -1103,7 +1125,7 @@ class LibraryPage:
             text_color=TEXT,
             anchor="w"
         )
-        heading_lbl.grid(row=2, column=0, sticky="w", pady=(20, 8))
+        heading_lbl.grid(row=4, column=0, sticky="w", pady=(20, 8))
 
         # Sessions list
         sessions = [i for i in (self.benchmark_history_items or []) if i.get("game") == game_id]
@@ -1113,7 +1135,7 @@ class LibraryPage:
         if sessions:
             for n, sess in enumerate(sessions):
                 sess_frame = ctk.CTkFrame(frame, fg_color=CARD_BG, corner_radius=10)
-                sess_frame.grid(row=3 + n, column=0, sticky="ew", pady=4)
+                sess_frame.grid(row=5 + n, column=0, sticky="ew", pady=4)
                 sess_frame.grid_columnconfigure(0, weight=1)
 
                 try:
@@ -1159,9 +1181,108 @@ class LibraryPage:
                 text_color=TEXT_MUTED,
                 anchor="w"
             )
-            no_lbl.grid(row=3, column=0, sticky="w", pady=4)
+            no_lbl.grid(row=5, column=0, sticky="w", pady=4)
 
         self.switch_view(self.DETAIL_VIEW)
+
+    def _draw_play_chart(self, canvas, days):
+        def draw(event=None):
+            canvas.delete('all')
+            width, height = canvas.winfo_width(), canvas.winfo_height()
+            if width < 120:
+                return
+            k = getattr(canvas, '_get_widget_scaling', lambda: 1.0)()
+            font = _pixel_font((MONO_FONT, 10))
+
+            left, right = 8 * k, width - 8 * k
+            top, bottom = 22 * k, height - 20 * k
+            col_w = (right - left) / len(days)
+
+            # peak seconds for scaling
+            secs_list = [secs for _, secs in days]
+            peak = max(max(secs_list), 3600)
+
+            step = max(5, round(6 * k))
+
+            # draw bars
+            for i, (d, secs) in enumerate(days):
+                x0 = left + i * col_w + 1
+                x1 = x0 + col_w - 2
+                if secs > 0:
+                    blocks = round((bottom - top) * secs / peak / step)
+                    if blocks < 1:
+                        blocks = 1
+                    color = TEXT if i == len(days) - 1 else ACCENT
+                    for b in range(blocks):
+                        shade = _blend(CARD_BG, color,
+                                       0.3 + 0.7 * (b + 1) / blocks)
+                        y1 = bottom - b * step
+                        canvas.create_rectangle(
+                            x0, y1 - step + 1, x1, y1,
+                            fill=shade, outline='')
+                else:
+                    # 1px line at bottom
+                    canvas.create_line(
+                        x0, bottom, x1, bottom,
+                        fill=_blend(CARD_BG, TEXT_FAINT, 0.35), width=1)
+
+            # x labels
+            label_y = height - 9 * k
+            for i, (d, _) in enumerate(days):
+                if (len(days) - 1 - i) % 7 == 0:
+                    if i == len(days) - 1:
+                        txt = 'today'
+                        anchor = 'e'
+                    else:
+                        txt = f'{d.day} {d:%b}'
+                        anchor = 'center'
+                    canvas.create_text(
+                        right if anchor == 'e' else left + i * col_w + col_w / 2,
+                        label_y,
+                        text=txt,
+                        fill=TEXT_FAINT,
+                        font=font,
+                        anchor=anchor)
+
+            # default hover text
+            default_text = canvas.create_text(
+                left, 10 * k,
+                text='Hover a day',
+                fill=TEXT_FAINT,
+                font=font,
+                anchor='w',
+                tags='default')
+
+            def on_motion(e):
+                # find column under cursor
+                x = e.x
+                if x < left or x > right:
+                    return
+                idx = int((x - left) / col_w)
+                if idx < 0 or idx >= len(days):
+                    return
+                d, secs = days[idx]
+                canvas.itemconfigure('default', state='hidden')
+                hover_text = f'{d:%a} {d.day} {d:%b} · '
+                hover_text += library.format_play_time(secs) if secs else 'not played'
+                canvas.delete('hover')
+                canvas.create_text(
+                    left, 10 * k,
+                    text=hover_text,
+                    fill=TEXT,
+                    font=font,
+                    anchor='w',
+                    tags='hover')
+
+            def on_leave(e):
+                canvas.delete('hover')
+                canvas.itemconfigure('default', state='normal')
+
+            canvas.bind('<Motion>', on_motion)
+            canvas.bind('<Leave>', on_leave)
+
+        canvas.bind('<Configure>', draw)
+        draw()
 
     def _refresh_game_detail(self):
         if getattr(self, "_current_view", None) == self.DETAIL_VIEW and getattr(self, "_detail_game_id", None):
@@ -1455,9 +1576,7 @@ class LibraryPage:
                 token["failed"] = True
                 self.log(f"❌ Couldn't start {game['name']}: {exc}")
             finally:
-                game["play_seconds"] = int(
-                    game.get("play_seconds") or 0
-                ) + int(time.monotonic() - started)
+                library.add_play_time(game, time.time() - (time.monotonic() - started), time.time())
                 game["last_played"] = datetime.now().isoformat(timespec="seconds")
                 self._cloud_push_after_play(game["name"], cloud_folder)
                 self._finish_operation(token)
