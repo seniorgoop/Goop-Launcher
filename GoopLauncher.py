@@ -71,7 +71,6 @@ from goop_app.common import (
     _themed_logo_files,
 )
 from goop_app.goo import (
-    goo_splatter,
     _goo_paint_progressbar,
     _install_auto_scrollbars,
     _install_goo_skin,
@@ -747,39 +746,8 @@ class GoopLauncher(LibraryPage, StorePage, GameContext, PlayPage, Shaders, Setup
     CEILING_FRAME_MS = 50   # 20 fps; the physics step by ANIM_DT
 
     def _open_settings_with_splash(self, name):
-        """Open Settings with a splat: goo bursts off the button and drips back into the slime bar."""
-        btn = self.nav_buttons.get(name)
+        """Open Settings (the old goo splash on click is gone)."""
         self.switch_view(name)
-        if self._slime_topbar:
-            spot = self.topbar.tab_center(name)
-            if spot is None:
-                return
-            try:  # a splat off the Settings lobe that drops back into the slime line
-                bar = self.topbar
-                x, y = spot[0] + bar.winfo_x(), spot[1] + bar.winfo_y()
-                half = bar.even / 2
-                goo_splatter(self, x, y, BLACK, ACCENT, land_y=bar.winfo_y() + 2.6 * bar.res * bar.p,
-                             on_land=lambda px: bar.plop(px - bar.winfo_x()), half_w=half, half_h=14 * bar.s)
-            except Exception:
-                _note_error()
-            return
-        if btn is None or Image is None:
-            return
-        try:
-            x = btn.winfo_rootx() - self.winfo_rootx() + btn.winfo_width() / 2
-            y = btn.winfo_rooty() - self.winfo_rooty() + btn.winfo_height() / 2
-            ceiling = getattr(self, "slime_ceiling", None)
-            land = None
-            if ceiling is not None:
-                land = self.topbar.winfo_rooty() - self.winfo_rooty() + self.topbar.winfo_height()
-
-            def plop(px):
-                if ceiling is not None and ceiling.winfo_ismapped():
-                    ceiling.plop(px - (ceiling.winfo_rootx() - self.winfo_rootx()))
-            goo_splatter(self, x, y, BLACK, ACCENT, land_y=land, on_land=plop,
-                         half_w=btn.winfo_width() / 2, half_h=btn.winfo_height() / 2)
-        except Exception:
-            _note_error()
 
     def _ceiling_shown(self):
         return (not self.closing and getattr(self, "_window_active", True)
