@@ -56,12 +56,8 @@ class GooPal(tkinter.Canvas):
         self.step()
         self.render()
 
-    def _cx(self):
-        """Where he stands, in cells (the middle; the Library yard moves him around)."""
-        return self._cols / 2
-
     def _on_motion(self, event):
-        cx, cy = self._cx() * self.CELL, self._rows * self.CELL * 0.55
+        cx, cy = self._cols * self.CELL / 2, self._rows * self.CELL * 0.55
         self._look_target = [max(-1.0, min(1.0, (event.x - cx) / 60)), max(-1.0, min(1.0, (event.y - cy) / 50))]
         # The pointer is getting close: he narrows his eyes and watches it.
         self._wary = math.hypot(event.x - cx, event.y - cy) < 48
@@ -121,7 +117,7 @@ class GooPal(tkinter.Canvas):
         self.rage = self.poke_streak = 0
         self._boom, self._sulk, self._angry, self._smug, self._wince = self.GONE_TICKS, 0, 0, 0, 0
         self._squash = self._squash_v = self._hop = self._hop_v = 0.0
-        cx, cy = self._cx(), self._rows - 12
+        cx, cy = self._cols / 2, self._rows - 12
         rng = self._rng
         self._drops = [{"x": cx + rng.uniform(-6, 6), "y": cy + rng.uniform(-6, 4),
                         "vx": rng.uniform(-1.6, 1.6), "vy": rng.uniform(-2.6, -0.6), "r": rng.choice((0, 1, 1))}
@@ -202,7 +198,7 @@ class GooPal(tkinter.Canvas):
     def render(self):
         """Draw a frame, but only when something visible changed. Shapes are snapped to
         half cells and cached, so a resting buddy costs next to nothing."""
-        rows, t = self._rows, self._t
+        cols, rows, t = self._cols, self._rows, self._t
         q = lambda v: round(v * 2) / 2
         floor = rows - 3.0
         if self.gone:  # blown up: a flat puddle and flying bits of goo
@@ -210,7 +206,7 @@ class GooPal(tkinter.Canvas):
             if key == getattr(self, "_shown_key", None):
                 return
             self._shown_key = key
-            frame = self._paint_body(0.5, 0.5, q(self._cx()), q(floor - 1.0), q(floor - 2.0), q(9.0), floor)
+            frame = self._paint_body(0.5, 0.5, q(cols / 2), q(floor - 1.0), q(floor - 2.0), q(9.0), floor)
             draw, goo = ImageDraw.Draw(frame), _rgb_tuple(getattr(self, "_tint", ACCENT))
             for d in self._drops:
                 x, y, r = round(d["x"]), round(d["y"]), d["r"]
@@ -230,12 +226,12 @@ class GooPal(tkinter.Canvas):
             grow = 1 - reform / self.REFORM_TICKS
             h, w = q(max(0.5, h * grow)), q(w * (0.6 + 0.4 * grow))
         sway = math.sin(t * 0.35) * 2.2 if self.mood == "busy" else 0.0
-        cx, bottom = q(self._cx() + sway), q(floor - 1.0 - self._hop)
+        cx, bottom = q(cols / 2 + sway), q(floor - 1.0 - self._hop)
         top = bottom - 2 * h
         # His puddle stays put: same size while he sits, breathes, wobbles or jumps (it's goo,
         # not a shadow). It only spreads when he lands on it or gets squished into it.
         splat = max(0.0, self._squash) if self._hop <= 0 else 0.0
-        reach = q((14.0 * self.size * (1 + splat * 0.3)) * 1.5 * getattr(self, "_pool_scale", 1.0) + 1)
+        reach = q((14.0 * self.size * (1 + splat * 0.3)) * 1.5 + 1)
         face = (self.mood, self._blink > 0, self._wince > 0, getattr(self, "_excited", 0) > 0, getattr(self, "_angry", 0) > 0, sulk > 0, getattr(self, "_smug", 0) > 0,
                 getattr(self, "_wary", False), round(self._look[0] * 1.2),
                 (self._t // 4) % 12 if self.mood == "sleepy" else 0)
@@ -243,26 +239,19 @@ class GooPal(tkinter.Canvas):
         lean = q(math.sin(t * 0.15) * (0.6 + 1.6 * min(1.0, abs(self._squash) * 3)))
         if getattr(self, "_angry", 0) > 12:
             lean = 1.0 if int(t) % 2 else -1.0  # shaking with rage
-        key = (w, h, cx, bottom, reach, lean, self._extra_key(), face)
+        key = (w, h, cx, bottom, reach, lean, face)
         if key == getattr(self, "_shown_key", None):
             return  # nothing changed on screen: skip the redraw entirely
         self._shown_key = key
         cache = self.__dict__.setdefault("_frames", {})
-        base = cache.get(key[:7])
+        base = cache.get(key[:6])
         if base is None:
             if len(cache) > 96:
                 cache.clear()
-            base = cache[key[:7]] = self._paint_body(w, h, cx, bottom, top, reach, floor, lean)
+            base = cache[key[:6]] = self._paint_body(w, h, cx, bottom, top, reach, floor, lean)
         frame = base.copy()
         self._draw_face(ImageDraw.Draw(frame), cx + lean * 0.5, top, h, w)
         _blit(self, self._image_item, frame, self.CELL)
-
-    def _extra_key(self):
-        """Anything extra drawn into his goo (the Library yard's drops sinking in) that changes the frame."""
-        return None
-
-    def _extra_goo(self, draw, ss, cx, top):
-        """Draw extra goo into his body mask (merges with him); top is the top of his head, in cells."""
 
     def _paint_body(self, w, h, cx, bottom, top, reach, floor, lean=0.0):
         """The buddy without his face: a round, wobbly gumdrop of jelly with a little
@@ -273,8 +262,7 @@ class GooPal(tkinter.Canvas):
             pool_cel = self._pool_cel = GooCel(_blend(ACCENT, BLACK, 0.35), BLACK)
         # The puddle: its own shape and shade, so it reads as a puddle, not part of him.
         pool, pool_draw = pool_cel.canvas((cols, rows))
-        px = self._cx()
-        pool_draw.ellipse(((px - reach) * ss, (floor - 2.4) * ss, (px + reach) * ss, (floor + 1.6) * ss),
+        pool_draw.ellipse(((cols / 2 - reach) * ss, (floor - 2.4) * ss, (cols / 2 + reach) * ss, (floor + 1.6) * ss),
                           fill=255)
         ground = pool_cel.shade(pool, self._backdrop, blur=0.5)
         # His body: a dome on a slightly flared base; its top leans with the wobble.
@@ -286,7 +274,6 @@ class GooPal(tkinter.Canvas):
             pts.append((cx + wb * math.cos(a) + lean * math.sin(a) ** 2, base - (base - top) * math.sin(a) ** 0.6))
         pts.append((cx - wb * 1.04, base))
         draw.polygon([(x * ss, y * ss) for x, y in pts], fill=255)
-        self._extra_goo(draw, ss, cx, top)
         frame = self._cel.shade(soft, ground, blur=1.5)
         if w >= 6 and bottom - top >= 6:  # no shine on a puddle (blown up) or a half-formed blob
             shine = _mix_rgb(getattr(self, "_tint", ACCENT), "#ffffff", 0.7)

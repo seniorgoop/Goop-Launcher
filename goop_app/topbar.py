@@ -53,7 +53,6 @@ class SlimeTopBar(tkinter.Canvas):
         self.W = 0
         self.back = None
         self.hover = None
-        self.catchers = []  # widgets the falling drops land in (see BackDrops.catchers)
         self.st = {n: {"l": 0.0, "w": 1.0, "dr": 0.0, "a": 1.0 if n == self.active else 0.0} for n, _ in self.all_tabs}
         self.item = self.create_image(0, 0, anchor="nw")
         self.logo = logo
@@ -193,7 +192,6 @@ class SlimeTopBar(tkinter.Canvas):
             self.back = BackDrops(self.app, self.grab.cel, self.black, res, p, G._blit, self.winfo_y(),
                                   blur=0.9,  # the bar itself is not open: it draws the drop's top part
                                   floor=self.floor)
-            self.back.catchers = self.catchers
         for dr in list(g.drops):  # a drop that lets go falls down the whole window, behind the cards
             g.drops.remove(dr)
             self.back.add(dr["x"], dr["y"], dr["r"], dr["vy"])

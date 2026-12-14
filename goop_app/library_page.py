@@ -37,8 +37,7 @@ from goop_app.system import IS_LINUX, IS_WINDOWS, new_group_kwargs, open_path
 from goop_app.system import create_windows_shortcut, windowless_python
 from goop_app.common import APP_ROOT, GOOP_SCRIPT
 from goop_app import library
-from goop_app.goo import ANIM_DT, cover_goo_frames
-from goop_app.pal_yard import FloorStrip, YardPal
+from goop_app.goo import cover_goo_frames
 
 
 class LibraryPage:
@@ -125,18 +124,6 @@ class LibraryPage:
         # add="+": the scrollable frame keeps its own <Configure> handler for the scroll area.
         view.bind("<Configure>", self._library_resized, add="+")
 
-        # The slime buddy's yard along the bottom of the page (switch_view places it).
-        self.library_yard, self.library_floor, self._yard_after = None, None, None
-        if Image is not None:
-            self.library_yard = YardPal(self.library_grid, BLACK)  # lives in the card grid (see _place_yard)
-            self.library_yard.configure(width=self.TILE_W)  # the grid stretches him over the free slots
-            self.library_floor = FloorStrip(self.library_grid, BLACK)
-            self.library_yard.bind("<Configure>", lambda e: self.after_idle(self._open_floor_under_yard), add="+")
-            self.library_floor.bind("<Configure>", lambda e: self.after_idle(self._open_floor_under_yard), add="+")
-            self.library_yard.icon_source = self._yard_icons  # tiny game covers fall into his yard to play with
-            if getattr(self, "_slime_topbar", False):
-                self.topbar.catchers.append(self.library_yard)  # drips from the top bar land in his yard
-
         self.refresh_library()
         self.after(1500, self.find_store_games)  # quietly bring in new Steam, Epic and GOG games
         if any(g.get("steam_appid") and not g.get("install_dir") for g in self.library_games):
@@ -166,8 +153,6 @@ class LibraryPage:
 
     def refresh_library(self):
         for child in self.library_grid.winfo_children():
-            if child is getattr(self, "library_yard", None) or child is getattr(self, "library_floor", None):
-                continue
             child.destroy()
         self._library_images = []
 
@@ -210,55 +195,10 @@ class LibraryPage:
             )
             self._library_tiles.append(tile)
 
-        self._place_yard(len(tiles), cols)
-
         self._load_library_covers()
         if hasattr(self, "_game_menus"):
             self.refresh_game_pickers()  # games may have been added, renamed or removed
         self._refresh_game_detail()
-
-    def _place_yard(self, n, cols):
-        """The buddy's yard fills the empty slots after the last card, and a strip of goo runs under that row,
-        so the cards stand in his floor (a full last row: he gets a row of his own under it)."""
-        if getattr(self, "library_yard", None) is None:
-            return
-        yard = self.library_yard
-        floor = self.library_floor
-        if n == 0:
-            yard.grid(row=0, column=0, columnspan=cols, sticky="ew")
-            if floor is not None:
-                floor.grid_remove()
-            return
-        last_row = (n - 1) // cols
-        used = n - last_row * cols
-        free = cols - used
-        if free > 0:
-            yard.grid(row=last_row, column=used, columnspan=free, sticky="nsew", padx=(0, 16), pady=0)
-            # adjust tiles in last row
-            start = last_row * cols
-            for i in range(start, n):
-                self._library_tiles[i].grid_configure(pady=0)
-            if floor is not None:
-                floor.grid(row=last_row + 1, column=0, columnspan=cols, sticky="ew", padx=(0, 16), pady=(0, 18))
-                self.after_idle(self._open_floor_under_yard)
-        else:
-            yard.grid(row=last_row + 1, column=0, columnspan=cols, sticky="ew", padx=(0, 16), pady=0)
-            if floor is not None:
-                floor.grid_remove()
-
-    def _open_floor_under_yard(self, _event=None):
-        """Where his yard sits on the strip, the goo runs up into his floor with no edge in between."""
-        yard = self.library_yard
-        floor = self.library_floor
-        if yard is None or floor is None:
-            return
-        if not floor.winfo_manager() or yard.winfo_width() <= 1:
-            return
-        try:
-            x0 = yard.winfo_rootx() - floor.winfo_rootx()
-            floor.set_open_span((x0, x0 + yard.winfo_width()))
-        except tkinter.TclError:
-            pass
 
     def gta_edit_dialog(self):
         """Choose how GTA VI starts: through a port, or through Steam once it is out there."""
@@ -384,38 +324,6 @@ class LibraryPage:
         game[key] = not game.get(key)
         self._save_library()
         self.refresh_library()  # also redraws the game page
-
-    def _yard_icons(self):
-        """Pixel-sized copies of the Library's game covers, for the yard buddy to play with."""
-        cache = self.__dict__.setdefault("_yard_icon_cache", {})
-        icons = []
-        for frame in getattr(self, "_library_tiles", []):
-            data = getattr(frame, "_cover_data", None)
-            if not data:
-                continue
-            key = hash(data)
-            if key not in cache:
-                try:
-                    cache[key] = Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB").resize((8, 11), Image.LANCZOS)
-                except Exception:
-                    _note_error()
-                    cache[key] = None
-            if cache[key] is not None:
-                icons.append(cache[key])
-        return icons
-
-    def _yard_tick(self):
-        """Animate the yard buddy only while the Library is on screen."""
-        if self._yard_after is not None or self.library_yard is None:
-            return
-        def tick():
-            self._yard_after = None
-            if not self._in_view(self.LIBRARY_VIEW):
-                return
-            self.library_yard.step(ANIM_DT)
-            self.library_yard.render()
-            self._yard_after = self.after(self.HERO_FRAME_MS, tick)
-        self._yard_after = self.after(self.HERO_FRAME_MS, tick)
 
     def _show_shortcut_menu(self, game, button):
         """Shortcut ▾ on the game page: add or remove it on the desktop and in the app menu."""
@@ -995,9 +903,6 @@ class LibraryPage:
         frame._cover_job = None
 
         def _on_enter(event):
-            yard = getattr(self, "library_yard", None)
-            if yard is not None and yard.winfo_ismapped():  # the buddy rolls over to look up at it
-                yard.peek_at((frame.winfo_rootx() + frame.winfo_width() / 2 - yard.winfo_rootx()) / yard.CELL)
             # Every hover drips a fresh pattern: the old drips snap back in and new ones run out.
             frame._cover_seed = random.getrandbits(32)
             frame._cover_frames = None

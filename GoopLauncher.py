@@ -742,8 +742,6 @@ class GoopLauncher(LibraryPage, GameContext, PlayPage, Shaders, SetupPage, PlayB
             self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
         if getattr(self, "slime_ceiling", None) is not None and self._ceiling_after is None and self._ceiling_shown():
             self._ceiling_after = self.after(self.CEILING_FRAME_MS, self._ceiling_tick)
-        if getattr(self, "library_yard", None) is not None:
-            self._yard_tick()
 
     CEILING_FRAME_MS = 50   # 20 fps; the physics step by ANIM_DT
 
