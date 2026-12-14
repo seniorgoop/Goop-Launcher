@@ -233,10 +233,12 @@ class LibraryPage:
 
     def _start_auto_sync(self):
         """Keep the Library in step with the stores without anyone pressing Sync."""
-        self._sync_last_scan = 0.0
+        # Startup gets the window focus at once: hold the first sync off until Goop has settled,
+        # so opening Goop stays quick (the cached tiles are already showing).
+        self._sync_last_scan = time.time() - 15  # _auto_sync waits 20 s between scans: none for 5 s
         self._sync_last_owned = 0.0
         self.bind("<FocusIn>", lambda e: self._auto_sync(owned_every=30), add="+")  # back from Steam etc.
-        self.after(1500, self._auto_sync_tick)
+        self.after(6000, self._auto_sync_tick)
 
     def _auto_sync_tick(self):
         """Periodic tick that triggers auto sync."""
