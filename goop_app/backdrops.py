@@ -35,6 +35,7 @@ class BackDrops:
         self.frame = 0
         self._mine = set()          # all strip canvases
         self._pts = {}              # cached point scans
+        self._ext = {}              # painted rows per column of each rendered drop
 
     def _render(self, r, stretch):
         key = (round(r, 2), round(stretch, 1))
@@ -50,6 +51,11 @@ class BackDrops:
         Y = cy / self.res
         teardrop(draw, X, Y, r, stretch, S)
         img = self.cel.shade(soft, Image.new("RGB", (w, h), self.bg), blur=self.blur)
+        bgpx, px, ext = img.getpixel((0, 0)), img.load(), []
+        for x in range(w):  # the rows each column really paints; the rest must not cover other drops
+            ys = [y for y in range(h) if px[x, y] != bgpx]
+            ext.append((ys[0], ys[-1] + 1) if ys else None)
+        self._ext[key] = ext
         self._cache[key] = (img, cx, cy)
         return img, cx, cy
 
@@ -153,20 +159,24 @@ class BackDrops:
             img, cx, cy = self._render(drop["r"], stretch)
             left = round(drop["x"] * self.res - cx) * self.p
             top = round(self.oy + (y * self.res - cy) * self.p)
-            H = img.height * self.p
             key = (round(drop["r"], 2), round(stretch, 1))
             # compute segments
             W = img.width * self.p
             segments = []
             i0 = None
             prev_run = None
+            ext = self._ext[key]
+
             def col(i):
-                r = self._run(left + i, top, top + H)
+                e = ext[min(i // self.p, len(ext) - 1)]
+                if e is None:
+                    return None
+                r = self._run(left + i, top + e[0] * self.p, top + e[1] * self.p)
                 return None if r is None or r[1] - r[0] < 3 else r
-            runs = {i: col(i) for i in range(0, W, self.p)}  # every art pixel, then single
-            runs[W - 1] = col(W - 1)                           # screen columns only where the cut changes
-            keys = sorted(runs)
-            for i, j in zip(keys, keys[1:]):
+            runs = {}
+            for i in range(0, W, self.p):  # each art pixel's first and last screen column; the
+                j = min(W, i + self.p) - 1  # ones between only where a card edge cuts through it
+                runs[i], runs[j] = col(i), col(j)
                 if runs[i] != runs[j]:
                     for m in range(i + 1, j):
                         runs[m] = col(m)
@@ -193,6 +203,16 @@ class BackDrops:
                     i0 = i
             if prev_run is not None:
                 segments.append((i0, W, prev_run[0], prev_run[1]))
+            spans, kept = [], []  # hide bits narrower than two art pixels (a 1 px sliver by a card's corner)
+            for seg in segments:
+                if spans and spans[-1][-1][1] == seg[0]:
+                    spans[-1].append(seg)
+                else:
+                    spans.append([seg])
+            for span in spans:
+                if span[-1][1] - span[0][0] >= 2 * self.p:
+                    kept += span
+            segments = kept
 
             # ensure pool size
             while len(drop["strips"]) < len(segments):
