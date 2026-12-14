@@ -1022,6 +1022,72 @@ def steam_cover(appid) -> str:
     return ""
 
 
+def find_cover_online(name) -> str:
+    """
+    Search the Steam store for a game by name and download its cover image.
+    Returns the local file path or an empty string on failure.
+    """
+    import urllib.parse
+
+    query = urllib.parse.quote(name)
+    url = f"https://store.steampowered.com/api/storesearch/?term={query}&cc=us&l=english"
+    try:
+        import urllib.request
+        req = urllib.request.Request(url, headers={"User-Agent": "GoopLauncher"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = resp.read()
+        result = json.loads(data.decode("utf-8"))
+        items = result.get("items", [])
+        if not items:
+            return ""
+        # Prefer exact match (case-insensitive)
+        item = next((i for i in items if i.get("name", "").lower() == name.lower()), items[0])
+        appid = item.get("id")
+        if not appid:
+            return ""
+        urls = [
+            f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{appid}/library_600x900.jpg",
+            f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg",
+        ]
+        for cover_url in urls:
+            path = download_cover(cover_url, f"steam_{appid}_600x900")
+            if path:
+                return path
+        return ""
+    except Exception:
+        return ""
+
+
+def import_cover(src, game_id) -> str:
+    """
+    Copy a user-selected image into APP_ROOT/covers as custom_<game_id><ext>.
+    Only .png, .jpg, .jpeg, .webp, .gif, .bmp are allowed.
+    Returns the new file path or an empty string on failure.
+    """
+    if not os.path.isfile(src):
+        return ""
+    ext = os.path.splitext(src)[1].lower()
+    allowed_exts = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+    if ext not in allowed_exts:
+        return ""
+    covers_dir = os.path.join(APP_ROOT, "covers")
+    os.makedirs(covers_dir, exist_ok=True)
+    # Remove older custom files for this game_id
+    for old_ext in allowed_exts:
+        old_path = os.path.join(covers_dir, f"custom_{game_id}{old_ext}")
+        if os.path.exists(old_path):
+            try:
+                os.remove(old_path)
+            except Exception:
+                pass
+    dest = os.path.join(covers_dir, f"custom_{game_id}{ext}")
+    try:
+        shutil.copyfile(src, dest)
+        return dest
+    except Exception:
+        return ""
+
+
 def _binary_vdf(b, i, keys=None):
     """Parse binary VDF starting at index i, optionally using a string table."""
     d = {}

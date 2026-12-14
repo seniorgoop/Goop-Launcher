@@ -1605,10 +1605,65 @@ class LibraryPage:
         if editing and game.get("env"):
             env_textbox.insert("1.0", game["env"])
         add_row("Environment", env_textbox)
+
         env_caption = ctk.CTkLabel(body, text="One NAME=value per line (optional).",
                                    font=(UI_FONT, 11), text_color=TEXT_FAINT, anchor="w")
         env_caption.grid(row=row, column=1, sticky="w", pady=(0, 8))
         row += 1
+
+        cover_var = tkinter.StringVar(value=game.get("cover", "") if editing else "")
+        cover_frame = ctk.CTkFrame(body, fg_color="transparent")
+        initial_text = os.path.basename(cover_var.get()) if cover_var.get() else "No cover yet"
+        cover_status = ctk.CTkLabel(cover_frame, text=initial_text, font=(UI_FONT, 12),
+                                    text_color=TEXT_MUTED, anchor="w")
+        cover_status.pack(side="left", fill="x", expand=True)
+
+        def choose_image():
+            path = filedialog.askopenfilename(title="Choose a cover image",
+                                              filetypes=[("Images", "*.png *.jpg *.jpeg *.webp *.gif *.bmp"),
+                                                         ("All files", "*")])
+            if path:
+                new = library.import_cover(path, game["id"] if editing else "new_" + str(int(time.time())))
+                if new:
+                    cover_var.set(new)
+                    cover_status.configure(text=os.path.basename(new))
+                else:
+                    cover_status.configure(text="That file can't be used as a cover.")
+
+        choose_btn = ctk.CTkButton(cover_frame, text="Choose image", command=choose_image,
+                                   width=110, height=34, fg_color=SURFACE_2,
+                                   text_color=TEXT, hover_color=HOVER_BG)
+        choose_btn.pack(side="right", padx=(8, 0))
+
+        def find_online():
+            name = name_entry.get().strip()
+            if not name:
+                cover_status.configure(text="Type the game's name first.")
+                return
+            find_btn.configure(state="disabled")
+            cover_status.configure(text="Looking for a cover…")
+
+            def worker():
+                path = library.find_cover_online(name)
+                def ui_callback():
+                    if not cover_frame.winfo_exists():
+                        return
+                    find_btn.configure(state="normal")
+                    if path:
+                        cover_var.set(path)
+                        cover_status.configure(text="Found: " + os.path.basename(path))
+                    else:
+                        cover_status.configure(text="No cover found online for that name.")
+                self._ui_call(ui_callback)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        find_btn = ctk.CTkButton(cover_frame, text="Find online", command=find_online,
+                                 width=110, height=34, fg_color=SURFACE_2,
+                                 text_color=TEXT, hover_color=HOVER_BG)
+        find_btn.pack(side="right", padx=(8, 0))
+
+        add_row("Cover", cover_frame)
         if editing and game["run_with"] not in library.STORE_RUNS:
             options = f"--game {game['id']} --exit-on-close"
             shortcut_frame = ctk.CTkFrame(body, fg_color="transparent")
@@ -1717,6 +1772,7 @@ class LibraryPage:
                 if proton_var.get() != "Newest (automatic)":
                     proton_path = next((path for label, path in protons if label == proton_var.get()), "")
                 target["proton"] = proton_path
+                target["cover"] = cover_var.get()
                 if not editing:
                     self.library_games.append(target)
                 self._pad_close_overlay(frame)
