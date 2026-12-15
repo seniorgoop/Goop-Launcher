@@ -47,8 +47,8 @@ class BigScreen:
         for g in lib_games:
             if running_id == g["id"]:
                 sub = "Playing now"
-            elif g.get("play_seconds"):
-                sub = f"Played {library.format_play_time(g['play_seconds'])}"
+            elif library.total_play_seconds(g):
+                sub = f"Played {library.format_play_time(library.total_play_seconds(g))}"
             else:
                 sub = "Not played yet"
             items.append(

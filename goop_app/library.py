@@ -146,11 +146,11 @@ def filter_games(games, query="", show="All games", sort="Recently played") -> l
     # Sorting (ISO dates sort as text; never-played "" ends up last)
     sorted_games = sorted(filtered, key=lambda g: g.get("name", "").casefold())
     if sort == "Play time":
-        sorted_games.sort(key=lambda g: g.get("play_seconds", 0) or 0, reverse=True)
+        sorted_games.sort(key=total_play_seconds, reverse=True)
     elif sort == "Recently added":
         sorted_games.sort(key=lambda g: g.get("added", 0) or 0, reverse=True)
     elif sort != "Name":
-        sorted_games.sort(key=lambda g: g.get("last_played") or "", reverse=True)
+        sorted_games.sort(key=last_played, reverse=True)
 
     # Favorites first (stable) unless show is Hidden
     if show != "Hidden":
@@ -1761,6 +1761,120 @@ def format_play_time(seconds) -> str:
             return f"{hours} h {mins} min"
         return f"{hours} h"
     return f"{minutes} min"
+
+
+def store_play_times():
+    """Read play times from Steam and Heroic launchers."""
+    times = {}
+    # Helper for case‑insensitive key lookup
+    def _ci_get(d, key):
+        for k, v in d.items():
+            if k.lower() == key.lower():
+                return v
+        raise KeyError(key)
+
+    def _merge(key, seconds, epoch):  # several Steam users or Heroic folders: most time, latest date
+        old_sec, old_epoch = times.get(key, (0, 0.0))
+        times[key] = (max(old_sec, seconds), max(old_epoch, epoch))
+
+    # Steam
+    for root in steam_roots():
+        pattern = os.path.join(root, "userdata", "*", "config", "localconfig.vdf")
+        for path in glob.glob(pattern):
+            try:
+                d = _read_vdf(path)
+                apps = _ci_get(_ci_get(_ci_get(_ci_get(d, "UserLocalConfigStore"),
+                                                "Software"),
+                                       "Valve"),
+                               "Steam")["apps"]
+                for appid, data in apps.items():
+                    if not isinstance(data, dict):
+                        continue
+                    try:
+                        play_min = int(next((v for k, v in data.items() if k.lower() == "playtime"), 0) or 0)
+                        epoch = float(next((v for k, v in data.items() if k.lower() == "lastplayed"), 0) or 0)
+                    except (ValueError, TypeError):
+                        continue
+                    if play_min == 0 and epoch == 0:
+                        continue
+                    seconds = play_min * 60
+                    key = ("steam", str(appid))
+                    _merge(key, seconds, epoch)
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                _note_error()
+                continue
+
+    # Heroic
+    heroic_paths = []
+    if IS_WINDOWS:
+        heroic_paths.append(os.path.join(os.environ.get("APPDATA", ""), "heroic", "store", "timestamp.json"))
+    else:
+        heroic_paths.append(os.path.expanduser("~/.config/heroic/store/timestamp.json"))
+        heroic_paths.append(os.path.expanduser("~/.var/app/com.heroicgameslauncher.hgl/config/heroic/store/timestamp.json"))
+    for path in heroic_paths:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            for app_name, info in data.items():
+                try:
+                    last_played = info.get("lastPlayed")
+                    if not last_played:
+                        continue
+                    from datetime import datetime
+                    epoch = datetime.fromisoformat(last_played.replace("Z", "+00:00")).timestamp()
+                    minutes = int(info.get("totalPlayed") or 0)
+                    if minutes == 0 and epoch == 0:
+                        continue
+                    seconds = minutes * 60
+                    key = ("heroic", app_name)
+                    _merge(key, seconds, epoch)
+                except (ValueError, TypeError, KeyError, AttributeError):
+                    _note_error()
+                    continue
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            _note_error()
+            continue
+
+    return times
+
+def apply_store_play_times(games, times):
+    """Apply stored play times to a list of game dicts."""
+    from datetime import datetime
+    changed = False
+    for game in games:
+        key = None
+        if game.get("steam_appid"):
+            key = ("steam", str(game["steam_appid"]))
+        elif game.get("epic_app"):
+            epic = game["epic_app"]
+            for k in (("heroic", epic), ("heroic", epic.rsplit(":", 1)[-1])):
+                if k in times:
+                    key = k
+                    break
+        elif game.get("gog_app"):
+            key = ("heroic", game["gog_app"])
+        if key and key in times:
+            seconds, epoch = times[key]
+            new_seconds = int(seconds)
+            new_last = datetime.fromtimestamp(epoch).isoformat(timespec="seconds") if epoch else ""
+            if game.get("store_play_seconds") != new_seconds or game.get("store_last_played") != new_last:
+                game["store_play_seconds"] = new_seconds
+                game["store_last_played"] = new_last
+                changed = True
+        else:
+            if "store_play_seconds" in game or "store_last_played" in game:
+                game.pop("store_play_seconds", None)
+                game.pop("store_last_played", None)
+                changed = True
+    return changed
+
+def total_play_seconds(game):
+    """Return the maximum of play_seconds and store_play_seconds."""
+    return max(int(game.get("play_seconds") or 0), int(game.get("store_play_seconds") or 0))
+
+def last_played(game):
+    """Return the later of last_played and store_last_played."""
+    return max(game.get("last_played") or "", game.get("store_last_played") or "")
 
 
 def add_play_time(game, start_ts, end_ts):

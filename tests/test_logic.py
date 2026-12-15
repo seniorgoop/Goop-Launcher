@@ -1446,6 +1446,151 @@ class TestScanItch(unittest.TestCase):
                 self.assertEqual(res["cover_url"], "http://x/c.png")
 
 
+class TestStorePlayTimes(unittest.TestCase):
+    def setUp(self):
+        # Create temporary directory
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+        # Create Steam root and userdata directories
+        steam_root = os.path.join(self.tmp, 'steam')
+        os.makedirs(steam_root)
+        self.steam_root = steam_root
+
+        # User 1 localconfig.vdf
+        user1_config_dir = os.path.join(steam_root, 'userdata', '1', 'config')
+        os.makedirs(user1_config_dir)
+        user1_vdf = """\
+"UserLocalConfigStore"
+{
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"apps"
+				{
+					"570940"
+					{
+						"LastPlayed"		"1796364694"
+						"Playtime"		"267"
+					}
+				}
+			}
+		}
+	}
+}
+"""
+        with open(os.path.join(user1_config_dir, 'localconfig.vdf'), 'w', encoding='utf-8') as f:
+            f.write(user1_vdf)
+
+        # User 2 localconfig.vdf
+        user2_config_dir = os.path.join(steam_root, 'userdata', '2', 'config')
+        os.makedirs(user2_config_dir)
+        user2_vdf = """\
+"UserLocalConfigStore"
+{
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"apps"
+				{
+					"570940"
+					{
+						"LastPlayed"		"1796400000"
+						"Playtime"		"100"
+					}
+					"10"
+					{
+						"LastPlayed"		"1700000000"
+					}
+				}
+			}
+		}
+	}
+}
+"""
+        with open(os.path.join(user2_config_dir, 'localconfig.vdf'), 'w', encoding='utf-8') as f:
+            f.write(user2_vdf)
+
+        # Heroic timestamp.json
+        heroic_dir = os.path.join(self.tmp, '.config', 'heroic', 'store')
+        os.makedirs(heroic_dir)
+        heroic_json = {
+            "Fortnite": {
+                "lastPlayed": "2026-12-03T08:19:46.925Z",
+                "totalPlayed": 101
+            }
+        }
+        with open(os.path.join(heroic_dir, 'timestamp.json'), 'w', encoding='utf-8') as f:
+            json.dump(heroic_json, f)
+
+        # Patch library.steam_roots
+        self.steam_roots_patcher = mock.patch.object(library, 'steam_roots', return_value=[self.steam_root])
+        self.steam_roots_patcher.start()
+        self.addCleanup(self.steam_roots_patcher.stop)
+
+        # Patch os.path.expanduser
+        self.expanduser_patcher = mock.patch.object(
+            library.os.path,
+            'expanduser',
+            side_effect=lambda p: p.replace('~', self.tmp, 1)
+        )
+        self.expanduser_patcher.start()
+        self.addCleanup(self.expanduser_patcher.stop)
+
+        # Patch library.IS_WINDOWS
+        self.is_windows_patcher = mock.patch.object(library, 'IS_WINDOWS', False)
+        self.is_windows_patcher.start()
+        self.addCleanup(self.is_windows_patcher.stop)
+
+    def test_reads_and_merges(self):
+        times = library.store_play_times()
+        self.assertIn(('steam', '570940'), times)
+        self.assertIn(('steam', '10'), times)
+        self.assertIn(('heroic', 'Fortnite'), times)
+
+        self.assertEqual(times[('steam', '570940')], (267 * 60, 1796400000.0))
+        self.assertEqual(times[('steam', '10')], (0, 1700000000.0))
+        self.assertEqual(times[('heroic', 'Fortnite')][0], 101 * 60)
+
+    def test_apply_matches_and_clears(self):
+        times = library.store_play_times()
+        games = [
+            {'steam_appid': '570940', 'play_seconds': 60, 'last_played': ''},
+            {'epic_app': 'fn:abc:Fortnite', 'play_seconds': 0},
+            {'gog_app': '999', 'store_play_seconds': 5, 'store_last_played': 'x'}
+        ]
+
+        changed = library.apply_store_play_times(games, times)
+        self.assertTrue(changed)
+
+        self.assertEqual(library.total_play_seconds(games[0]), 267 * 60)
+        self.assertTrue(library.last_played(games[0]).startswith('2026'))
+
+        self.assertEqual(games[1]['store_play_seconds'], 101 * 60)
+        self.assertNotIn('store_play_seconds', games[2])
+
+        # Second apply should not change anything
+        changed_again = library.apply_store_play_times(games, times)
+        self.assertFalse(changed_again)
+
+    def test_missing_files_give_nothing(self):
+        # Remove heroic file
+        heroic_path = os.path.join(self.tmp, '.config', 'heroic', 'store', 'timestamp.json')
+        if os.path.exists(heroic_path):
+            os.remove(heroic_path)
+
+        # Patch steam_roots to return empty list
+        with mock.patch.object(library, 'steam_roots', return_value=[]):
+            times = library.store_play_times()
+            self.assertEqual(times, {})
+
+
 if __name__ == "__main__":
     try:
         unittest.main()

@@ -153,6 +153,7 @@ class LibraryPage:
         self._library_owned = _load_owned_cache()  # last known owned games, shown at once
         self.refresh_library()
         self._start_auto_sync()  # installed games in, uninstalled out, owned as grey tiles; every minute
+        self._sync_store_play_times()  # Steam/Heroic play time right away, not after the first sync
         if any(g.get("steam_appid") and not g.get("install_dir") for g in self.library_games):
             self.after(3000, self._fill_steam_folders)
 
@@ -218,11 +219,24 @@ class LibraryPage:
             return
         self._sync_last_scan = now
         self.find_store_games(quiet=True)
+        self._sync_store_play_times()
 
         if force or now - self._sync_last_owned > owned_every:
             self._sync_last_owned = now
             self._fetch_owned_games()
             self._check_game_updates()
+
+    def _sync_store_play_times(self):
+        """Play time and last played as Steam and Heroic recorded them (games not started from Goop too)."""
+        def worker():
+            times = library.store_play_times()
+
+            def done():
+                if library.apply_store_play_times(self.library_games, times):
+                    library.save_library(self.library_games)
+                    self.refresh_library()
+            self._ui_call(done)
+        threading.Thread(target=worker, daemon=True).start()
 
     def _check_game_updates(self):
         if getattr(self, '_updates_checking', False):
@@ -682,7 +696,7 @@ class LibraryPage:
         if kind == "builtin":
             info_text = "Steam" if self.gta_launch == "Steam" else "Port: " + self._active_port_name()
         else:
-            info_text = library.format_play_time(game["play_seconds"])
+            info_text = library.format_play_time(library.total_play_seconds(game))
             if game["run_with"] in library.STORE_RUNS:
                 info_text += " · " + game["run_with"]
         info_label = ctk.CTkLabel(
@@ -1089,8 +1103,8 @@ class LibraryPage:
 
         # Stats grid
         stats = [
-            ("PLAY TIME", library.format_play_time(game.get("play_seconds", 0))),
-            ("LAST PLAYED", self._format_last_played(game.get("last_played", ""))),
+            ("PLAY TIME", library.format_play_time(library.total_play_seconds(game))),
+            ("LAST PLAYED", self._format_last_played(library.last_played(game))),
             ("LAST AVERAGE", f"{game['last_fps']:.0f} FPS" if isinstance(game.get("last_fps"), (int, float)) else "—")
             if is_gta else ("ADDED", self._format_added(game.get("added", 0)))
         ]
