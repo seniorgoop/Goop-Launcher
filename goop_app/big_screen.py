@@ -14,6 +14,7 @@ from . import library
 from .goo import ANIM_DT, SlimeCeiling, SpeechBubble, _slime_bar_cell, cover_goo_frames
 from .goo_pal import GooPal
 from .common import (
+    _themed_logo_files,
     ACCENT,
     ACCENT_SOFT,
     APP_ROOT,
@@ -426,9 +427,10 @@ class BigScreen:
 
     def _big_start_extras(self):
         try:
-            self._big_logo = tkinter.PhotoImage(
-                file=os.path.join(APP_ROOT, 'assets', 'goop_logo_80.png')
-            )
+            # The logo tinted to the theme's color, like the top bar's.
+            logo = next((p for p in _themed_logo_files() if p.endswith("goop_logo_80.png")),
+                        os.path.join(APP_ROOT, 'assets', 'goop_logo_80.png'))
+            self._big_logo = tkinter.PhotoImage(file=logo)
         except Exception:
             self._big_logo = None
             _note_error()
