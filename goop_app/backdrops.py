@@ -164,6 +164,10 @@ class BackDrops:
                     start = None
         if start is not None:
             end = y1
+            for sy in range(max(start, sy + 1), y1):  # the last rows fall between samples: check each
+                if not self._open(sx, sy):
+                    end = sy
+                    break
             if best_start is None or end - start > best_end - best_start:
                 best_start, best_end = start, end
         if best_start is None:
