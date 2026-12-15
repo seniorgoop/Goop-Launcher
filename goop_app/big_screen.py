@@ -385,10 +385,12 @@ class BigScreen:
 
     def _big_drop_out(self, x_px, y_px, r_px, vy_px, cell):
         """Append a falling drop and draw."""
-        self._big_falling.append({"x": x_px, "y": y_px, "r": r_px, "vy": vy_px, "cell": cell})
+        drop = {"x": x_px, "y": y_px, "r": r_px, "vy": vy_px, "cell": cell}
+        self._big_falling.append(drop)
         if len(self._big_falling) > 12:
             self._big_falling.pop(0)
         self._big_draw_falling()
+        return drop  # the slime bar keeps drawing the drop's top half from this until it is out
 
     def _big_step_falling(self):
         """Update positions of falling drops."""
@@ -536,9 +538,9 @@ class BigScreen:
             return
         if getattr(self, '_window_active', True):
             try:
+                self._big_step_falling()  # first, so the bar draws its half of a leaving drop at the same spot
                 self._big_ceiling.step()
                 self._big_ceiling.render()
-                self._big_step_falling()
                 self._big_pal.mood = "happy" if self._library_running else "idle"  # hops while you play
                 self._big_pal.step(ANIM_DT)
                 self._big_pal.render()

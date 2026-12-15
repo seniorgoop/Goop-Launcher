@@ -1377,11 +1377,14 @@ class SlimeCeiling(tkinter.Canvas):
             return False
         self._goo.step(ANIM_DT)
         if self.on_drop_out is not None:
-            leaving = [d for d in self._goo.drops if d["y"] + d["r"] > self.ROWS - 1.2]
-            for d in leaving:
-                self._goo.drops.remove(d)
-                c = self.CELL
-                self.on_drop_out(d["x"] * c, d["y"] * c, d["r"] * c, d["vy"] * c, c // self._goo.res)
+            c = self.CELL
+            for d in self._goo.drops:
+                if "link" not in d and d["y"] + d["r"] > self.ROWS - 1.2:
+                    d["link"] = self.on_drop_out(d["x"] * c, d["y"] * c, d["r"] * c, d["vy"] * c, c // self._goo.res)
+                if d.get("link"):
+                    # The handed-over drop is drawn below the bar, but the bar covers that spot, so the
+                    # bar keeps drawing the drop's top, kept in step with the falling copy, until it is out.
+                    d["y"] = d["link"]["y"] / c
         self._dirty = True
         return True
 
