@@ -11,7 +11,7 @@ from datetime import datetime
 import customtkinter as ctk
 
 from . import library
-from .goo import ANIM_DT, SlimeCeiling, SpeechBubble, cover_goo_frames
+from .goo import ANIM_DT, SlimeCeiling, SpeechBubble, _slime_bar_cell, cover_goo_frames
 from .goo_pal import GooPal
 from .common import (
     ACCENT,
@@ -144,12 +144,14 @@ class BigScreen:
         w = self._big.winfo_width()
         h = self._big.winfo_height()
         s = self._big_scale()
+        # The slime bar is its own widget on top of this canvas: keep the logo and clock below it.
+        top = max(84 * s, SlimeCeiling.ROWS * _slime_bar_cell(w) + 14 * s)
 
         # Top area
         if getattr(self, "_big_logo", None):
             self._big.create_image(
                 48 * s,
-                84 * s,
+                top,
                 image=self._big_logo,
                 anchor="nw",
                 tags="logo",
@@ -157,7 +159,7 @@ class BigScreen:
         else:
             self._big.create_text(
                 48 * s,
-                84 * s,
+                top,
                 text="Goop",
                 fill=ACCENT,
                 font=_pixel_font((UI_FONT, -int(44 * s), "bold"), display=True),
@@ -165,7 +167,7 @@ class BigScreen:
             )
         self._big.create_text(
             w - 48 * s,
-            84 * s,
+            top,
             text=time.strftime("%H:%M"),
             fill=TEXT_MUTED,
             font=_pixel_font((UI_FONT, -int(34 * s)), display=True),
@@ -174,7 +176,7 @@ class BigScreen:
         )
         self._big.create_text(
             w - 48 * s,
-            84 * s + 44 * s,
+            top + 44 * s,
             text=self._big_greeting_text(),
             fill=TEXT_FAINT,
             font=_pixel_font((UI_FONT, -int(22 * s)), display=True),
