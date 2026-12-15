@@ -593,13 +593,26 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
             move = left
         state["left"] = left - move
         self._scroll_canvas_pixels(canvas, move)
-        # Draw the moved page now. Tk redraws only when idle, and back-to-back glide steps
-        # kept it busy: on Windows the cards then showed their old pixels (smeared copies).
+        state["job"] = "drawing"  # a wheel notch arriving while we draw must not start a 2nd glide
+        self._repaint_scrolled(canvas)
+        state["job"] = self.after(self.SCROLL_FRAME_MS, self._glide_tick, canvas, state)
+
+    @staticmethod
+    def _repaint_scrolled(canvas):
+        """Draw the moved page right now. On Windows every card is its own little window;
+        moved windows kept their old pixels (smeared copies) until Windows got around to
+        repainting them. So ask Windows to repaint the page and all its cards at once,
+        then let Tk handle those paint requests before the next glide step."""
         try:
-            canvas.update_idletasks()
+            if sys.platform == "win32":
+                import ctypes
+                # RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW
+                ctypes.windll.user32.RedrawWindow(canvas.winfo_id(), None, None, 0x1 | 0x4 | 0x80 | 0x100)
+                canvas.update()
+            else:
+                canvas.update_idletasks()
         except Exception:
             _note_error()
-        state["job"] = self.after(self.SCROLL_FRAME_MS, self._glide_tick, canvas, state)
 
     @staticmethod
     def _scroll_canvas_pixels(canvas, pixels):
