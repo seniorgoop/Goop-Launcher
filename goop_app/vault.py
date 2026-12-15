@@ -51,7 +51,8 @@ def _backend_ok() -> bool:
 
 def available() -> bool:
     """Return True if a usable keyring backend is available."""
-    return _backend_ok()
+    with _lock:
+        return _backend_ok()
 
 def why_not() -> str:
     """Return a short user‑facing sentence explaining why the keyring is unavailable."""

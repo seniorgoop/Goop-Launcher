@@ -1,5 +1,7 @@
 import os
 import sys
+import time
+_STARTED_AT = time.perf_counter()  # for the "Goop opened in …" line
 
 # Goop's code lives in goop_app/ next to this file.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -88,6 +90,10 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
         _install_goo_skin()
         _install_auto_scrollbars()
         super().__init__()
+        if sys.platform == "win32":
+            # Keep the window hidden while the pages are built. Otherwise Windows shows it
+            # half-drawn (white boxes, "Not Responding") until building is done.
+            tkinter.Tk.withdraw(self)
         _resolve_fonts(self)
         _install_pixel_text()
         self._init_game_context()
@@ -193,15 +199,17 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
         self.content_area.grid_rowconfigure(0, weight=1)
         self.content_area.grid_columnconfigure(0, weight=1)
 
-        self.build_library_view()
-        self.build_dashboard_view()
-        self.build_setup_view()  # also builds the Saves and Troubleshoot sections
-        self.build_performance_view()
-        self.build_mods_view()
-        self.build_port_view()
-        self.build_settings_view()
-        self.on_preset_change(self.preset_var.get())
-        self._build_play_quick_settings()
+        # Build every page, timing each one so a slow start can be traced (see the log).
+        self._startup_times = []
+        for build in (self.build_library_view, self.build_dashboard_view,
+                      self.build_setup_view,  # also builds the Saves and Troubleshoot sections
+                      self.build_performance_view, self.build_mods_view, self.build_port_view,
+                      self.build_settings_view, lambda: self.on_preset_change(self.preset_var.get()),
+                      self._build_play_quick_settings):
+            started = time.perf_counter()
+            build()
+            self._startup_times.append((getattr(build, "__name__", "presets").replace("build_", "").strip("_"),
+                                        time.perf_counter() - started))
 
         # --- COLLAPSIBLE ACTIVITY LOG (opens above the status bar) ---
         self.log_body = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=14, border_width=1, border_color=CARD_BORDER)
@@ -292,6 +300,11 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
             # Load and build the Ports page in the background now, so opening it later is instant
             # (fetching and building it on first open froze Goop for a moment).
             self.after(2500, self._prefetch_ports)
+        if sys.platform == "win32":
+            self.deiconify()  # everything is built: show the window
+        total = time.perf_counter() - _STARTED_AT
+        slowest = ", ".join(f"{name} {sec:.1f}s" for name, sec in sorted(self._startup_times, key=lambda t: -t[1])[:3])
+        self.log(f"🕒 Goop opened in {total:.1f}s (slowest: {slowest}).")
 
     def _prefetch_ports(self):
         if hasattr(self, "port_scroll") and self._portwatch_data is None and not self._portwatch_fetching:

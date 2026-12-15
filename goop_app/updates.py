@@ -7,10 +7,19 @@ import subprocess
 import tempfile
 import threading
 import urllib.request
+import customtkinter as ctk
 from goop_app.system import IS_WINDOWS
 from goop_app.common import (
     _note_error,
+    ACCENT,
+    ACCENT_HOVER,
     APP_ROOT,
+    BLACK,
+    HOVER_BG,
+    SURFACE_2,
+    TEXT,
+    TEXT_MUTED,
+    UI_FONT,
     IS_APPIMAGE,
     GOOP_RELEASE_API,
     GOOP_VERSION,
@@ -114,11 +123,58 @@ class Updates:
         threading.Thread(target=backup_then_install, daemon=True).start()
 
     # ---------- Goop update notice ----------
+    def _goop_updates_by_git(self):
+        return os.path.isdir(os.path.join(APP_ROOT, ".git")) and bool(shutil.which("git"))
+
     def _start_update_check(self):
-        if os.path.isdir(os.path.join(APP_ROOT, ".git")) and shutil.which("git"):
-            threading.Thread(target=self._check_for_goop_update, daemon=True).start()
-        elif not os.path.isdir(os.path.join(APP_ROOT, ".git")):
-            threading.Thread(target=self._check_goop_release, daemon=True).start()
+        # A copy with a .git folder but no git program (common on Windows) checks releases too.
+        self._set_update_state("checking")
+        worker = self._check_for_goop_update if self._goop_updates_by_git() else self._check_goop_release
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_update_state(self, state):
+        """none / checking / newest / found / offline: shown in Settings > Updates. Any thread."""
+        self._goop_update_state = state
+        if hasattr(self, "update_status_label"):
+            self._ui_call(self._refresh_update_card)
+
+    UPDATE_STATUS_TEXT = {
+        "none": "Not checked yet.",
+        "checking": "Checking for a newer Goop…",
+        "newest": "You have the newest Goop.",
+        "found": "A newer Goop is ready. Click Update Goop; Goop restarts by itself.",
+        "offline": "Couldn't reach GitHub. Check your internet, then try again.",
+    }
+
+    def _build_setup_update(self, view):
+        """Settings > Updates: the version, a Check now button and Update Goop."""
+        self.section_header(view, "Updates", "Goop looks for a newer version each time it opens. You can also check yourself.")
+        card = self.create_card(view, None, 2)
+        card.grid_columnconfigure(0, weight=1)
+        source = ("the AppImage on GitHub" if IS_APPIMAGE else
+                  "git (this copy was cloned)" if self._goop_updates_by_git() else "the releases on GitHub")
+        ctk.CTkLabel(card, text=f"You have Goop {GOOP_VERSION}. Updates come from {source}.", text_color=TEXT,
+                     anchor="w", font=(UI_FONT, 13, "bold")).grid(row=0, column=0, columnspan=3, sticky="w", padx=18, pady=(14, 2))
+        self.update_status_label = ctk.CTkLabel(card, text="", text_color=TEXT_MUTED, anchor="w", font=(UI_FONT, 12))
+        self.update_status_label.grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
+        self.update_check_btn = ctk.CTkButton(card, text="Check now", width=120, height=34, fg_color=SURFACE_2,
+                                              text_color=TEXT, hover_color=HOVER_BG, font=(UI_FONT, 12, "bold"),
+                                              command=self._start_update_check)
+        self.update_check_btn.grid(row=1, column=1, padx=(0, 8), pady=(0, 14))
+        self.update_now_btn = ctk.CTkButton(card, text="Update Goop", width=130, height=34, fg_color=ACCENT,
+                                            text_color=BLACK, hover_color=ACCENT_HOVER, font=(UI_FONT, 12, "bold"),
+                                            command=self.update_goop)
+        self.update_now_btn.grid(row=1, column=2, padx=(0, 18), pady=(0, 14))
+        self._refresh_update_card()
+
+    def _refresh_update_card(self):
+        state = getattr(self, "_goop_update_state", "none")
+        if getattr(self, "_goop_update_count", 0):
+            state = "found"
+        self.update_status_label.configure(text=self.UPDATE_STATUS_TEXT[state],
+                                           text_color=ACCENT if state == "found" else TEXT_MUTED)
+        self.update_check_btn.configure(state="disabled" if state == "checking" else "normal")
+        self.update_now_btn.configure(state="normal" if state == "found" else "disabled")
 
     @staticmethod
     def _git(*args, timeout=30):
@@ -131,11 +187,13 @@ class Updates:
         """Runs in a thread at startup: fetch quietly and count commits Goop doesn't have yet."""
         try:
             if self._git("fetch", "--quiet").returncode != 0:
+                self._set_update_state("offline")
                 return self._retry_update_check("_start_update_check")  # offline or no access: stay quiet
             result = self._git("rev-list", "--count", "HEAD..@{u}")
             count = int(result.stdout.strip() or 0) if result.returncode == 0 else 0
         except (OSError, ValueError, subprocess.SubprocessError):
-            return
+            return self._set_update_state("offline")
+        self._set_update_state("found" if count else "newest")
         if count:
             self._goop_update_count = count
             self.log(f"⬆️ A Goop update is available ({count} new change{'s' if count != 1 else ''}). "
@@ -149,27 +207,29 @@ class Updates:
         try:
             release = self._http_json(GOOP_RELEASE_API)
         except OSError:
+            self._set_update_state("offline")
             return self._retry_update_check("_start_update_check")
         except Exception:
             _note_error()
-            return
+            return self._set_update_state("offline")
 
         tag = release.get("tag_name") or ""
         zip_url = release.get("zipball_url") or ""
         if not tag or not zip_url:
-            return
+            return self._set_update_state("newest")
 
         tag_nums = tuple(int(x) for x in re.findall(r"\d+", tag))
         version_nums = tuple(int(x) for x in re.findall(r"\d+", GOOP_VERSION))
         if tag_nums <= version_nums:
-            return
+            return self._set_update_state("newest")
 
         appimage = next((a.get("browser_download_url") for a in release.get("assets") or []
                          if str(a.get("name", "")).endswith("x86_64.AppImage")), None)
         if IS_APPIMAGE and not appimage:
-            return  # the AppImage isn't up yet: wait for it rather than offer a source ZIP
+            return self._set_update_state("newest")  # the AppImage isn't up yet: wait for it
         self._goop_release = {"version": tag.lstrip("vV"), "zip": zip_url, "appimage": appimage}
         self._goop_update_count = 1
+        self._set_update_state("found")
         self.log(f"⬆️ Goop {self._goop_release['version']} is out (you have {GOOP_VERSION}). Click Update Goop on the Library page.")
         self._ui_call(self.show_library_update)
         self._ui_call(lambda: self.status_version_label.configure(text=f"Goop {GOOP_VERSION}  ·  update available"))

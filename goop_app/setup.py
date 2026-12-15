@@ -124,6 +124,7 @@ class SetupPage:
         self._build_shader_card(shaders, 2)
         self.build_saves_view(self.setup_sections["saves"])
         self._build_setup_folders(self.setup_sections["folders"])
+        self._build_setup_update(self.setup_sections["update"])
         self.build_compatibility_view(self.setup_sections["troubleshoot"])
         self.show_setup_section("game" if not self.setup_complete else "playing")
         self._fit_setup_rail_to_game()

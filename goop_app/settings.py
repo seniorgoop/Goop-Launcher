@@ -350,12 +350,14 @@ class SettingsAndLog:
             pady=(4, 14),
             sticky="w",
         )
-        status_text = (
-            "Keyring found: logins stay saved between starts."
-            if vault.available()
-            else vault.why_not()
-        )
-        self._logins_status.configure(text=status_text)
+        # Looking for the keyring can take a second or more (Windows especially): do it
+        # off the main thread so Goop opens without waiting for it.
+        self._logins_status.configure(text="Looking for your system's keyring…")
+
+        def find_keyring():
+            text = "Keyring found: logins stay saved between starts." if vault.available() else vault.why_not()
+            self._ui_call(lambda: self._logins_status.configure(text=text))
+        threading.Thread(target=find_keyring, daemon=True).start()
         self._logins_btn = ctk.CTkButton(
             card,
             text="Log out everywhere",
