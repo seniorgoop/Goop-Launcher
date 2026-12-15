@@ -73,7 +73,7 @@ CONFIG_TEXT_KEYS = ("version", "game_folder", "game_exe", "launch_file", "runner
                     "window_geometry")
 CONFIG_NUMBER_TEXT_KEYS = ("benchmark_warmup_seconds", "shader_cache_gb")
 CONFIG_BOOL_KEYS = ("use_gamemode", "minimize_while_playing", "use_mangohud", "auto_backup_saves", "shader_cache",
-                    "shader_record", "shader_auto_precompile", "pixel_text", "setup_complete", "pal_grudge", "wine")
+                    "shader_record", "shader_auto_precompile", "pixel_text", "setup_complete", "wine")
 
 
 def _clean_config(cfg):
@@ -1052,7 +1052,6 @@ class SettingsAndLog:
             "library_view": {"show": self.library_show_var.get(), "sort": self.library_sort_var.get()}
             if hasattr(self, "library_sort_var") else getattr(self, "_library_view_prefs", {}),
             # Poked him 8+ times this run: he greets you coldly next time.
-            "pal_grudge": getattr(self, "_pal_pokes", 0) >= 8,
         }
         temp_file = CONFIG_FILE + ".tmp"
         try:
@@ -1126,7 +1125,6 @@ class SettingsAndLog:
             cfg = _clean_config(cfg)
 
             self._restore_window_geometry(cfg.get("window_geometry"))
-            self._pal_grudge = bool(cfg.get("pal_grudge", False))
             if isinstance(cfg.get("epic_install_dir"), str):
                 self.epic_install_dir = cfg["epic_install_dir"]
             if isinstance(cfg.get("gog_install_dir"), str):

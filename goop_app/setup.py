@@ -593,7 +593,7 @@ class SetupPage:
             self._apply_setup_mode()
             self.log("✅ Setup finished. Everything here stays available under Settings.")
         if open_play:
-            self.switch_view("🏠 Dashboard")
+            self.show_game_detail(self.GTA_ID)
 
     def section_header(self, view, title, subtitle, row=0):
         """Title, description and a right-aligned actions frame for a Setup section."""
@@ -845,7 +845,7 @@ class SetupPage:
                 picked = self.game_exe_entry.get().strip()
                 if picked != picked_before and os.path.isfile(os.path.expanduser(picked)):
                     self.game_status.configure(text="GTA VI game executable selected", text_color=SUCCESS)
-                    self._refresh_dashboard_hero()
+                    self._refresh_gta_status()
                     return  # you chose the game yourself while Goop was searching: keep your choice
                 if found:
                     exe = found[0]
@@ -867,7 +867,7 @@ class SetupPage:
                         text_color=WARNING,
                     )
                     self.log(f"ℹ️ GTA VI wasn't found automatically{reason}. Open GTA VI settings → Game and click Browse to choose it.")
-                self._refresh_dashboard_hero()
+                self._refresh_gta_status()
             self._ui_call(done)
         threading.Thread(target=worker, daemon=True).start()
 
@@ -908,20 +908,6 @@ class SetupPage:
                     self.save_config()
                     break
 
-    # ---------- Play page banner: pixel-art slime dripping down (animated) ----------
-    HERO_FRAME_MS = 50   # 20 frames a second, like the slime ceiling; paused while the Play page isn't showing
-    PAL_DOZE_SECONDS = 180
-
-    def _note_input(self, _event=None):
-        self._last_input = time.monotonic()
-        if self._dozing:
-            self._dozing = False
-            self._pal_react("Oh! You're back.")
-            if self._hero_anim_after is not None:  # back to full speed right away
-                self.after_cancel(self._hero_anim_after)
-                self._hero_anim_after = None
-                self._resume_animations()
-
     @staticmethod
     def _auto_setup_label(choice):
         """Text of the main setup button for each port (kept in one place)."""
@@ -958,7 +944,6 @@ class SetupPage:
             return
         self.graphics_preset_menu.configure(state="normal" if self._graphics_presets_supported else "disabled")
         self._update_graphics_preset_hint()
-        self._sync_play_quick_settings()
 
     def _update_graphics_preset_hint(self, *_args):
         if not hasattr(self, "graphics_preset_hint"):
@@ -1045,7 +1030,7 @@ class SetupPage:
             self._auto_detect_setup()
 
         self.save_config()
-        self._refresh_dashboard_hero()
+        self._refresh_gta_status()
 
         if saved:
             self.log(f"🔁 Switched to {choice} (your earlier setup for it is back).")

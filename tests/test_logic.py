@@ -359,7 +359,7 @@ class TestCleanConfig(unittest.TestCase):
     def test_wrong_types_are_dropped_or_read_as_on_off(self):
         cfg = _clean_config({"game_exe": None, "path": 9, "env": "A=1\x00", "theme": ["Slime"], "shader_cache_gb": 12,
                              "benchmark_warmup_seconds": [], "use_mangohud": "no", "pixel_text": "TRUE", "shader_cache": 1,
-                             "setup_complete": "maybe", "pal_grudge": None, "something_new": {"kept": True}})
+                             "setup_complete": "maybe", "wine": None, "something_new": {"kept": True}})
         self.assertEqual(cfg, {"env": "A=1", "shader_cache_gb": "12", "use_mangohud": False, "pixel_text": True,
                                "shader_cache": True, "something_new": {"kept": True}})
 

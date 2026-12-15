@@ -821,8 +821,6 @@ class Metrics:
             discard = not self._session_was_played(serializable)
         if discard:
             self.log("ℹ️ This run ended before the game really got going (a crash or quick exit), so it isn't kept on the Performance page.")
-            if session.get("runner_exit_code") not in (None, 0) and not session.get("stopped_by_user"):
-                self._pal_crash_react()
             self._ui_call(self._render_performance_metrics)
             return
         history_dir = SESSIONS_DIR
@@ -848,11 +846,6 @@ class Metrics:
             except OSError:
                 pass
             self.log(f"📊 Performance session saved: {final_path}")
-            exit_code, avg = session.get("runner_exit_code"), session.get("fps_average")
-            if exit_code not in (None, 0) and not session["stopped_by_user"]:
-                self._pal_crash_react()
-            elif isinstance(avg, (int, float)):
-                self._pal_react("Welcome back!")
             self._ui_call(lambda: self.refresh_benchmark_history(select_newest=True))
         except (OSError, TypeError, ValueError) as exc:
             self.log(f"⚠️ Could not save performance session history: {exc}")
@@ -888,8 +881,6 @@ class Metrics:
                     self._live_insights_tick = (self._live_insights_tick + 1) % 5
                     if self._live_insights_tick == 0:
                         self._update_insights_panel()
-            elif self._current_view == "🏠 Dashboard":
-                self._refresh_dashboard_hero()
             elif (self._current_view == self.DETAIL_VIEW and getattr(self, "_detail_game_id", None) == self.GTA_ID
                     and self._gta_running() != getattr(self, "_detail_running", None)):
                 self.show_game_detail(self.GTA_ID)  # GTA VI started or stopped: Play/Stop and its status

@@ -101,8 +101,8 @@ class Controller:
             self.console_var.set(console)
         self.log("▶ Started with --play: launching the game.")
         self._cli_launch = True
-        self.switch_view("🏠 Dashboard")
-        self._hero_primary_action()
+        self.show_game_detail(self.GTA_ID)
+        self._gta_play_port()
         with self.operation_lock:
             started = self.active_operation is not None
         if not started:  # the launch was refused
@@ -472,8 +472,6 @@ class Controller:
             remembered = self._pad_by_view.get(self._current_view)
             if remembered in targets:
                 return remembered
-            if self._current_view == "🏠 Dashboard" and getattr(self, "hero_play_btn", None) in targets:
-                return self.hero_play_btn
             cards = [entry[0] for entry in getattr(self, "_perf_cards", {}).values()]
             if self._current_view == "📊 Performance" and cards and cards[0] in targets:
                 return cards[0]  # the newest session

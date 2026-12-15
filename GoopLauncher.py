@@ -6,7 +6,7 @@ _STARTED_AT = time.perf_counter()  # for the "Goop opened in …" line
 # Goop's code lives in goop_app/ next to this file.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from goop_app.play import PlayPage  # noqa: E402
+from goop_app.gta_status import GtaStatus  # noqa: E402
 from goop_app.library_page import LibraryPage  # noqa: E402
 from goop_app.store_page import StorePage  # noqa: E402
 from goop_app.thunder_page import ThunderPage  # noqa: E402
@@ -14,7 +14,6 @@ from goop_app.nexus_page import NexusPage  # noqa: E402
 from goop_app.game_context import GameContext  # noqa: E402
 from goop_app.shaders import Shaders  # noqa: E402
 from goop_app.setup import SetupPage  # noqa: E402
-from goop_app.banner import PlayBanner  # noqa: E402
 from goop_app.performance import PerformancePage  # noqa: E402
 from goop_app.troubleshoot import Troubleshoot  # noqa: E402
 from goop_app.metrics import Metrics  # noqa: E402
@@ -77,6 +76,7 @@ from goop_app.common import (
     _themed_logo_files,
 )
 from goop_app.goo import (
+    GooMarker,
     _goo_paint_progressbar,
     _install_auto_scrollbars,
     _install_goo_skin,
@@ -86,7 +86,7 @@ from goop_app.system import link_folder
 from goop_app.splash import LoadingSplash  # noqa: E402
 
 
-class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, BigScreen, Updates, WindowsPorts, PresentMon, ctk.CTk):
+class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, GtaStatus, Shaders, SetupPage, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, BigScreen, Updates, WindowsPorts, PresentMon, ctk.CTk):
     def __init__(self):
         _install_goo_skin()
         _install_auto_scrollbars()
@@ -202,11 +202,10 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
 
         # Build every page, timing each one so a slow start can be traced (see the log).
         self._startup_times = []
-        builds = (self.build_library_view, self.build_dashboard_view,
+        builds = (self.build_library_view,
                       self.build_setup_view,  # also builds the Saves and Troubleshoot sections
                       self.build_performance_view, self.build_mods_view, self.build_port_view,
-                      self.build_settings_view, lambda: self.on_preset_change(self.preset_var.get()),
-                      self._build_play_quick_settings)
+                      self.build_settings_view, lambda: self.on_preset_change(self.preset_var.get()))
         # GTA VI's own pages build quietly: the status line keeps whatever it said last.
         words = {"library_view": "Library", "setup_view": "Settings", "performance_view": "Performance",
                  "mods_view": "Mods", "settings_view": "Settings"}
@@ -279,11 +278,10 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
         self._drain_log_queue()
         self.log(f"Welcome to Goop Launcher {GOOP_VERSION}.")
         self.load_config()
-        self.after(1500, self._pal_greet)
         self._setup_goop_folders()
         self._auto_detect_setup()
         self.refresh_shader_status()
-        self._refresh_dashboard_hero()
+        self._refresh_gta_status()
         self._apply_setup_mode()
         if not self.setup_complete:
             # Goop opens on the Library; GTA VI setup starts when the player opens GTA VI.
@@ -765,11 +763,6 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
             self.bind_all(f"<Control-Key-{number}>", lambda _e, v=view: self.switch_view(v))
         self.bind_all("<Control-comma>", lambda _e: self.switch_view("🧰 Setup"))
         self.bind_all("<Control-l>", lambda _e: self.toggle_log_console())
-        # The slime buddy dozes off when nobody touches Goop for a while (and the Play
-        # page animates slower meanwhile); any mouse or key input wakes it.
-        self._last_input, self._dozing = time.monotonic(), False
-        self.bind_all("<Motion>", self._note_input, add="+")
-        self.bind_all("<KeyPress>", self._note_input, add="+")
 
     def _track_window_activity(self):
         """Goop counts as "in view" only while its window is shown and focused.
@@ -810,8 +803,6 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
                 and getattr(self, "_window_active", True))
 
     def _resume_animations(self):
-        if getattr(self, "hero_art", None) is not None and self._hero_anim_after is None and self._in_view("🏠 Dashboard"):
-            self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
         if getattr(self, "slime_ceiling", None) is not None and self._ceiling_after is None and self._ceiling_shown():
             self._ceiling_after = self.after(self.CEILING_FRAME_MS, self._ceiling_tick)
 
@@ -823,7 +814,7 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
 
     def _ceiling_shown(self):
         return (not self.closing and getattr(self, "_window_active", True) and not self._big_alive()
-                and self._current_view is not None and (self._slime_topbar or self._current_view != "🏠 Dashboard"))
+                and self._current_view is not None )
 
     def _ceiling_tick(self):
         self._ceiling_after = None
@@ -854,8 +845,6 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
         try:
             if self._current_view == "📊 Performance":
                 self._render_performance_metrics(self._last_perf_metrics or {})
-            elif self._current_view == "🏠 Dashboard":
-                self._refresh_dashboard_hero()
             self._refresh_status_bar()
         except Exception:
             _note_error()
@@ -994,59 +983,60 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
         self.last_command_tail = list(tail)
         return code
 
+    def _glide_nav_marker(self, _retry=0):
+        """Move the slime marker under the open tab (hidden on Settings)."""
+        if Image is None:
+            return
+        if self._nav_marker_after is not None:
+            self.after_cancel(self._nav_marker_after)
+            self._nav_marker_after = None
+        nav = self._nav_frame
+        if nav is None:  # the slime top bar marks the open tab itself
+            return
+        btn = self.nav_buttons.get(self.LIBRARY_VIEW if self._current_view in (self.DETAIL_VIEW, self.STORE_VIEW, self.GTA_SETTINGS_VIEW) else "🧩 Mods" if self._current_view == self.TS_VIEW else self._current_view)
+        if nav.winfo_width() <= 1:
+            if _retry < 20:  # not laid out yet (first start)
+                self._nav_marker_after = self.after(50, lambda: self._glide_nav_marker(_retry + 1))
+            return
+        if self.nav_marker is None:
+            self.nav_marker = GooMarker(self.topbar, nav.winfo_width() + 8, BLACK)
+        if btn is None or btn.master is not nav:
+            self.nav_marker.place_forget()
+            return
+        shown = bool(self.nav_marker.winfo_ismapped())
+        self.nav_marker.place(x=nav.winfo_x() - 4, y=nav.winfo_y() + nav.winfo_height() + 2)  # below the tabs, never over them
+        label = getattr(btn, "_text_label", None)
+        text_w = label.winfo_reqwidth() if label is not None else btn.winfo_width() * 0.6
+        self.nav_marker.move_to(btn.winfo_x() + btn.winfo_width() / 2 + 4, animate=shown and self.winfo_viewable(),
+                                width_px=min(text_w, btn.winfo_width() - 8))
+
     # Pages that now live as sections inside Setup (old page name -> section key).
     SETUP_SECTION_ALIASES = {"💾 Saves": "saves", "🛠 Compatibility": "troubleshoot", "⚙️ Settings": None}
 
     def switch_view(self, name, section=None):
         if name in self.SETUP_SECTION_ALIASES:
             name, section = "🧰 Setup", section or self.SETUP_SECTION_ALIASES[name]
-        if name == "🏠 Dashboard" and hasattr(self, "show_game_detail"):
-            return self.show_game_detail(self.GTA_ID)  # GTA VI has a normal game page now
         if name == "🧰 Setup" and section in self.GTA_SETUP_KEYS:
             name = self.GTA_SETTINGS_VIEW  # GTA VI's own settings have their own page
-        if name in ("🏠 Dashboard", "🌐 Port Status", self.GTA_SETTINGS_VIEW) and not self.is_gta_active():
+        if name in ("🌐 Port Status", self.GTA_SETTINGS_VIEW) and not self.is_gta_active():
             # Ports (and PortWatch) are only for GTA VI: these pages always bring GTA VI into focus.
             self.switch_active_game(self.GTA_ID)
-        if name == "🏠 Dashboard" and getattr(self, "port_status_link", None) is not None:
-            # Ports don't matter when GTA VI starts through Steam.
-            self.port_status_link.grid_remove() if self.gta_launch == "Steam" else self.port_status_link.grid()
         if name == "🧰 Setup" and hasattr(self, "setup_sections"):
             self.show_setup_section(section or self._setup_section or "playing")
         if name == self.GTA_SETTINGS_VIEW and hasattr(self, "gta_scroll"):
             self.show_gta_section(section or self._gta_section or "game")
         for btn_name, btn in self.nav_buttons.items():
             # Active tab: raised pill with bright text (Epic-style); others stay flat.
-            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == (self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard", self.GTA_SETTINGS_VIEW) else "🧩 Mods" if name == self.TS_VIEW else name) else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
+            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == (self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, self.GTA_SETTINGS_VIEW) else "🧩 Mods" if name == self.TS_VIEW else name) else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
         for view_name, frame in self.views.items():
             frame.grid(row=0, column=0, sticky="nsew") if view_name == name else frame.grid_forget()
         self._current_view = name
         self._glide_nav_marker()
         if self._slime_topbar:
-            self.topbar.set_active(self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard", self.GTA_SETTINGS_VIEW) else "🧩 Mods" if name == self.TS_VIEW else name)
-        elif getattr(self, "slime_ceiling", None) is not None:
-            # Play has its own slime banner, so the ceiling steps aside there.
-            if name == "🏠 Dashboard":
-                self.slime_ceiling.grid_remove()
-            else:
-                self.slime_ceiling.grid()
-        if hasattr(self, "hero_art"):
-            # The Play banner takes the ceiling's place, edge to edge.
-            if name == "🏠 Dashboard":
-                self.hero_art.grid()
-            else:
-                self.hero_art.grid_remove()
+            self.topbar.set_active(self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, self.GTA_SETTINGS_VIEW) else "🧩 Mods" if name == self.TS_VIEW else name)
         self.content_area.grid_configure(pady=(4, 8))
-        if name == "🏠 Dashboard":
-            self._fit_play_banner()
-        if getattr(self, "_pal_spot", None) is not None:  # the slime buddy only lives on Play
-            if name == "🏠 Dashboard":
-                self._pal_spot.place(relx=1.0, rely=1.0, anchor="se")
-                tkinter.Misc.tkraise(self._pal_spot)
-            else:
-                self._pal_spot.place_forget()
-            self._place_pal_bubble()
         self._resume_animations()
-        if name in ("🧰 Setup", "🏠 Dashboard", self.GTA_SETTINGS_VIEW) and hasattr(self, "shader_stats") \
+        if name in ("🧰 Setup", self.GTA_SETTINGS_VIEW) and hasattr(self, "shader_stats") \
                 and time.monotonic() - getattr(self, "_shader_measured_at", -1e9) > 120:
             # Measuring walks the whole shader cache (often 10k+ files), so tab switches reuse
             # a recent result; precompiling, clearing and playing refresh it directly.
@@ -1056,8 +1046,6 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
         elif name == "🌐 Port Status" and hasattr(self, "port_scroll") and self._portwatch_data is None and not self._portwatch_fetching:
             self.fetch_portwatch_data()
         self._resume_animations()
-        if name == "🏠 Dashboard" and hasattr(self, "hero_play_btn"):
-            self._refresh_dashboard_hero()
         if name == "📊 Performance" and hasattr(self, "perf_list"):
             # Widgets are only redrawn while this page is visible; catch up now
             # (and take a fresh reading, since nothing is sampled while idle elsewhere).

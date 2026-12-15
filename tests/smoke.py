@@ -77,8 +77,9 @@ def controller():
 
 def sessions():
     try:
-        app.switch_view("🏠 Dashboard"); app.update()
-        check("playtime total shows", app.play_total_label.cget("text") == "1h total")
+        app.show_game_detail(app.GTA_ID); app.update()
+        check("playtime total shows", app._gta_detail_game()["play_seconds"] == 1500 + 2400)
+        check("GTA VI page has a status line", bool(app._gta_status and app._gta_status[0]))
         app.switch_view("📊 Performance"); app.update()
         check("two sessions listed", len(app.benchmark_history_items) == 2)
         changes = app.perf_changes.cget("text")

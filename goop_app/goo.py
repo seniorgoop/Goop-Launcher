@@ -1,4 +1,4 @@
-"""Goo widgets: the pixel skin for CustomTkinter, the slime banner and buttons. The pet is in goo_pal.py."""
+"""Goo widgets: the pixel skin for CustomTkinter, the slime ceiling and buttons. The pet is in goo_pal.py."""
 import customtkinter as ctk
 import math
 import random

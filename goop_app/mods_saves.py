@@ -915,8 +915,6 @@ class ModsAndSaves:
             try:
                 path = self.backup_saves("manual", folder, note)
                 self.log(f"💾 Saves backed up: {path}" if path else "ℹ️ The save folder is empty; nothing to back up.")
-                if path:
-                    self._pal_react("Saves tucked in!")
             except Exception as exc:
                 self.log(f"❌ Save backup failed: {exc}")
                 self._ui_call(lambda e=str(exc): messagebox.showerror("Backup failed", e))

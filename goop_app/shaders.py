@@ -32,6 +32,20 @@ from goop_app.system import IS_WINDOWS, OS_NAME, notify
 
 
 class Shaders:
+    # ==================== SHADER PRE-COMPILER ====================
+    # How it works (the same approach Steam uses on Linux):
+    #  1. Goop gives GTA VI its own large, persistent shader cache (Mesa's default
+    #     limit is 1 GB, which a game this size outgrows, so shaders get evicted
+    #     and recompiled, which causes stutter).
+    #  2. While you play, the Fossilize Vulkan layer records every pipeline the game
+    #     builds (.foz files).
+    #  3. Before the next launch, fossilize-replay compiles those recordings into
+    #     the same cache, so the game finds them ready instead of compiling mid-game.
+    SHADER_ROOT = os.path.join(DATA_ROOT, "shaders")
+    SHADER_CACHE_DIR = os.path.join(SHADER_ROOT, "cache")
+    SHADER_RECORDINGS_DIR = os.path.join(SHADER_ROOT, "recordings")
+    SHADER_STATE_FILE = os.path.join(SHADER_ROOT, "state.json")
+
     @staticmethod
     def _find_fossilize_replay():
         for name in ("fossilize-replay", "fossilize_replay"):
@@ -196,10 +210,7 @@ class Shaders:
             self._shader_progress = None
             self._ui_call(self.refresh_shader_status)
         if compiled and not token.get("cancel_requested"):
-            self._pal_react("Yum, shaders!")
             self._ui_call(lambda: self._notify_if_away("Shaders are ready", "GTA VI should stutter less now. Have fun!"))
-        elif failed:
-            self._pal_react("Uh oh… T_T", good=False)
         return compiled, failed
 
     def precompile_shaders(self):
@@ -326,7 +337,7 @@ class Shaders:
                 self._shader_info = info
                 self._shader_measured_at = time.monotonic()
                 self._refresh_shader_card()
-                self._refresh_dashboard_hero()
+                self._refresh_gta_status()
             self._ui_call(done)
         threading.Thread(target=worker, daemon=True).start()
 

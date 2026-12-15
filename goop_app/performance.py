@@ -9,6 +9,7 @@ import shutil
 import statistics
 import subprocess
 import time
+from datetime import datetime
 import tkinter
 from goop_app.metrics import Metrics
 from tkinter import messagebox, Canvas
@@ -43,6 +44,32 @@ from goop_app.goo import (
 
 class PerformancePage:
     PERF_PAL_BODY = 86  # px from the bottom of the buddy's canvas to the top of his head
+    PAL_FRAME_MS = 50  # the buddy moves at 20 frames a second
+
+    @staticmethod
+    def _short_duration(seconds):
+        """'1h 05m', '12m' or '40s' (friendlier than hh:mm:ss)."""
+        seconds = max(0, int(seconds or 0))
+        hours, minutes = seconds // 3600, seconds % 3600 // 60
+        if hours:
+            return f"{hours}h {minutes:02d}m"
+        return f"{minutes}m" if minutes else f"{seconds}s"
+
+    @staticmethod
+    def _friendly_date(started_at):
+        """'Today 14:05', 'Yesterday', 'Dec 3' from an ISO timestamp string."""
+        try:
+            when = datetime.fromisoformat(str(started_at).replace("Z", "+00:00"))
+            if when.tzinfo is not None:
+                when = when.astimezone().replace(tzinfo=None)
+        except ValueError:
+            return str(started_at)[:10] or "—"
+        days = (datetime.now().date() - when.date()).days
+        if days == 0:
+            return "Today " + when.strftime("%H:%M")
+        if days == 1:
+            return "Yesterday " + when.strftime("%H:%M")
+        return f"{when:%b} {when.day}" + ("" if when.year == datetime.now().year else when.strftime(", %Y"))
 
     def _perf_color(self, rating):
         if rating == "smooth":
@@ -862,8 +889,8 @@ class PerformancePage:
                 return
             self.perf_pal.step(ANIM_DT)
             self.perf_pal.render()
-            self._perf_pal_after = self.after(self.HERO_FRAME_MS, tick)
-        self._perf_pal_after = self.after(self.HERO_FRAME_MS, tick)
+            self._perf_pal_after = self.after(self.PAL_FRAME_MS, tick)
+        self._perf_pal_after = self.after(self.PAL_FRAME_MS, tick)
 
     # ---------- Performance insights ----------
 

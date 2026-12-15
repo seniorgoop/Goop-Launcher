@@ -467,7 +467,7 @@ class LibraryPage:
     def play_gta(self):
         """Play GTA VI the way the player chose (Edit GTA VI): a port, or Steam."""
         if self.gta_launch != "Steam":
-            self._hero_primary_action()
+            self._gta_play_port()
             return
 
         self.log("🔎 Looking for GTA VI in Steam…")
@@ -986,8 +986,7 @@ class LibraryPage:
         if is_gta:
             if not self.is_gta_active():
                 self.switch_active_game(self.GTA_ID)
-            if hasattr(self, "hero_play_btn"):
-                self._refresh_dashboard_hero()  # works out the ready/setup status line
+            self._refresh_gta_status()  # works out the ready/setup status line
         game = self._gta_detail_game() if is_gta else library.find_game(self.library_games, game_id)
         if not game:
             self.switch_view(self.LIBRARY_VIEW)
@@ -1077,8 +1076,8 @@ class LibraryPage:
         else:
             source_text = f"Runs with {run_with}"
         source_color = TEXT_MUTED
-        if is_gta and getattr(self, "_banner_text", None) and self._banner_text[1]:
-            _title, source_text, source_color = self._banner_text  # e.g. "Ready  ·  LarpCity"
+        if is_gta and self._gta_status:
+            source_text, source_color = self._gta_status  # e.g. "Ready  ·  LarpCity"
         source_lbl = ctk.CTkLabel(
             info_frame,
             text=source_text,
@@ -1122,7 +1121,7 @@ class LibraryPage:
 
         running = self._gta_running() if is_gta else (self._library_running and self._library_running[0] == game_id)
         play_text = "■  Stop" if running else "▶  Play"
-        if is_gta and not running and hasattr(self, "hero_play_btn") and self.hero_play_btn.cget("text").endswith("Finish setup"):
+        if is_gta and not running and self._gta_needs_setup:
             play_text = "Finish setup"
         play_btn = ctk.CTkButton(
             btn_row,
