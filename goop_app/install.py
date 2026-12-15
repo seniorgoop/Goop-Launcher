@@ -906,7 +906,7 @@ class Installing:
             self.log("⚠️ Something else is running. Stop it before starting a build.")
             return
 
-        self.runner_status.configure(text="🔨 Building the port…", text_color=WARNING)
+        self.runner_status.configure(text="Building the port…", text_color=WARNING)
         self.log(f"🔨 Building in {folder}...")
 
         def worker():

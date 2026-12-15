@@ -418,7 +418,7 @@ class Launching:
             benchmark_warmup_seconds=benchmark_warmup_seconds,
             launch_configuration=launch_configuration,
         )
-        self.runner_status.configure(text="🚀 Starting GTA VI…", text_color=WARNING)
+        self.runner_status.configure(text="Starting GTA VI…", text_color=WARNING)
         self.log(f"🚀 Launching via {launch_mode}: {shlex.join(command)}")
         if not IS_WINDOWS:  # the game runs directly on Windows, with no Wine prefix
             self.log(f"📁 WINEPREFIX: {prefix}")

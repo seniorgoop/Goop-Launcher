@@ -1181,7 +1181,7 @@ class LibraryPage:
             add_secondary("Fix problems", lambda: self._detail_open(game_id, "🛠 Compatibility"))
             shortcut_btn = add_secondary("Shortcut ▾", lambda: self._show_shortcut_menu(game, shortcut_btn))
             store_game = game.get("epic_app") or game.get("gog_app") or game.get("steam_appid")
-            add_secondary("🗑 Uninstall" if store_game else "🗑 Remove", lambda: self._uninstall_library_game(game))
+            add_secondary("Uninstall" if store_game else "Remove", lambda: self._uninstall_library_game(game))
         if folder and os.path.isdir(folder):
             def open_folder():
                 err = open_path(folder)

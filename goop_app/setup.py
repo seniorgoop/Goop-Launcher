@@ -823,7 +823,7 @@ class SetupPage:
         if getattr(self, "_game_scan_running", False):
             return
         self._game_scan_running = True
-        self.game_status.configure(text="🔎 Searching for GTA VI…", text_color=TEXT_MUTED)
+        self.game_status.configure(text="Searching for GTA VI…", text_color=TEXT_MUTED)
         self.find_game_btn.configure(state="disabled", text="Searching…")
         if not auto:
             self.log("🔎 Searching for GTA VI…")
