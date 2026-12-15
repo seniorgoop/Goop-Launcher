@@ -593,6 +593,12 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
             move = left
         state["left"] = left - move
         self._scroll_canvas_pixels(canvas, move)
+        # Draw the moved page now. Tk redraws only when idle, and back-to-back glide steps
+        # kept it busy: on Windows the cards then showed their old pixels (smeared copies).
+        try:
+            canvas.update_idletasks()
+        except Exception:
+            _note_error()
         state["job"] = self.after(self.SCROLL_FRAME_MS, self._glide_tick, canvas, state)
 
     @staticmethod
