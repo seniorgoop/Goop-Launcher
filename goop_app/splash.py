@@ -6,6 +6,7 @@ from goop_app.common import (
     ACCENT, ACCENT_HOVER, BLACK, CARD_BG, CARD_BORDER,
     TEXT, TEXT_MUTED, UI_FONT, _note_error,
 )
+from goop_app.system import monitor_at
 
 
 class LoadingSplash:
@@ -23,9 +24,12 @@ class LoadingSplash:
         except tkinter.TclError:
             pass
         self.win.configure(bg=BLACK)
-        x = (self.win.winfo_screenwidth() - self.W) // 2
-        y = (self.win.winfo_screenheight() - self.H) // 2
-        self.win.geometry(f"{self.W}x{self.H}+{x}+{y}")
+        try:  # the monitor the mouse is on (Goop's window opens there), not the middle of all monitors
+            area = monitor_at(*self.win.winfo_pointerxy())
+        except Exception:
+            area = None
+        left, top, w, h = area or (0, 0, self.win.winfo_screenwidth(), self.win.winfo_screenheight())
+        self._place(left + w // 2, top + h // 2)
 
         self.canvas = tkinter.Canvas(
             self.win, width=self.W, height=self.H,
@@ -119,6 +123,18 @@ class LoadingSplash:
             self._drips = [d for d in self._drips if d[1] < bottom + 24]
         except Exception:
             _note_error()
+
+    def _place(self, cx, cy):
+        self.win.geometry(f"{self.W}x{self.H}+{cx - self.W // 2}+{cy - self.H // 2}")
+
+    def center_on(self, window):
+        """Move to the middle of the window (once it shows, so the box sits on top of it)."""
+        try:
+            window.update_idletasks()
+            if window.winfo_width() > 200:
+                self._place(window.winfo_rootx() + window.winfo_width() // 2, window.winfo_rooty() + window.winfo_height() // 2)
+        except tkinter.TclError:
+            pass
 
     def close(self):
         self.closed = True

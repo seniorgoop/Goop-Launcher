@@ -327,6 +327,7 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
             self.deiconify()
             if getattr(self, "_saved_geometry", "") == "zoomed":
                 self._maximize_window()
+            self.after(60, lambda: self._splash.center_on(self))  # sits over the window, on its monitor
             # The Library redraws once more for the real window size: keep the splash up meanwhile.
             self.after(450, self._splash.close)
 

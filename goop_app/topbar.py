@@ -259,7 +259,7 @@ class SlimeTopBar(tkinter.Canvas):
         if self.back is None:
             self.back = BackDrops(self.app, self.grab.cel, self.black, res, p, G._blit, self.winfo_y(),
                                   blur=0.9,  # the bar itself is not open: it draws the drop's top part
-                                  floor=self.floor)
+                                  floor=self.floor, ceiling=lambda: self.winfo_y() + self.winfo_height())
         for dr in list(g.drops):  # a drop that lets go falls down the whole window, behind the cards
             g.drops.remove(dr)
             self.back.add(dr["x"], dr["y"], dr["r"], dr["vy"])

@@ -19,8 +19,12 @@ def teardrop(draw, X, Y, r, stretch, S):
 
 
 class BackDrops:
-    def __init__(self, root, cel, bg, res, p, blit, oy, blur=0.9, open_widgets=(), floor=None):
+    def __init__(self, root, cel, bg, res, p, blit, oy, blur=0.9, open_widgets=(), floor=None, ceiling=None):
         self.root = root
+        # Drops are drawn only below this y (the slime bar's bottom edge): the bar draws the part inside it.
+        # Without it, a drop's own strips over the bar made the bar look open, and some columns drew there.
+        self.ceiling = ceiling or (lambda: 0)
+        self._ceiling = 0
         self.floor = floor or root.winfo_height  # drops fall behind whatever is below this y (the status bar)
         self.blur = blur
         self.open_widgets = open_widgets
@@ -115,7 +119,7 @@ class BackDrops:
             frame, is_open = self._pts[key]
             if frame >= self.frame - 20:
                 return is_open
-        if sy >= self._floor:
+        if sy >= self._floor or sy < self._ceiling:
             is_open = False
         else:
             rx = self.root.winfo_rootx() + sx
@@ -162,6 +166,7 @@ class BackDrops:
     def tick(self, dt):
         self.frame += 1
         self._floor = self.floor()  # measured once a frame, not once per probed point
+        self._ceiling = self.ceiling()
         drops_to_remove = []
         for d in list(self.drops):  # drops that catch up with each other merge (two layered drops look cut)
             for e in self.drops:

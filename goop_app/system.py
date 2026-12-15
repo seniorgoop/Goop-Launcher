@@ -10,6 +10,28 @@ IS_LINUX = sys.platform.startswith("linux")
 OS_NAME = "Windows" if IS_WINDOWS else "Linux"
 
 
+def monitor_at(x, y):
+    """(left, top, width, height) of the monitor holding the screen point x, y, or the main
+    monitor if none does; None when unknown. Tk's screen size is all monitors together on
+    Linux, so "the middle of the screen" can land between two monitors."""
+    if not IS_LINUX or not shutil.which("xrandr"):
+        return None  # on Windows Tk's screen size is already the main monitor
+    try:
+        out = subprocess.run(["xrandr", "--listmonitors"], capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = []  # lines like " 0: +*DP-3 2560/606x1440/344+0+0  DP-3"; * marks the main monitor
+    for line in out.splitlines():
+        m = re.search(r"(\d+)/\d+x(\d+)/\d+\+(-?\d+)\+(-?\d+)", line)
+        if m:
+            found.append(("+*" in line, int(m.group(3)), int(m.group(4)), int(m.group(1)), int(m.group(2))))
+    for _, left, top, w, h in found:
+        if left <= x < left + w and top <= y < top + h:
+            return left, top, w, h
+    main = next((f for f in found if f[0]), found[0] if found else None)
+    return main[1:] if main else None
+
+
 def user_data_dir():
     """Return the Goop data folder path."""
     if IS_WINDOWS:
