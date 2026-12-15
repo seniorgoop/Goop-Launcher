@@ -37,6 +37,7 @@ class _GrabCel:
 class SlimeTopBar(tkinter.Canvas):
     """tabs: [(view name, label)] on the left; right: (view name, label) at the right edge.
     on_click(view name) opens a tab; floor() is the y where falling drops go behind (the status bar)."""
+    PAD = 6  # art pixels of goo picture drawn below the bar and cut off, so its bottom edge shades cleanly
 
     def __init__(self, app, tabs, right, logo, on_click, floor, on_tv=None):
         self.app, self.tabs, self.right = app, list(tabs), right
@@ -265,6 +266,11 @@ class SlimeTopBar(tkinter.Canvas):
         size = (self.bg.width * ss, self.bg.height * ss)
         if soft.size != size:  # the goo's grid is a little smaller than the bar: fit it first, so what we
             soft = soft.resize(size, Image.BILINEAR)  # draw below (a falling drop's top) is not stretched
+        # A few spare rows below the bar, cut off after shading: the blur fades out at a picture's edge,
+        # which drew an outline and a gap across a drop leaving the bar, right at the bar's bottom edge
+        pad = Image.new("L", (size[0], size[1] + self.PAD * ss), 0)
+        pad.paste(soft, (0, 0))
+        soft = pad
         d = ImageDraw.Draw(soft)
         for dr in self.back.drops:  # the part of a falling drop still inside the bar, same shape as below it
             if "art" not in dr:
@@ -302,5 +308,7 @@ class SlimeTopBar(tkinter.Canvas):
                     d.polygon([((dx - r * 1.4) * ss, (bottom - 2) * ss), ((dx + r * 1.4) * ss, (bottom - 2) * ss),
                                ((dx + r * 0.6) * ss, (bottom + L) * ss), ((dx - r * 0.6) * ss, (bottom + L) * ss)], fill=255)
                     d.ellipse(((dx - r) * ss, (bottom + L - r) * ss, (dx + r) * ss, (bottom + L + r) * ss), fill=255)
-        img = self.grab.cel.shade(soft, self.bg, blur=0.9)
+        if getattr(self, "_bg_pad", None) is None or self._bg_pad.width != self.bg.width:
+            self._bg_pad = Image.new("RGB", (self.bg.width, self.bg.height + self.PAD), self.black)
+        img = self.grab.cel.shade(soft, self._bg_pad, blur=0.9).crop((0, 0, self.bg.width, self.bg.height))
         G._blit(self, self.item, img, p)
