@@ -844,7 +844,7 @@ class SetupPage:
                 self.find_game_btn.configure(state="normal", text="Find automatically")
                 picked = self.game_exe_entry.get().strip()
                 if picked != picked_before and os.path.isfile(os.path.expanduser(picked)):
-                    self.game_status.configure(text="✅ GTA VI game executable selected", text_color=SUCCESS)
+                    self.game_status.configure(text="GTA VI game executable selected", text_color=SUCCESS)
                     self._refresh_dashboard_hero()
                     return  # you chose the game yourself while Goop was searching: keep your choice
                 if found:
@@ -855,7 +855,7 @@ class SetupPage:
                     self.game_exe_entry.delete(0, "end")
                     self.game_exe_entry.insert(0, exe)
                     self.detected_exe = exe
-                    self.game_status.configure(text=f"✅ Found GTA VI automatically ({time.monotonic() - started:.0f}s)", text_color=SUCCESS)
+                    self.game_status.configure(text=f"Found GTA VI automatically ({time.monotonic() - started:.0f}s)", text_color=SUCCESS)
                     self.log(f"✨ Found GTA VI: {exe}")
                     for other in found[1:4]:
                         self.log(f"   Another copy was found too: {other} (use Browse to pick it instead)")
@@ -863,7 +863,7 @@ class SetupPage:
                 else:
                     reason = "" if complete else " before the time limit"
                     self.game_status.configure(
-                        text=f"⚠️ Couldn't find GTA VI automatically{reason}. Click Browse and pick your GTA VI folder.",
+                        text=f"Couldn't find GTA VI automatically{reason}. Click Browse and pick your GTA VI folder.",
                         text_color=WARNING,
                     )
                     self.log(f"ℹ️ GTA VI wasn't found automatically{reason}. Open GTA VI settings → Game and click Browse to choose it.")
@@ -883,7 +883,7 @@ class SetupPage:
                 self.game_exe_entry.delete(0, "end")
                 self.game_exe_entry.insert(0, quick)
                 self.detected_exe = quick
-                self.game_status.configure(text="✅ GTA VI game executable selected", text_color=SUCCESS)
+                self.game_status.configure(text="GTA VI game executable selected", text_color=SUCCESS)
                 self.save_config()
             else:
                 self.find_game_install(auto=True)
@@ -903,7 +903,7 @@ class SetupPage:
                         self.runner_args_entry.insert(0, f'"{{game_exe}}" -- --console {console_arg}')
                     if self.launch_mode_var.get() == "Auto":
                         self.launch_mode_var.set("Script")
-                    self.runner_status.configure(text=f"✅ Using your existing LarpCity install ({os.path.basename(install)})", text_color=SUCCESS)
+                    self.runner_status.configure(text=f"Using your existing LarpCity install ({os.path.basename(install)})", text_color=SUCCESS)
                     self.log(f"✨ Reusing installed LarpCity {os.path.basename(install)}: {entry}")
                     self.save_config()
                     break
@@ -1136,7 +1136,7 @@ class SetupPage:
             if not inside:  # Play needs the exe inside the game folder: follow the picked copy
                 self.game_folder_entry.delete(0, "end")
                 self.game_folder_entry.insert(0, self._game_folder_for_exe(path))
-            self.game_status.configure(text="✅ GTA VI game executable selected", text_color=SUCCESS)
+            self.game_status.configure(text="GTA VI game executable selected", text_color=SUCCESS)
             self.save_config()
 
     def browse_runner_folder(self):

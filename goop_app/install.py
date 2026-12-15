@@ -83,12 +83,12 @@ class Installing:
             self.detected_exe = detected
             self.game_exe_entry.delete(0, "end")
             self.game_exe_entry.insert(0, detected)
-            self.game_status.configure(text=f"✅ Found {os.path.basename(detected)}", text_color=SUCCESS)
+            self.game_status.configure(text=f"Found {os.path.basename(detected)}", text_color=SUCCESS)
             self.log(f"✨ Found game executable: {detected}")
         else:
             self.game_exe_entry.delete(0, "end")
             self.detected_exe = ""
-            self.game_status.configure(text="⚠️ Folder selected; locate game_scarlett_master.exe", text_color=WARNING)
+            self.game_status.configure(text="Folder selected; locate game_scarlett_master.exe", text_color=WARNING)
             self.log("ℹ️ Could not find game_scarlett_master.exe. Use Browse beside Game EXE and select that exact file.")
         self.save_config()
 
@@ -140,7 +140,7 @@ class Installing:
             except Exception as exc:
                 message = str(exc)
                 self.log(f"❌ Download failed: {message}")
-                self._ui_call(lambda msg=message: self.runner_status.configure(text=f"❌ {msg[:90]}", text_color=DANGER))
+                self._ui_call(lambda msg=message: self.runner_status.configure(text=f"{msg[:90]}", text_color=DANGER))
             finally:
                 self._finish_operation(token)
 
@@ -200,7 +200,7 @@ class Installing:
             except Exception as exc:
                 message = str(exc)
                 self.log(f"❌ Automatic setup failed: {message}")
-                self._ui_call(lambda msg=message: self.runner_status.configure(text=f"❌ Setup failed: {msg[:100]}", text_color=DANGER))
+                self._ui_call(lambda msg=message: self.runner_status.configure(text=f"Setup failed: {msg[:100]}", text_color=DANGER))
             finally:
                 self._finish_operation(token)
                 self._ui_call(lambda: self.auto_setup_btn.configure(state="normal", text=self._auto_setup_label(self.preset_var.get())))
@@ -541,7 +541,7 @@ class Installing:
                 "Native", f"LarpCity {tag} installed and configured",
             )
             self._auto_detect_game_exe_for_setup()
-            self._ui_call(lambda: self.runner_status.configure(text=f"✅ {tag} is installed and ready. Press Play to start.", text_color=SUCCESS))
+            self._ui_call(lambda: self.runner_status.configure(text=f"{tag} is installed and ready. Press Play to start.", text_color=SUCCESS))
             self._ui_call(lambda: self._notify_if_away("Port installed", f"{tag} is ready. Press Play in Goop to start GTA VI."))
             return
         # LarpCity's Linux wrapper takes the game EXE first, then `--` before
@@ -616,7 +616,7 @@ class Installing:
             self.log("ℹ️ No Steam Proton folder detected. UMU may still resolve its managed Proton runtime.")
         if "experimental" in channel.lower() or bool(release.get("prerelease")):
             self.log("⚠️ This is a pre-release Linux test build; upstream labels it experimental.")
-        self._ui_call(lambda: self.runner_status.configure(text=f"✅ {tag} is installed and ready. Press Play to start.", text_color=SUCCESS))
+        self._ui_call(lambda: self.runner_status.configure(text=f"{tag} is installed and ready. Press Play to start.", text_color=SUCCESS))
         self._ui_call(lambda: self._notify_if_away("Port installed", f"{tag} is ready. Press Play in Goop to start GTA VI."))
 
     def _auto_detect_game_exe_for_setup(self):
@@ -637,13 +637,13 @@ class Installing:
         self.game_exe_entry.delete(0, "end")
         self.game_exe_entry.insert(0, path)
         self.detected_exe = path
-        self.game_status.configure(text="✅ Actual GTA VI executable found", text_color=SUCCESS)
+        self.game_status.configure(text="Actual GTA VI executable found", text_color=SUCCESS)
         self.save_config()
 
     def _clear_invalid_game_exe(self):
         self.game_exe_entry.delete(0, "end")
         self.detected_exe = ""
-        self.game_status.configure(text="⚠️ Browse for game_scarlett_master.exe", text_color=WARNING)
+        self.game_status.configure(text="Browse for game_scarlett_master.exe", text_color=WARNING)
         self.save_config()
 
     def _clone_or_update_repo(self, token, repo_url, destination):
@@ -697,7 +697,7 @@ class Installing:
             if prefix:
                 self.wineprefix_entry.delete(0, "end")
                 self.wineprefix_entry.insert(0, prefix)
-            self.runner_status.configure(text=f"✅ {status}", text_color=SUCCESS)
+            self.runner_status.configure(text=f"{status}", text_color=SUCCESS)
             self.save_config()
         self._ui_call(apply)
 
@@ -794,7 +794,7 @@ class Installing:
                     self.log("   Install them with your package manager (these are program names; package names may differ).")
                 self.log("   Then click Install & build again. Goop picks up where it stopped.")
             self._ui_call(lambda: self.runner_status.configure(
-                text="⚠️ VIctory-xmem isn't built yet. See the activity log, then click Install & build again.", text_color=WARNING))
+                text="VIctory-xmem isn't built yet. See the activity log, then click Install & build again.", text_color=WARNING))
             raise RuntimeError("VIctory-xmem's setup stopped before it finished. Its last lines in the activity log say why.")
         if not self._xmem_step(token, folder, ["./setup.sh", "fsr4"], "⬇ Adding FSR 4 upscaling (used by the FSR graphics presets)…"):
             self.log("⚠️ FSR 4 couldn't be added. Choose the Native or Port default graphics preset until it is.")
@@ -805,7 +805,7 @@ class Installing:
                          "so its first start will take longer.")
         self.log(f"✅ VIctory-xmem is built and ready at {folder}")
         self.log("ℹ️ Its saves live in VIctory-xmem/local/data inside Goop's ports folder.")
-        self._ui_call(lambda: self.runner_status.configure(text="✅ VIctory-xmem is built and ready. Press Play to start.", text_color=SUCCESS))
+        self._ui_call(lambda: self.runner_status.configure(text="VIctory-xmem is built and ready. Press Play to start.", text_color=SUCCESS))
 
     def _set_build_command(self, command):
         self.build_cmd_entry.delete(0, "end")
@@ -840,9 +840,9 @@ class Installing:
         if entry:
             self.launch_file_entry.delete(0, "end")
             self.launch_file_entry.insert(0, entry)
-            self.runner_status.configure(text=f"✅ Source ready — found {os.path.basename(entry)}", text_color=SUCCESS)
+            self.runner_status.configure(text=f"Source ready — found {os.path.basename(entry)}", text_color=SUCCESS)
         else:
-            self.runner_status.configure(text="✅ Source ready — choose its launch file / build command", text_color=SUCCESS)
+            self.runner_status.configure(text="Source ready — choose its launch file / build command", text_color=SUCCESS)
         self.save_config()
 
     def find_runner_entry(self, folder):
@@ -928,7 +928,7 @@ class Installing:
             except Exception as exc:
                 message = str(exc)
                 self.log(f"❌ Build could not start: {message}")
-                self._ui_call(lambda: self.runner_status.configure(text="❌ Build failed. See the activity log.", text_color=DANGER))
+                self._ui_call(lambda: self.runner_status.configure(text="Build failed. See the activity log.", text_color=DANGER))
             finally:
                 self._finish_operation(token)
 
@@ -939,10 +939,10 @@ class Installing:
             if entry:
                 self.launch_file_entry.delete(0, "end")
                 self.launch_file_entry.insert(0, entry)
-            self.runner_status.configure(text="✅ Build finished", text_color=SUCCESS)
+            self.runner_status.configure(text="Build finished", text_color=SUCCESS)
             self.save_config()
         else:
-            self.runner_status.configure(text="❌ Build failed. See the activity log.", text_color=DANGER)
+            self.runner_status.configure(text="Build failed. See the activity log.", text_color=DANGER)
 
     GAME_STATE_FILE = os.path.join(user_data_dir(), "game_version.json")
 

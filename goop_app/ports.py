@@ -62,7 +62,7 @@ class PortsPage:
             command=lambda: webbrowser.open("https://portwatch-vi.xyz/")
         ).pack(side="left", padx=(0, 8))
         ctk.CTkButton(
-            actions, text="↻  Refresh", width=150, height=40, fg_color=ACCENT, text_color=BLACK,
+            actions, text="Refresh", width=150, height=40, fg_color=ACCENT, text_color=BLACK,
             hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.fetch_portwatch_data
         ).pack(side="left")
 

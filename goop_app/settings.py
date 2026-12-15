@@ -1151,12 +1151,12 @@ class SettingsAndLog:
             self.detected_exe = game_exe
             if game_exe and os.path.basename(game_exe).lower() == "game_scarlett_master.exe":
                 self.game_exe_entry.insert(0, game_exe)
-                self.game_status.configure(text="✅ GTA VI game executable selected", text_color=SUCCESS)
+                self.game_status.configure(text="GTA VI game executable selected", text_color=SUCCESS)
             elif game_exe:
                 self.game_exe_entry.insert(0, game_exe)
-                self.game_status.configure(text="⚠️ Selected EXE is not game_scarlett_master.exe", text_color=WARNING)
+                self.game_status.configure(text="Selected EXE is not game_scarlett_master.exe", text_color=WARNING)
             elif gf:
-                self.game_status.configure(text="⚠️ Game folder selected; choose the game EXE", text_color=WARNING)
+                self.game_status.configure(text="Game folder selected; choose the game EXE", text_color=WARNING)
 
             self.launch_file_entry.insert(0, cfg.get("launch_file", ""))
             self.runner_args_entry.insert(0, cfg.get("runner_args", ""))

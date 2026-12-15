@@ -495,7 +495,7 @@ class Launching:
                 message = str(exc)
                 token["failed"] = True
                 self.log(f"❌ Couldn't start the game: {message}")
-                self._ui_call(lambda: self.runner_status.configure(text="❌ Couldn't start the game. See the activity log.", text_color=DANGER))
+                self._ui_call(lambda: self.runner_status.configure(text="Couldn't start the game. See the activity log.", text_color=DANGER))
             finally:
                 self._cloud_push_after_play("GTA VI", cloud_folder)
                 self._finish_operation(token)

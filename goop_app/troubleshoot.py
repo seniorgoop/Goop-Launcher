@@ -67,7 +67,7 @@ class Troubleshoot:
         self.game_picker(actions).pack(side="left", padx=(0, 12))
         ctk.CTkButton(actions, text="Export report", width=120, height=40, fg_color=SURFACE_2, text_color=TEXT, hover_color=HOVER_BG,
                       font=(UI_FONT, 13, "bold"), command=self.export_diagnostic_report).pack(side="left", padx=(0, 8))
-        self.diag_run_btn = ctk.CTkButton(actions, text="↻  Run checks", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
+        self.diag_run_btn = ctk.CTkButton(actions, text="Run checks", width=130, height=40, fg_color=ACCENT, text_color=BLACK,
                                           hover_color=ACCENT_HOVER, font=(UI_FONT, 13, "bold"), command=self.run_compatibility_check)
         self.diag_run_btn.pack(side="left")
 
@@ -305,7 +305,7 @@ class Troubleshoot:
 
             def done():
                 self._compat_running = False
-                self.diag_run_btn.configure(state="normal", text="↻  Run checks")
+                self.diag_run_btn.configure(state="normal", text="Run checks")
                 if report:
                     self.last_diagnostic_report = report
                 self._apply_diag_results(items)

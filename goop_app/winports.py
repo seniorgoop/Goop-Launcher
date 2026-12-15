@@ -375,7 +375,7 @@ class WindowsPorts:
         )
         self._ui_call(
             lambda: self.runner_status.configure(
-                text=f"✅ FoxHound {tag} is installed. Press Play to open its launcher.",
+                text=f"FoxHound {tag} is installed. Press Play to open its launcher.",
                 text_color=SUCCESS,
             )
         )
