@@ -613,7 +613,7 @@ class GooCel:
         return frame  # flat 2D goo: solid slime and its outline, no light or shadow
 
 
-def cover_goo_frames(cover, accent, seed=0, steps=10, cell=3):
+def cover_goo_frames(cover, accent, seed=0, steps=10, cell=3, scale=1.0):
     """
     Generate a list of frames showing a goo effect on a cover image.
 
@@ -629,6 +629,8 @@ def cover_goo_frames(cover, accent, seed=0, steps=10, cell=3):
         Number of goo frames (excluding the original).
     cell : int, optional
         Cell size for the goo grid.
+    scale : float, optional
+        Makes the band and drips this many times bigger (in cells), for covers larger than the Library's.
 
     Returns
     -------
@@ -645,22 +647,22 @@ def cover_goo_frames(cover, accent, seed=0, steps=10, cell=3):
     drips = []
     # Like the top bar: a few wide drips, far apart, that taper from a broad funnel
     # at the band into a rounded tip.
-    x = rng.uniform(4, 12)
-    while x < cols - 4:
-        width = rng.uniform(4.5, 6.5)  # body thickness in cells
-        length = rng.uniform(6, 22)
+    x = rng.uniform(4, 12) * scale
+    while x < cols - 4 * scale:
+        width = rng.uniform(4.5, 6.5) * scale  # body thickness in cells
+        length = rng.uniform(6, 22) * scale
         flare = width * rng.uniform(1.7, 2.2)  # funnel width where it leaves the band
         delay = rng.uniform(0, 0.35)
         drips.append((x, width, length, flare, delay))
-        x += rng.uniform(18, 30)
+        x += rng.uniform(18, 30) * scale
 
     # Build uneven underside for band
     knots = []
     kx = -4
     while kx <= cols + 12:
-        depth = rng.uniform(0, 2.4)
+        depth = rng.uniform(0, 2.4) * scale
         knots.append((kx, depth))
-        kx += rng.uniform(9, 18)
+        kx += rng.uniform(9, 18) * scale
 
     def belly(i):
         if i <= knots[0][0]:
@@ -695,7 +697,7 @@ def cover_goo_frames(cover, accent, seed=0, steps=10, cell=3):
         soft, draw = cel.canvas((cols, rows))
 
         # Draw top band
-        band_bottom = 1.5 + 2.2 * t
+        band_bottom = (1.5 + 2.2 * t) * scale
         points = [(0, -2 * ss), (cols * ss, -2 * ss)]
         for i in range(cols, -1, -1):
             y = (band_bottom + belly(i) * t) * ss
@@ -710,7 +712,7 @@ def cover_goo_frames(cover, accent, seed=0, steps=10, cell=3):
                 continue
             top = band_bottom + belly(x) * t - 0.5
             tip = top + 0.5 + length * dt
-            funnel = min(4.5, (tip - top) * 0.5)
+            funnel = min(4.5 * scale, (tip - top) * 0.5)
             draw.polygon([
                 (int((x - flare / 2) * ss), int(top * ss)), (int((x + flare / 2) * ss), int(top * ss)),
                 (int((x + width / 2) * ss), int((top + funnel) * ss)), (int((x - width / 2) * ss), int((top + funnel) * ss)),
@@ -1341,6 +1343,9 @@ class SlimeCeiling(tkinter.Canvas):
         self._cols = 0
         self._dirty = True
         self._image_item = self.create_image(0, 0, anchor="nw")
+        # Optional on_drop_out(x, y, r, vy, cell) in pixels: a drop about to leave the bar
+        # is handed over (to keep falling below it) instead of being cut off by the bar's edge.
+        self.on_drop_out = None
         self.bind("<Configure>", self._on_resize)
 
     def _on_resize(self, event):
@@ -1371,6 +1376,12 @@ class SlimeCeiling(tkinter.Canvas):
         if self._goo is None:
             return False
         self._goo.step(ANIM_DT)
+        if self.on_drop_out is not None:
+            leaving = [d for d in self._goo.drops if d["y"] + d["r"] > self.ROWS - 1.2]
+            for d in leaving:
+                self._goo.drops.remove(d)
+                c = self.CELL
+                self.on_drop_out(d["x"] * c, d["y"] * c, d["r"] * c, d["vy"] * c, c // self._goo.res)
         self._dirty = True
         return True
 

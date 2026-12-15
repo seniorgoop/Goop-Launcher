@@ -11,7 +11,8 @@ from datetime import datetime
 import customtkinter as ctk
 
 from . import library
-from .goo import ANIM_DT, SlimeCeiling, SpeechBubble, _slime_bar_cell, cover_goo_frames
+from .backdrops import teardrop
+from .goo import ANIM_DT, GooCel, SlimeCeiling, SpeechBubble, _slime_bar_cell, cover_goo_frames
 from .goo_pal import GooPal
 from .common import (
     _themed_logo_files,
@@ -378,6 +379,64 @@ class BigScreen:
                 tags="chip",
             )
             offset += width + 16 * s
+        if getattr(self, "_big_falling", None):
+            self._big_draw_falling()  # everything was just redrawn
+
+    def _big_drop_out(self, x_px, y_px, r_px, vy_px, cell):
+        """Append a falling drop and draw."""
+        self._big_falling.append({"x": x_px, "y": y_px, "r": r_px, "vy": vy_px, "cell": cell})
+        if len(self._big_falling) > 12:
+            self._big_falling.pop(0)
+        self._big_draw_falling()
+
+    def _big_step_falling(self):
+        """Update positions of falling drops."""
+        existed = bool(self._big_falling)
+        for d in self._big_falling:
+            d["vy"] = min(d["vy"] + 0.6 * ANIM_DT * d["cell"], 16 * d["cell"])
+            d["y"] += d["vy"] * ANIM_DT
+        self._big_falling = [d for d in self._big_falling
+                             if d["y"] - 6 * d["r"] <= self._big.winfo_height()]
+        if existed:
+            self._big_draw_falling()
+
+    def _big_draw_falling(self):
+        """Render all falling drops on the big canvas."""
+        try:
+            from PIL import ImageFilter
+            if self._big is None:
+                return
+            self._big.delete("falldrop")
+            cache = getattr(self, "_big_drop_images", {})
+            for d in self._big_falling:
+                stretch = round(min(1.8, 1 + d["vy"] / d["cell"] * 0.08), 1)
+                rc = d["r"] / d["cell"]
+                w = int(rc * 2) + 3
+                h = int(rc * (4 + 2 * stretch)) + 3
+                key = (round(rc, 1), stretch, d["cell"])
+                if key not in cache:
+                    # Shaded like the bar's goo (flat fill, dark outline) so it looks like the same slime.
+                    cel = GooCel(ACCENT, BLACK)
+                    soft, draw = cel.canvas((w, h))
+                    teardrop(draw, w / 2, h - 1.5 - rc, rc, stretch, cel.SS)
+                    img = cel.shade(soft, Image.new("RGB", (w, h), BLACK)).convert("RGBA")
+                    m = soft.filter(ImageFilter.GaussianBlur(cel.SS * 1.1)).resize((w, h), Image.BOX)
+                    img.putalpha(m.point(GooCel.THRESH).filter(ImageFilter.MaxFilter(3)))
+                    img = img.resize((w * d["cell"], h * d["cell"]), Image.NEAREST)
+                    buf = io.BytesIO()
+                    img.save(buf, format="PNG")
+                    data = base64.b64encode(buf.getvalue()).decode()
+                    photo = tkinter.PhotoImage(data=data)
+                    cache[key] = photo
+                else:
+                    photo = cache[key]
+                setattr(self, "_big_drop_images", cache)
+                x = d["x"] - w / 2 * d["cell"]
+                y = d["y"] + d["r"] - (h - 1.5) * d["cell"]
+                self._big.create_image(x, y, image=photo, anchor="nw", tags="falldrop")
+            self._big.tag_lower("falldrop")
+        except Exception:
+            _note_error()
 
     def _big_pixel_frame(self, x0, y0, x1, y1, color, px, tag):
         """Draw a pixel-art styled frame around a rectangle."""
@@ -437,6 +496,8 @@ class BigScreen:
         s = self._big_scale()
         self._big_ceiling = SlimeCeiling(self._big, BLACK)
         self._big_ceiling.place(x=0, y=0, relwidth=1)
+        self._big_falling = []  # drops that left the slime bar and fall behind the covers
+        self._big_ceiling.on_drop_out = self._big_drop_out
         self._big_pal = GooPal(self._big, BLACK, can_explode=False)
         self._big_pal.place(
             relx=0, rely=1,
@@ -475,6 +536,7 @@ class BigScreen:
             try:
                 self._big_ceiling.step()
                 self._big_ceiling.render()
+                self._big_step_falling()
                 self._big_pal.mood = "happy" if self._library_running else "idle"  # hops while you play
                 self._big_pal.step(ANIM_DT)
                 self._big_pal.render()
@@ -504,7 +566,8 @@ class BigScreen:
         def worker():
             try:
                 img = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
-                frames = cover_goo_frames(img, ACCENT, seed=random.getrandbits(32))
+                # Library covers are 164 px wide: scale the drips up to this big cover, same small pixels.
+                frames = cover_goo_frames(img, ACCENT, seed=random.getrandbits(32), scale=max(1.0, img.width / 164))
                 frames_b64 = []
                 for f in frames:
                     buf = io.BytesIO()
