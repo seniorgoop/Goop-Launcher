@@ -148,7 +148,7 @@ def run_all():
 def run_checks():
     app.state("normal")
     app.geometry("1280x800+0+0")
-    for index, view in enumerate(app.views):
+    for index, view in enumerate(list(app.views)):  # opening a page can add one (the game page)
         try:
             print(f"page {view}", flush=True)
             app.switch_view(view)

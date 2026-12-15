@@ -659,6 +659,7 @@ class TestLibrary(unittest.TestCase):
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
+    @unittest.skipIf(library.IS_WINDOWS, "Linux programs and Wine")
     def test_build_command(self):
         game = library.new_game("My Game!", "/bin/true", "Native")
         game["args"] = '--fast "two words"'
@@ -870,7 +871,7 @@ class TestGameContext(unittest.TestCase):
         app.switch_active_game(game["id"])
         self.assertEqual((app.mods_path_entry.get(), app.save_path_entry.get()), ("", ""))
         self.assertEqual(app.gta_path("save"), "/gta/saves")  # what save_config writes for GTA VI
-        self.assertEqual(app.active_game_folder(), "/games/hollow")
+        self.assertEqual(app.active_game_folder(), os.path.abspath("/games/hollow"))
         self.assertIn("Other games", app.SAVE_BACKUP_DIR)
         app.save_path_entry.insert(0, "/games/hollow/saves")
         app.set_gta_path("save", "/gta/new-saves")  # e.g. a port install while another game is shown
@@ -1307,6 +1308,7 @@ class ThunderstoreTests(unittest.TestCase):
         self.assertEqual(ts.game_entry(schema, {'exe': '/g/V.EXE'})['community'], 'valheim')
         self.assertIsNone(ts.game_entry(schema, {'steam_appid': '2', 'exe': '/g/other.exe'}))
 
+    @unittest.skipIf(library.IS_WINDOWS, "Wine DLL overrides are for Proton on Linux")
     def test_bepinex_override(self):
         with tempfile.TemporaryDirectory() as d:
             exe = os.path.join(d, 'g.exe')
@@ -1396,6 +1398,7 @@ class CloudSavesTests(unittest.TestCase):
 
 
 class TestScanItch(unittest.TestCase):
+    @unittest.skipIf(library.IS_WINDOWS, "the itch app's Linux folder (~/.config/itch)")
     def test_scan_itch(self):
         with tempfile.TemporaryDirectory() as home:
             import sqlite3
