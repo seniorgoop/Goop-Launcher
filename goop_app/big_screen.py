@@ -8,10 +8,8 @@ import tkinter
 import tkinter.font
 from datetime import datetime
 
-import customtkinter as ctk
 
 from . import library
-from .backdrops import teardrop
 from .goo import ANIM_DT, GooCel, SlimeCeiling, SpeechBubble, _slime_bar_cell, cover_goo_frames
 from .goo_pal import GooPal
 from .common import (
@@ -135,11 +133,14 @@ class BigScreen:
         self._resume_animations()
 
     def _big_scale(self):
-        try:
-            return ctk.ScalingTracker.get_window_scaling(self)
-        except Exception:
-            _note_error()
-            return 1.0
+        """Sizes are made for a 1920x1080 screen; scale them to the real one. Tk works in real
+        pixels, so the system's display scaling (often 150% on Windows) must not be added on top."""
+        canvas = getattr(self, "_big", None)
+        width = canvas.winfo_width() if canvas is not None else 1
+        height = canvas.winfo_height() if canvas is not None else 1
+        if width < 200 or height < 200:  # not laid out yet
+            width, height = self.winfo_screenwidth(), self.winfo_screenheight()
+        return max(0.5, min(width / 1920, height / 1080))
 
     def _big_draw(self, _event=None):
         self._big.delete("all")
@@ -404,6 +405,7 @@ class BigScreen:
         """Render all falling drops on the big canvas."""
         try:
             from PIL import ImageFilter
+            from .backdrops import teardrop  # needs Pillow, which Goop can run without
             if self._big is None:
                 return
             self._big.delete("falldrop")

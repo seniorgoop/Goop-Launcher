@@ -205,6 +205,24 @@ def run_checks():
         except Exception:
             errors.append(f"setup {key}\n" + traceback.format_exc())
 
+    # Big screen fills the screen at a size made for it, whatever Windows' display scaling is.
+    try:
+        app.open_big_screen()
+        for _ in range(30):
+            app.update()
+            time.sleep(0.1)
+        from PIL import ImageGrab
+        ImageGrab.grab().save(os.path.join(OUT, "big-screen.png"))
+        scale = app._big_scale()
+        cover_h = 480 * scale
+        screen_h = app._big.winfo_height()
+        check("big screen: the picked cover fits the screen", cover_h < screen_h * 0.6,
+              f"scale={scale:.2f} cover={cover_h:.0f}px screen={app._big.winfo_width()}x{screen_h}")
+        app.close_big_screen()
+        app.update()
+    except Exception:
+        errors.append("big screen\n" + traceback.format_exc())
+
     # LarpCity: the right build for each maker's cards, from the real release list.
     try:
         releases = app._http_json(common.LARP_RELEASES_API)
