@@ -9,7 +9,7 @@ Checks: `python3 -m pyflakes GoopLauncher.py goop_app/*.py`, `python3 tests/test
 |---|---|---|
 | `📚 Library` (LIBRARY_VIEW) | Grid of game covers, filters, store sync | library_page.py |
 | `🎮 Game` (DETAIL_VIEW) | One Library game's page (play time, achievements, mods/saves) | library_page.py |
-| `🏠 Dashboard` | GTA VI's own page ("Play"): banner, quick settings, Next up, slime buddy | play.py, banner.py, goo_pal.py |
+| `🏠 Dashboard` | Old GTA VI page, still built but never shown: switch_view sends it to GTA VI's game page (`show_game_detail(GTA_ID)`, buttons from `_gta_detail_buttons`) | play.py, banner.py, goo_pal.py |
 | `🌐 Port Status` | PortWatch ranking of GTA VI ports, GTA VI only | ports.py |
 | `📊 Performance` | Recorded sessions, graphs, per-game filter | performance.py, metrics.py |
 | `🧩 Mods` / `🌐 Get mods` (TS_VIEW) | Mods, mod sets, Thunderstore, Nexus | mods_saves.py, thunder_page.py, nexus_page.py |
@@ -20,7 +20,7 @@ The Settings rail groups are ALL GAMES / GTA VI / GOOP / HELP. The GTA VI group 
 
 ## The game being looked at
 - game_context.py: `active_game_id` (`GTA_ID = "gta"` or a library id), `switch_active_game`, `is_gta_active`. Mods/Saves/Troubleshoot follow it.
-- Opening `🏠 Dashboard`, `🌐 Port Status` or a GTA VI Settings section switches to GTA VI (switch_view).
+- Opening GTA VI's game page, `🌐 Port Status` or a GTA VI Settings section switches to GTA VI (switch_view).
 - `gta_launch` is "Port" or "Steam" (Edit GTA VI in the Library). Port things are hidden when it is Steam.
 
 ## Paths (common.py)

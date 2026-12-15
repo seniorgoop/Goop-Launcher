@@ -1091,12 +1091,16 @@ class SettingsAndLog:
             pass
         return getattr(self, "_saved_geometry", "")
 
+    def _maximize_window(self):
+        self.state("zoomed") if IS_WINDOWS else self.attributes("-zoomed", True)
+
     def _restore_window_geometry(self, value):
         self._saved_geometry = value if isinstance(value, str) else ""
         try:
             if value == "zoomed":
                 # Windows maximizes through the window state; Linux (X11) through -zoomed.
-                self.after(0, lambda: self.state("zoomed") if IS_WINDOWS else self.attributes("-zoomed", True))
+                # While the loading splash is up, _finish_loading maximizes it when it shows.
+                self.after(0, lambda: self.state() == "withdrawn" or self._maximize_window())
                 return
             match = re.fullmatch(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)", value or "")
             if not match:

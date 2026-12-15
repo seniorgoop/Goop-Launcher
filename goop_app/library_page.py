@@ -335,10 +335,26 @@ class LibraryPage:
             self._library_cols = cols
             self.refresh_library()
 
+    def _tile_key(self, kind, game):
+        """Everything a card shows: a card whose key is unchanged is kept as it is, not rebuilt."""
+        if kind == "builtin":
+            return (kind, self.gta_launch, self._active_port_name(), self._gta_running())
+        if kind == "game":
+            running = bool(self._library_running and self._library_running[0] == game["id"])
+            return (kind, json.dumps(game, sort_keys=True, default=str), running)
+        if kind == "owned":
+            return (kind, json.dumps(game, sort_keys=True, default=str),
+                    self._store_job == game["app"], bool(self._store_job))
+        return (kind,)
+
     def refresh_library(self):
+        # Building a card takes ~10 ms, and this runs on every resize, search key and sync, so
+        # cards whose game didn't change are kept and only moved; the rest are made again.
+        old_tiles = getattr(self, "_library_tile_cache", {})
+        kept_widgets = set(old_tiles.values())
         for child in self.library_grid.winfo_children():
-            child.destroy()
-        self._library_images = []
+            if child not in kept_widgets:
+                child.destroy()
 
         cols = self._library_cols or 4
         # Equal columns that share the whole width, so leftover space spreads out between
@@ -388,8 +404,16 @@ class LibraryPage:
             ).grid(row=99, column=0, columnspan=cols, pady=18, sticky="w")
 
         self._library_tiles = []
+        new_cache = {}
         for index, (kind, game) in enumerate(tiles):
-            tile = self._make_tile(kind, game)
+            key = self._tile_key(kind, game)
+            tile = old_tiles.pop(key, None)
+            if tile is None or not tile.winfo_exists():
+                images_before = len(self._library_images)
+                tile = self._make_tile(kind, game)
+                tile._images = self._library_images[images_before:]  # its images live as long as it does
+                del self._library_images[images_before:]
+            new_cache[key] = tile
             tile.grid(
                 row=index // cols,
                 column=index % cols,
@@ -398,6 +422,9 @@ class LibraryPage:
                 sticky="ns",  # tiles in a row share one height
             )
             self._library_tiles.append(tile)
+        for tile in old_tiles.values():  # cards no longer shown (or whose game changed)
+            tile.destroy()
+        self._library_tile_cache = new_cache
 
         self._load_library_covers()
         if hasattr(self, "_game_menus"):
@@ -625,7 +652,7 @@ class LibraryPage:
         frame.cover_path = ""
         data = self._plus_cover_png(self.TILE_W - 16, self.COVER_H)
         if data:
-            self._apply_cover_results([(frame, data)])  # a picture, so it oozes goo on hover like covers
+            self._apply_cover_results([(frame, data, None)])  # a picture, so it oozes goo on hover like covers
         return frame
 
     @staticmethod
@@ -916,8 +943,94 @@ class LibraryPage:
         t = threading.Thread(target=worker, daemon=True)
         t.start()
 
+    def _gta_detail_game(self):
+        """Return a dict with GTA VI game details for the library."""
+        # Filter GTA sessions
+        sessions = []
+        if self.benchmark_history_items:
+            for item in self.benchmark_history_items:
+                game = item.get("game") or "gta"
+                if game.lower() == "gta":
+                    sessions.append(item)
+        # Sort newest first
+        sessions.sort(key=lambda x: x.get("started_at") or "", reverse=True)
+
+        # Compute play_seconds
+        play_seconds = 0
+        for s in sessions:
+            dur = s.get("duration_seconds")
+            if isinstance(dur, (int, float)):
+                play_seconds += int(dur)
+
+        # Last played and FPS
+        if sessions:
+            last_session = sessions[0]
+            last_played = last_session.get("started_at") or ""
+            last_fps = last_session.get("benchmark_fps_average")
+        else:
+            last_played = ""
+            last_fps = None
+
+        # Play days per local date
+        play_days = {}
+        for s in sessions:
+            dur = s.get("duration_seconds")
+            if not isinstance(dur, (int, float)):
+                continue
+            started_at = s.get("started_at")
+            if not started_at:
+                continue
+            try:
+                dt = datetime.fromisoformat(str(started_at).replace("Z", "+00:00"))
+                if dt.tzinfo:
+                    dt = dt.astimezone()
+                date_str = dt.strftime("%Y-%m-%d")
+                play_days[date_str] = play_days.get(date_str, 0) + int(dur)
+            except Exception:
+                continue
+
+        run_with = (
+            "Steam" if self.gta_launch == "Steam" else f"Port: {self._active_port_name()}"
+        )
+
+        return {
+            "id": self.GTA_ID,
+            "name": "Grand Theft Auto VI",
+            "cover": "",
+            "added": 0,
+            "favorite": False,
+            "hidden": False,
+            "run_with": run_with,
+            "play_seconds": play_seconds,
+            "last_played": last_played,
+            "last_fps": last_fps,
+            "play_days": play_days,
+        }
+
+    def _gta_detail_buttons(self, add_secondary):
+        """Add GTA VI specific buttons to the game page."""
+        add_secondary("Edit", self.gta_edit_dialog)
+        if self.gta_launch != "Steam":
+            port_update = getattr(self, "_port_update", None)
+            if port_update:
+                add_secondary(f"⬆ Update {port_update['port']}", self._play_port_update)
+            add_secondary("Port settings", lambda: self.switch_view("🧰 Setup", section="port"))
+            add_secondary("Port status", lambda: self.switch_view("🌐 Port Status"))
+        add_secondary("Game settings", lambda: self.switch_view("🧰 Setup", section="game"))
+        if IS_LINUX and self.gta_launch != "Steam":
+            add_secondary("Shaders", self._play_shaders)
+        add_secondary("Mods", lambda: self._detail_open(self.GTA_ID, "🧩 Mods"))
+        add_secondary("Saves", lambda: self._detail_open(self.GTA_ID, "💾 Saves"))
+        add_secondary("Fix problems", lambda: self._detail_open(self.GTA_ID, "🛠 Compatibility"))
+
     def show_game_detail(self, game_id):
-        game = library.find_game(self.library_games, game_id)
+        is_gta = game_id == self.GTA_ID  # GTA VI gets the same page, with its port things as buttons
+        if is_gta:
+            if not self.is_gta_active():
+                self.switch_active_game(self.GTA_ID)
+            if hasattr(self, "hero_play_btn"):
+                self._refresh_dashboard_hero()  # works out the ready/setup status line
+        game = self._gta_detail_game() if is_gta else library.find_game(self.library_games, game_id)
         if not game:
             self.switch_view(self.LIBRARY_VIEW)
             return
@@ -959,7 +1072,7 @@ class LibraryPage:
         cover_lbl = tkinter.Label(
             main_frame,
             image=cover_img,
-            text=game["name"][0].upper(),
+            text="VI" if is_gta else game["name"][0].upper(),
             bg=SURFACE_2,
             fg=TEXT_FAINT,
             compound="center",
@@ -1005,11 +1118,14 @@ class LibraryPage:
                 source_text += f" · started by {library.store_name(game)}"
         else:
             source_text = f"Runs with {run_with}"
+        source_color = TEXT_MUTED
+        if is_gta and getattr(self, "_banner_text", None) and self._banner_text[1]:
+            _title, source_text, source_color = self._banner_text  # e.g. "Ready  ·  LarpCity"
         source_lbl = ctk.CTkLabel(
             info_frame,
             text=source_text,
             font=(UI_FONT, 13),
-            text_color=TEXT_MUTED,
+            text_color=source_color,
             anchor="w"
         )
         source_lbl.grid(row=1, column=0, sticky="w", pady=(4, 8))
@@ -1018,7 +1134,8 @@ class LibraryPage:
         stats = [
             ("PLAY TIME", library.format_play_time(game.get("play_seconds", 0))),
             ("LAST PLAYED", self._format_last_played(game.get("last_played", ""))),
-            ("ADDED", self._format_added(game.get("added", 0)))
+            ("LAST AVERAGE", f"{game['last_fps']:.0f} FPS" if isinstance(game.get("last_fps"), (int, float)) else "—")
+            if is_gta else ("ADDED", self._format_added(game.get("added", 0)))
         ]
         stats_frame = ctk.CTkFrame(info_frame, fg_color="transparent")
         stats_frame.grid(row=2, column=0, sticky="w", pady=(4, 0))
@@ -1045,19 +1162,24 @@ class LibraryPage:
         btn_row = ctk.CTkFrame(info_frame, fg_color="transparent")
         btn_row.grid(row=4, column=0, pady=(18, 0), sticky="w")
 
-        running = self._library_running and self._library_running[0] == game_id
+        running = self._gta_running() if is_gta else (self._library_running and self._library_running[0] == game_id)
+        play_text = "■  Stop" if running else "▶  Play"
+        if is_gta and not running and hasattr(self, "hero_play_btn") and self.hero_play_btn.cget("text").endswith("Finish setup"):
+            play_text = "Finish setup"
         play_btn = ctk.CTkButton(
             btn_row,
-            text="■  Stop" if running else "▶  Play",
+            text=play_text,
             fg_color=SURFACE_2 if running else ACCENT,
             text_color=TEXT if running else BLACK,
             hover_color=HOVER_BG if running else ACCENT_HOVER,
             width=150,
             height=44,
             font=(UI_FONT, 15, "bold"),
-            command=lambda: self.play_library_game(game_id)
+            command=(lambda: self.stop_runner() if self._gta_running() else self.play_gta()) if is_gta
+            else (lambda: self.play_library_game(game_id))
         )
         play_btn.pack(side="left")
+        self._detail_running = bool(running)
 
         def add_secondary(text, cmd):
             btn = ctk.CTkButton(
@@ -1089,16 +1211,19 @@ class LibraryPage:
             upd_btn.pack(side="left", padx=(8, 0))
             if busy:
                 self._store_percent_lbl = upd_btn
-        add_secondary("Edit", lambda: self.add_game_dialog(game))
-        add_secondary("★ Favorite" if game.get("favorite") else "☆ Favorite",
-                      lambda: self._toggle_game_flag(game, "favorite"))
-        add_secondary("Unhide" if game.get("hidden") else "Hide", lambda: self._toggle_game_flag(game, "hidden"))
-        add_secondary("Mods", lambda: self._detail_open(game_id, "🧩 Mods"))
-        add_secondary("Saves", lambda: self._detail_open(game_id, "💾 Saves"))
-        add_secondary("Fix problems", lambda: self._detail_open(game_id, "🛠 Compatibility"))
-        shortcut_btn = add_secondary("Shortcut ▾", lambda: self._show_shortcut_menu(game, shortcut_btn))
-        store_game = game.get("epic_app") or game.get("gog_app") or game.get("steam_appid")
-        add_secondary("🗑 Uninstall" if store_game else "🗑 Remove", lambda: self._uninstall_library_game(game))
+        if is_gta:
+            self._gta_detail_buttons(add_secondary)
+        else:
+            add_secondary("Edit", lambda: self.add_game_dialog(game))
+            add_secondary("★ Favorite" if game.get("favorite") else "☆ Favorite",
+                          lambda: self._toggle_game_flag(game, "favorite"))
+            add_secondary("Unhide" if game.get("hidden") else "Hide", lambda: self._toggle_game_flag(game, "hidden"))
+            add_secondary("Mods", lambda: self._detail_open(game_id, "🧩 Mods"))
+            add_secondary("Saves", lambda: self._detail_open(game_id, "💾 Saves"))
+            add_secondary("Fix problems", lambda: self._detail_open(game_id, "🛠 Compatibility"))
+            shortcut_btn = add_secondary("Shortcut ▾", lambda: self._show_shortcut_menu(game, shortcut_btn))
+            store_game = game.get("epic_app") or game.get("gog_app") or game.get("steam_appid")
+            add_secondary("🗑 Uninstall" if store_game else "🗑 Remove", lambda: self._uninstall_library_game(game))
         if folder and os.path.isdir(folder):
             def open_folder():
                 err = open_path(folder)
@@ -1180,7 +1305,7 @@ class LibraryPage:
         perf_link.bind("<Button-1>", lambda _e: self.open_session_in_performance(game_id))
 
         # Sessions list
-        sessions = [i for i in (self.benchmark_history_items or []) if i.get("game") == game_id]
+        sessions = [i for i in (self.benchmark_history_items or []) if (i.get("game") or self.GTA_ID) == game_id]
         sessions.sort(key=lambda x: x.get("started_at", ""), reverse=True)
         sessions = sessions[:8]
 
@@ -1460,7 +1585,7 @@ class LibraryPage:
 
     def _refresh_game_detail(self):
         if getattr(self, "_current_view", None) == self.DETAIL_VIEW and getattr(self, "_detail_game_id", None):
-            if library.find_game(self.library_games, self._detail_game_id):
+            if self._detail_game_id == self.GTA_ID or library.find_game(self.library_games, self._detail_game_id):
                 self.show_game_detail(self._detail_game_id)
             else:
                 self.switch_view(self.LIBRARY_VIEW)
@@ -1496,7 +1621,7 @@ class LibraryPage:
     def _open_gta(self):
         """GTA VI's game page is its port page; until a port is set up, open Setup instead."""
         if self.setup_complete or self.gta_launch == "Steam":
-            self.switch_view("🏠 Dashboard")
+            self.show_game_detail(self.GTA_ID)
         else:
             self.switch_view("🧰 Setup", section="game")
 
@@ -1548,6 +1673,8 @@ class LibraryPage:
                     key = (path, os.path.getmtime(path))
                 except OSError:
                     continue
+                if getattr(frame, "_cover_key", None) == key:
+                    continue  # a kept card already shows this cover
                 data = self._library_covers.get(key)
                 if data is None:
                     data = self._library_cover_png(path, self.TILE_W - 16, self.COVER_H)
@@ -1555,7 +1682,7 @@ class LibraryPage:
                 if data and getattr(frame, "cover_grey", False):
                     data = self._grey_cover(data)
                 if data:
-                    results.append((frame, data))
+                    results.append((frame, data, key))
             self._ui_call(lambda: self._apply_cover_results(results))
 
         threading.Thread(target=worker, daemon=True).start()
@@ -1617,10 +1744,11 @@ class LibraryPage:
             frame._cover_job = frame.after(30, self._animate_cover, frame)
 
     def _apply_cover_results(self, results):
-        for frame, data in results:
+        for frame, data, key in results:
             if frame.winfo_exists():  # the grid may have been redrawn meanwhile
                 img = tkinter.PhotoImage(data=data)
-                self._library_images.append(img)
+                frame._cover_image = img  # kept with the card (Tk drops an image nothing holds)
+                frame._cover_key = key
                 frame.cover.configure(image=img, text="")
                 self._bind_cover_hover(frame, data)
 
@@ -2319,9 +2447,11 @@ class LibraryPage:
                 on_done(added)
         threading.Thread(target=worker, daemon=True).start()
 
-    def find_store_games(self, quiet=True):
+    def find_store_games(self, quiet=True, on_done=None):
         """Look for Steam, Epic, GOG and itch.io games together; with quiet=False, one summary when all are done."""
         if getattr(self, "_store_scan_running", False):
+            if on_done:
+                on_done()
             return
         self._store_scan_running = True
         results = {"Steam": 0, "Epic": 0, "GOG": 0, "itch.io": 0}
@@ -2334,6 +2464,8 @@ class LibraryPage:
                 completed += 1
                 if completed == len(results):
                     self._store_scan_running = False
+                    if on_done:
+                        on_done()
                     if not quiet:
                         total = sum(results.values())
                         if total > 0:

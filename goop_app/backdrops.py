@@ -115,7 +115,7 @@ class BackDrops:
             frame, is_open = self._pts[key]
             if frame >= self.frame - 20:
                 return is_open
-        if sy >= self.floor():
+        if sy >= self._floor:
             is_open = False
         else:
             rx = self.root.winfo_rootx() + sx
@@ -161,6 +161,7 @@ class BackDrops:
 
     def tick(self, dt):
         self.frame += 1
+        self._floor = self.floor()  # measured once a frame, not once per probed point
         drops_to_remove = []
         for d in list(self.drops):  # drops that catch up with each other merge (two layered drops look cut)
             for e in self.drops:
@@ -267,7 +268,7 @@ class BackDrops:
                 c, _, _ = drop["strips"][j]
                 c.place(x=-50, y=-50, width=1, height=1)
 
-            if top > self.floor():
+            if top > self._floor:
                 for c, _, _ in drop["strips"]:
                     c.destroy()
                     self._mine.discard(c)

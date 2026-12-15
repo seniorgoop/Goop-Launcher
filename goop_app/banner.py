@@ -1,4 +1,4 @@
-"""The animated slime banner at the top of the Play page. Part of the GoopLauncher window class."""
+"""The banner at the top of the GTA VI page (plain since GTA VI became a normal game). Part of the GoopLauncher window class."""
 import os
 import time
 try:
@@ -24,10 +24,6 @@ from goop_app.common import (
 from goop_app.goo import (
     ANIM_DT,
     GooButton,
-    SlimeBanner,
-    _slime_res,
-    _blit,
-    _slime_bar_cell,
 )
 
 
@@ -60,37 +56,21 @@ class PlayBanner:
         if canvas is None:
             return
         width, height = max(300, canvas.winfo_width()), max(self.PLAY_BANNER_MIN, canvas.winfo_height())
-        cell = _slime_bar_cell(width)
-        cols, rows = -(-width // cell), -(-height // cell)
         canvas.delete("all")
-        if Image is None:
-            self._goo = None
-            canvas.create_rectangle(0, 0, width, height, fill=HERO_BG, outline="")
-        else:
-            self._goo = SlimeBanner(cols, rows, ACCENT, BLACK, HERO_BG, res=_slime_res(cell))
-            self._goo_cell = cell
-            self._hero_img_item = canvas.create_image(0, 0, anchor="nw")
+        # GTA VI is a normal game now: a plain banner, no slime.
+        canvas.create_rectangle(0, 0, width, height, fill=HERO_BG, outline="")
         self._draw_banner_text()
-        if self._goo is not None:
-            try:
-                self._render_hero_frame()
-            except Exception:
-                _note_error()
-                pass
         self._resume_animations()
 
     def _hero_tick(self):
         self._hero_anim_after = None
-        goo = getattr(self, "_goo", None)
-        if goo is None or self.closing:
+        if self.closing:
             return
         if not self._in_view("🏠 Dashboard"):
             return  # stopped; _resume_animations starts it again
         # Dozing: one 10 fps tick every 300 ms, so a third of the speed at ~3 fps (nobody's watching).
         dt = 1.0 if self._dozing else ANIM_DT
         try:
-            goo.step(dt)
-            self._render_hero_frame()
             if isinstance(self.hero_play_btn, GooButton):
                 self.hero_play_btn.step(dt=dt)
                 self.hero_play_btn.render()
@@ -107,10 +87,6 @@ class PlayBanner:
             pass  # one bad frame must never stop the animation for good
         # While the buddy dozes nobody is watching, so a third of the frame rate is plenty.
         self._hero_anim_after = self.after(self.HERO_FRAME_MS * (6 if self._dozing else 1), self._hero_tick)
-
-    def _render_hero_frame(self):
-        frame = self._goo.render()
-        _blit(self.hero_art, self._hero_img_item, frame, self._goo_cell // self._goo.res)
 
     def _draw_banner_text(self):
         canvas = self.hero_art

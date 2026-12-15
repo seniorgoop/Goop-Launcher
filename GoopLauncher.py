@@ -83,6 +83,7 @@ from goop_app.goo import (
 )
 from goop_app.system import lock_single_instance, new_group_kwargs, signal_group
 from goop_app.system import link_folder
+from goop_app.splash import LoadingSplash  # noqa: E402
 
 
 class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, PlayPage, Shaders, SetupPage, PlayBanner, PerformancePage, Troubleshoot, Metrics, ModsAndSaves, PortsPage, SettingsAndLog, Installing, Launching, Controller, BigScreen, Updates, WindowsPorts, PresentMon, ctk.CTk):
@@ -90,11 +91,11 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
         _install_goo_skin()
         _install_auto_scrollbars()
         super().__init__()
-        if sys.platform == "win32":
-            # Keep the window hidden while the pages are built. Otherwise Windows shows it
-            # half-drawn (white boxes, "Not Responding") until building is done.
-            tkinter.Tk.withdraw(self)
+        # Keep the window hidden while the pages are built and the games are found, so it never
+        # shows half-drawn or jumping around. A small goo loading window shows instead.
+        tkinter.Tk.withdraw(self)
         _resolve_fonts(self)
+        self._splash = LoadingSplash(self, next((p for p in _themed_logo_files() if p.endswith("_80.png")), None))
         _install_pixel_text()
         self._init_game_context()
 
@@ -201,11 +202,18 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
 
         # Build every page, timing each one so a slow start can be traced (see the log).
         self._startup_times = []
-        for build in (self.build_library_view, self.build_dashboard_view,
+        builds = (self.build_library_view, self.build_dashboard_view,
                       self.build_setup_view,  # also builds the Saves and Troubleshoot sections
                       self.build_performance_view, self.build_mods_view, self.build_port_view,
                       self.build_settings_view, lambda: self.on_preset_change(self.preset_var.get()),
-                      self._build_play_quick_settings):
+                      self._build_play_quick_settings)
+        # GTA VI's own pages build quietly: the status line keeps whatever it said last.
+        words = {"library_view": "Library", "setup_view": "Settings", "performance_view": "Performance",
+                 "mods_view": "Mods", "settings_view": "Settings"}
+        for number, build in enumerate(builds):
+            name = getattr(build, "__name__", "").replace("build_", "")
+            word = words.get(name)
+            self._splash.step(f"Setting up {word}…" if word else None, number / len(builds) * 0.7)
             started = time.perf_counter()
             build()
             self._startup_times.append((getattr(build, "__name__", "presets").replace("build_", "").strip("_"),
@@ -300,11 +308,30 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
             # Load and build the Ports page in the background now, so opening it later is instant
             # (fetching and building it on first open froze Goop for a moment).
             self.after(2500, self._prefetch_ports)
-        if sys.platform == "win32":
-            self.deiconify()  # everything is built: show the window
+        self._finish_loading()
         total = time.perf_counter() - _STARTED_AT
         slowest = ", ".join(f"{name} {sec:.1f}s" for name, sec in sorted(self._startup_times, key=lambda t: -t[1])[:3])
         self.log(f"🕒 Goop opened in {total:.1f}s (slowest: {slowest}).")
+
+    def _finish_loading(self):
+        """Pages are built: find the games now, then show the window once the Library has settled."""
+        self._splash.step("Finding your games…", 0.8)
+        self._sync_last_scan = time.time()  # this is the first sync, so the auto sync waits
+        done = []
+
+        def reveal():
+            if done:
+                return
+            done.append(True)
+            self._splash.step("Ready!", 1.0)
+            self.deiconify()
+            if getattr(self, "_saved_geometry", "") == "zoomed":
+                self._maximize_window()
+            # The Library redraws once more for the real window size: keep the splash up meanwhile.
+            self.after(450, self._splash.close)
+
+        self.find_store_games(quiet=True, on_done=lambda: self.after(150, reveal))
+        self.after(6000, reveal)  # a slow store never keeps Goop hidden for long
 
     def _prefetch_ports(self):
         if hasattr(self, "port_scroll") and self._portwatch_data is None and not self._portwatch_fetching:
@@ -782,7 +809,7 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
                 and getattr(self, "_window_active", True))
 
     def _resume_animations(self):
-        if getattr(self, "_goo", None) is not None and self._hero_anim_after is None and self._in_view("🏠 Dashboard"):
+        if getattr(self, "hero_art", None) is not None and self._hero_anim_after is None and self._in_view("🏠 Dashboard"):
             self._hero_anim_after = self.after(self.HERO_FRAME_MS, self._hero_tick)
         if getattr(self, "slime_ceiling", None) is not None and self._ceiling_after is None and self._ceiling_shown():
             self._ceiling_after = self.after(self.CEILING_FRAME_MS, self._ceiling_tick)
@@ -972,6 +999,8 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
     def switch_view(self, name, section=None):
         if name in self.SETUP_SECTION_ALIASES:
             name, section = "🧰 Setup", section or self.SETUP_SECTION_ALIASES[name]
+        if name == "🏠 Dashboard" and hasattr(self, "show_game_detail"):
+            return self.show_game_detail(self.GTA_ID)  # GTA VI has a normal game page now
         if (name in ("🏠 Dashboard", "🌐 Port Status") or (name == "🧰 Setup" and section in self.GTA_SETUP_KEYS)) \
                 and not self.is_gta_active():
             # Ports (and PortWatch) are only for GTA VI: these pages always bring GTA VI into focus.

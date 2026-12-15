@@ -890,6 +890,9 @@ class Metrics:
                         self._update_insights_panel()
             elif self._current_view == "🏠 Dashboard":
                 self._refresh_dashboard_hero()
+            elif (self._current_view == self.DETAIL_VIEW and getattr(self, "_detail_game_id", None) == self.GTA_ID
+                    and self._gta_running() != getattr(self, "_detail_running", None)):
+                self.show_game_detail(self.GTA_ID)  # GTA VI started or stopped: Play/Stop and its status
             if getattr(self, "_window_active", True):
                 self._refresh_status_bar()
         except Exception as exc:
