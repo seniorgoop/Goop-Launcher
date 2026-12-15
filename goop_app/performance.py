@@ -9,7 +9,6 @@ import shutil
 import statistics
 import subprocess
 import time
-from datetime import datetime
 import tkinter
 from goop_app.metrics import Metrics
 from tkinter import messagebox, Canvas
@@ -106,12 +105,7 @@ class PerformancePage:
         self.perf_label_btn = ctk.CTkButton(head, text="Label", width=64, height=28, fg_color="transparent", hover_color=HOVER_BG,
                                             border_width=1, border_color=CARD_BORDER, text_color=TEXT_FAINT, font=(UI_FONT, 12),
                                             command=self.label_history_session)
-        self.perf_label_btn.grid(row=0, column=4, sticky="e", padx=(8, 0))
-        # A short text about this session, for asking for help or reporting a bug.
-        self.perf_copy_btn = ctk.CTkButton(head, text="Copy", width=64, height=28, fg_color="transparent", hover_color=HOVER_BG,
-                                           border_width=1, border_color=CARD_BORDER, text_color=TEXT_FAINT, font=(UI_FONT, 12),
-                                           command=self.copy_session_summary)
-        self.perf_copy_btn.grid(row=0, column=3, sticky="e", padx=(14, 0))
+        self.perf_label_btn.grid(row=0, column=4, sticky="e", padx=(14, 0))
         # What changed since the session before: why one ran better or worse than the other.
         self.perf_changes = ctk.CTkLabel(head, text="", anchor="w", justify="left", text_color=TEXT_MUTED, font=(UI_FONT, 13))
         self.perf_changes.grid(row=2, column=0, columnspan=6, sticky="w", pady=(2, 0))
@@ -781,47 +775,6 @@ class PerformancePage:
         "rough": ("Ugh. {avg} FPS. My goo hurts.", "That was rough. {avg} FPS. >:(", "{avg} FPS? Really? >:("),
         "none": ("No FPS numbers for this one. Play a bit longer and I'll grade it.",),
     }
-
-    def _session_summary_text(self, view):
-        """A few plain lines about one session: when, FPS, port, settings and PC."""
-        summary = view["summary"]
-        session = summary.get("session") if isinstance(summary.get("session"), dict) else {}
-        launch = session.get("launch_configuration") if isinstance(session.get("launch_configuration"), dict) else {}
-        pc = session.get("hardware_identity") or summary.get("hardware_identity") or {}
-        num = self._safe_number
-        joined = lambda parts: " · ".join(str(part) for part in parts if part)
-        try:
-            when = datetime.fromisoformat(str(summary.get("started_at"))).strftime("%b %d, %Y at %H:%M")
-        except ValueError:
-            when = summary.get("started_at")
-        avg, low = view["avg"], num(summary.get("one_percent_low_fps"))
-        hitches = view["hitches"]
-        vram, ram = num(pc.get("gpu_vram_bytes")), num(pc.get("system_ram_bytes"))
-        mode = launch.get("launch_mode")
-        title = "GTA VI session" if self._session_game(summary) == "gta" else f"{summary.get('port') or 'Game'} session"
-        lines = [
-            (title, joined((when, self._short_duration(view["duration"]) if view["duration"] else None))),
-            ("FPS", joined((f"avg {avg:.0f}" if avg is not None else None, f"1% low {low:.0f}" if low is not None else None,
-                            f"{hitches} stutter{'' if hitches == 1 else 's'}" if view["fps"] else None))),
-            ("Port", " ".join(str(part) for part in (session.get("port"), session.get("port_version")) if part)
-                     if title == "GTA VI session" else None),
-            ("Settings", joined((launch.get("console"), launch.get("resolution"), launch.get("graphics_preset"),
-                                 f"Launch: {mode}" + (f" ({launch.get('proton')})" if mode == "UMU / Proton" and launch.get("proton") else "")
-                                 if mode else None))),
-            ("PC", joined((f"{pc.get('gpu_model')}" + (f" ({vram / 1024 ** 3:.0f} GB)" if vram else "") if pc.get("gpu_model") else None,
-                           pc.get("cpu_model"), f"{ram / 1024 ** 3:.0f} GB RAM" if ram else None, pc.get("os_name")))),
-        ]
-        text = [f"{name} · {value}" if name == title else f"{name}: {value}" for name, value in lines if value]
-        return "\n".join(text + ["Made with Goop Launcher"])
-
-    def copy_session_summary(self):
-        view = getattr(self, "_perf_view", None)
-        if not view:
-            return
-        self.clipboard_clear()
-        self.clipboard_append(self._session_summary_text(view))
-        self.perf_copy_btn.configure(text="Copied")
-        self.after(1500, lambda: self.perf_copy_btn.configure(text="Copy"))
 
     def _perf_compare_line(self, view):
         """After a settings change: how the FPS moved against the session before, in one short sentence."""

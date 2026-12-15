@@ -96,6 +96,128 @@ def _apply_goop_theme():
             theme[widget]["corner_radius"] = {"CTkButton": 16, "CTkCheckBox": 7}.get(widget, 12)
 
 
+def _open_dropdown_over_button(self):
+    """Open a drop-down list right under the button, as wide as it and with the same rounded look,
+    listing every choice but the one already picked. A second click on the button closes it."""
+    # If the panel is already open, close it and toggle off
+    if getattr(self, "_goop_drop", None) and self._goop_drop.winfo_exists():
+        self._goop_drop_close()
+        return
+
+    # Determine values to show
+    values = [v for v in self._values if v != self._current_value]
+    if not values:
+        return
+
+    # Create the dropdown Toplevel
+    top = ctk.CTkToplevel(self)
+    top.withdraw()
+    top.overrideredirect(True)
+    # The window's own corners show behind the rounded frame: give them the page's color.
+    top.configure(fg_color=self._apply_appearance_mode(self._bg_color))
+    root = self.winfo_toplevel()
+    binds = []
+    self._goop_drop = top
+
+    # Frame inside the Toplevel
+    frame = ctk.CTkFrame(
+        top,
+        fg_color=CARD_BG,
+        border_width=1,
+        border_color=BORDER_COLOR,
+        corner_radius=8,
+    )
+    frame.pack(fill="both", expand=True)
+
+    # Helper to close the dropdown safely
+    def close():
+        nonlocal top
+        if top and top.winfo_exists():
+            top.destroy()
+            self._goop_drop = None
+            # Unbind root handlers
+            for seq, funcid in binds:
+                try:
+                    root.unbind(seq, funcid)
+                except Exception:
+                    pass
+            binds.clear()
+            top = None
+        self._goop_drop = None
+
+    self._goop_drop_close = close
+
+    # Create buttons for each value
+    for i, v in enumerate(values):
+        first = i == 0
+        last = i == len(values) - 1
+        btn = ctk.CTkButton(
+            frame,
+            text=v,
+            anchor="w",
+            height=30,
+            corner_radius=6,
+            fg_color="transparent",
+            hover_color=HOVER_BG,
+            text_color=TEXT,
+            font=self._font,
+            command=lambda val=v: (close(), self._dropdown_callback(val)),
+        )
+        btn.pack(fill="x", padx=4, pady=(4 if first else 0, 4 if last else 0))
+
+    # Bind root events to close when the main window moves or is clicked
+    def focus_left():
+        try:
+            if root.focus_get() is None:  # Goop is no longer the active window
+                close()
+        except Exception:  # focus_get fails on some popup widgets
+            pass
+
+    def bind_root():
+        # After the click that opened the list, or that same click would close it again.
+        # The list never takes the focus itself (the window manager hands it straight back
+        # to Goop's window), so everything that closes it is watched on Goop's window.
+        if top is None:
+            return
+        for seq, handler in (
+            ("<Configure>", lambda e: close() if e.widget is root else None),  # window moved or resized
+            ("<Button-1>", lambda e: close()),
+            ("<Escape>", lambda e: close()),
+            ("<MouseWheel>", lambda e: close()),  # the page scrolls away under the list
+            ("<Button-4>", lambda e: close()),
+            ("<Button-5>", lambda e: close()),
+            ("<FocusOut>", lambda e: root.after(100, focus_left) if e.widget is root else None),
+        ):
+            binds.append((seq, root.bind(seq, handler, add="+")))
+
+    self.after_idle(bind_root)
+    # Goop scrolls the page wherever the wheel turns, so a scroll over the list closes it too.
+    for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        top.bind(seq, lambda e: close(), add="+")
+
+    # Position the dropdown
+    w = self.winfo_width()
+    top.update_idletasks()
+    h = top.winfo_reqheight()
+    x = self.winfo_rootx()
+    y = self.winfo_rooty() + self.winfo_height() + 2
+    if y + h > top.winfo_screenheight():
+        y = self.winfo_rooty() - h - 2
+
+    import tkinter as tk
+    tk.Wm.wm_geometry(top, f"{w}x{h}+{x}+{y}")
+
+    # Show the dropdown
+    top.deiconify()
+    top.lift()
+
+    # Reset click flag
+    self._close_on_next_click = False
+
+
+ctk.CTkOptionMenu._open_dropdown_menu = _open_dropdown_over_button
+
+
 def _resolve_fonts(root):
     """Pick the first installed UI and monospace fonts (Tk silently falls back to
     an old-looking default when a family such as "Inter" is missing)."""

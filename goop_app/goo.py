@@ -317,7 +317,8 @@ def _goo_skin_paint(widget, fill, border_color=None, border_width=0):
 _goo_cels = {}
 
 
-def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=None, drips=True, cell=GOO_SKIN_CELL, seed=0):
+def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=None, drips=True, cell=GOO_SKIN_CELL, seed=0,
+                  text_h=0):
     """A button as a blob of slime, like the Play button: a lumpy pill with little
     drips along its underside. sag lets the drips hang lower, swell (hover) puffs the
     body out to the widget's edges, squash (click) flattens it."""
@@ -338,6 +339,12 @@ def _goo_pill_pil(width, height, fill, bg, sag, swell=1.0, squash=0.0, outline=N
         inset_x = 2.0 + 0.8 * (1 - swell)
         inset_y = 2.0 + 0.5 * (1 - swell) + 0.5 * squash
         body_bottom = rows - 2.0 - 0.5 * (1 - swell)
+        if text_h:
+            # The text's box is painted over the pill: on a short button it would cover the
+            # middle of the outline, so the outline moves out toward the edges to clear it.
+            room = max(1.5, (height - text_h) / 2 / cell)  # closer and the outline leaves the widget
+            inset_y = min(inset_y, room)
+            body_bottom = max(body_bottom, rows - room)
     # Center the body on the pixel grid so its top and bottom round off the same way.
     body_bottom = round(inset_y + body_bottom) - inset_y
     draw.rounded_rectangle((inset_x * ss, inset_y * ss, (cols - inset_x) * ss, body_bottom * ss),
@@ -417,8 +424,11 @@ def _goo_paint_pill(w):
     sag, swell, squash = q(getattr(w, "_goo_sag", 0.0)), q(getattr(w, "_goo_swell", 0.0)), q(getattr(w, "_goo_squash", 0.0))
     # Each button drips its own way, and a little differently every hover (see _goo_animate_pill).
     seed = zlib.crc32(str(getattr(w, "_text", "")).encode()) + getattr(w, "_goo_variant", 0) if drips else 0
-    _goo_place(canvas, _goo_cached(("pill", width, height, fill, outline, bg, sag, swell, squash, drips, seed),
-                                   lambda: _goo_pill_pil(width, height, fill, bg, sag, swell, squash, outline, drips, seed=seed)))
+    label = getattr(w, "_text_label", None)
+    text_h = label.winfo_reqheight() if label is not None and label.winfo_manager() and not drips else 0
+    _goo_place(canvas, _goo_cached(("pill", width, height, fill, outline, bg, sag, swell, squash, drips, seed, text_h),
+                                   lambda: _goo_pill_pil(width, height, fill, bg, sag, swell, squash, outline, drips,
+                                                         seed=seed, text_h=text_h)))
     return True
 
 

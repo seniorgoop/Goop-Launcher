@@ -120,16 +120,6 @@ class TestSecondFeatureRound(unittest.TestCase):
         self.assertEqual([SetupPage._preset_for_vram(v) for v in (None, 4 * gib, 8 * gib, 16 * gib)],
                          [None, "Performance", "Balanced", "Quality"])
 
-    def test_copied_session_text(self):
-        page = PerformancePage.__new__(PerformancePage)
-        page._safe_number = Metrics._safe_number
-        page._short_duration = lambda seconds: "5m"
-        summary = {"started_at": "2026-12-10T02:54:00", "one_percent_low_fps": 20.4, "session": None,
-                   "hardware_identity": {"gpu_model": "Radeon RX 6800", "gpu_vram_bytes": 16 * 1024 ** 3}}
-        text = page._session_summary_text({"summary": summary, "avg": 35.2, "hitches": 2, "duration": 300, "fps": [(0, 35)]})
-        self.assertEqual(text.splitlines(), ["GTA VI session · Dec 10, 2026 at 02:54 · 5m", "FPS: avg 35 · 1% low 20 · 2 stutters",
-                                             "PC: Radeon RX 6800 (16 GB)", "Made with Goop Launcher"])
-
 
 class TestPercentileNearestRank(unittest.TestCase):
     """Test Metrics._percentile_nearest_rank with sorted and unsorted inputs."""
