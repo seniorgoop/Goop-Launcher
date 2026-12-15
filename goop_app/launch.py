@@ -90,10 +90,10 @@ class Launching:
             self.log("⚠️ Something else is running (or the game already is). Stop it before launching again.")
             return
         if not game_dir or not os.path.isdir(game_dir):
-            self.log("❌ GTA VI wasn't found. Open Settings → Game and click Find automatically.")
+            self.log("❌ GTA VI wasn't found. Open GTA VI settings → Game and click Find automatically.")
             return
         if not game_exe:
-            self.log("❌ Choose the game executable (game_scarlett_master.exe) under Settings → Game.")
+            self.log("❌ Choose the game executable (game_scarlett_master.exe) under GTA VI settings → Game.")
             return
         if not os.path.isfile(game_exe):
             self.log(f"❌ The selected game executable no longer exists: {game_exe}")
@@ -127,7 +127,7 @@ class Launching:
                 self.launch_file_entry.delete(0, "end")
                 self.launch_file_entry.insert(0, runner_file)
         if not runner_file:
-            self.log("❌ The port isn't set up yet. Open Settings → Port and click its setup button.")
+            self.log("❌ The port isn't set up yet. Open GTA VI settings → Port and click its setup button.")
             return
         if not os.path.isabs(runner_file) and runner_dir:
             candidate = os.path.join(runner_dir, runner_file)
@@ -145,7 +145,7 @@ class Launching:
             raw_args = shlex.split(args_text)
         except ValueError as exc:
             problem = "a quote (\" or ') has no closing quote" if "quotation" in str(exc) else str(exc)
-            self.log(f"❌ The port's Arguments can't be read: {problem}. Fix them in Settings → Port, "
+            self.log(f"❌ The port's Arguments can't be read: {problem}. Fix them in GTA VI settings → Port, "
                      "or clear the box and run the port setup again to fill it in.")
             return
 
@@ -283,7 +283,7 @@ class Launching:
             command = [sys.executable, runner_file, *args]
         elif launch_mode == "Native":
             if extension == ".exe" and not IS_WINDOWS:
-                self.log("❌ A Windows .exe can't run directly on Linux. Set Launch method to UMU / Proton or Wine (Settings → Launch).")
+                self.log("❌ A Windows .exe can't run directly on Linux. Set Launch method to UMU / Proton or Wine (GTA VI settings → Launch).")
                 return
             if not os.access(runner_file, os.X_OK):
                 self.log(f"❌ {runner_file} is not executable. Try: chmod +x {shlex.quote(runner_file)}")

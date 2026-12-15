@@ -1014,9 +1014,8 @@ class LibraryPage:
             port_update = getattr(self, "_port_update", None)
             if port_update:
                 add_secondary(f"⬆ Update {port_update['port']}", self._play_port_update)
-            add_secondary("Port settings", lambda: self.switch_view("🧰 Setup", section="port"))
             add_secondary("Port status", lambda: self.switch_view("🌐 Port Status"))
-        add_secondary("Game settings", lambda: self.switch_view("🧰 Setup", section="game"))
+        add_secondary("Settings", lambda: self.switch_view(self.GTA_SETTINGS_VIEW))
         if IS_LINUX and self.gta_launch != "Steam":
             add_secondary("Shaders", self._play_shaders)
         add_secondary("Mods", lambda: self._detail_open(self.GTA_ID, "🧩 Mods"))

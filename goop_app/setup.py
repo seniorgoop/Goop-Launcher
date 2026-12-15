@@ -35,7 +35,6 @@ from goop_app.common import (
     TEXT_MUTED,
     UI_FONT,
     WARNING,
-    _blend,
     _natural_key,
     _pixel_font,
     _rgb,
@@ -78,6 +77,8 @@ class SetupPage:
         for key, group_name, title, caption in self.SETUP_SECTIONS:
             if key == "shaders" and IS_WINDOWS:
                 continue  # Goop's shader tools are for Linux (Mesa / DXVK / Fossilize)
+            if group_name == "GTA VI":
+                continue  # GTA VI's own settings live on its own page (GTA VI settings)
             if group is not None and group_name != group:
                 sep = ctk.CTkFrame(rail, height=2, width=28, corner_radius=1, fg_color=BORDER_COLOR)
                 sep.grid(row=row, column=0, pady=8)
@@ -95,28 +96,19 @@ class SetupPage:
         host.grid_rowconfigure(1, weight=1)
         host.grid_columnconfigure(0, weight=1)
 
-        # First-run welcome (hidden once setup is finished; see _apply_setup_mode).
-        welcome = ctk.CTkFrame(host, fg_color=CARD_BG, corner_radius=22, border_width=1, border_color=_blend(CARD_BORDER, ACCENT, 0.45))
-        welcome.grid(row=0, column=0, sticky="ew", padx=(0, 17), pady=(0, 16))
-        welcome.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(welcome, text="Welcome to Goop", text_color=TEXT, anchor="w",
-                     font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold")).grid(row=0, column=0, sticky="w", padx=18, pady=(14, 0))
-        ctk.CTkLabel(welcome, text=f"Goop has already looked for GTA VI and a {OS_NAME} port. When Game and Port both show a green dot, you're ready to play.",
-                     text_color=TEXT_MUTED, anchor="w", justify="left", wraplength=560, font=(UI_FONT, 12)).grid(row=1, column=0, sticky="w", padx=18, pady=(0, 14))
-        self.finish_setup_btn = ctk.CTkButton(welcome, text="Skip for now", width=150, height=40, fg_color=SURFACE_2, text_color=TEXT,
-                                              hover_color=HOVER_BG, font=(UI_FONT, 13, "bold"), command=self._finish_setup)
-        self.finish_setup_btn.grid(row=0, column=1, rowspan=2, padx=18)
-        self.setup_welcome = welcome
         # One scroll area shared by every section (each CTkScrollableFrame builds its
         # own canvas and scrollbar, which made this page slow to create).
         self.setup_scroll = ctk.CTkScrollableFrame(host, fg_color="transparent", corner_radius=0)
         self.setup_scroll.grid(row=1, column=0, sticky="nsew")
         self.setup_scroll.grid_columnconfigure(0, weight=1)
         for key, _group, _title, _caption in self.SETUP_SECTIONS:
+            if key in self.GTA_SETUP_KEYS:
+                continue  # built by _build_gta_settings_view
             section = ctk.CTkFrame(self.setup_scroll, fg_color="transparent", corner_radius=0)
             section.grid_columnconfigure(0, weight=1)
             self.setup_sections[key] = section
 
+        self._build_gta_settings_view()
         self._build_setup_game(self.setup_sections["game"])
         self._build_setup_port(self.setup_sections["port"])
         shaders = self.setup_sections["shaders"]
@@ -126,13 +118,153 @@ class SetupPage:
         self._build_setup_folders(self.setup_sections["folders"])
         self._build_setup_update(self.setup_sections["update"])
         self.build_compatibility_view(self.setup_sections["troubleshoot"])
-        self.show_setup_section("game" if not self.setup_complete else "playing")
-        self._fit_setup_rail_to_game()
+        self.show_setup_section("playing")
+        self.show_gta_section("game" if not self.setup_complete else "port")
 
-    FOLDER_LABELS = ("Game", "Port", "Game saves", "Save backups", "Mods", "Wine prefix",
+    def _build_gta_settings_view(self):
+        """Build GTA settings view."""
+        view = ctk.CTkFrame(self.content_area, fg_color="transparent", corner_radius=0)
+        self.views[self.GTA_SETTINGS_VIEW] = view
+        view.grid_columnconfigure(0, weight=1)
+        view.grid_rowconfigure(2, weight=1)
+
+        # Row 0: top bar
+        top = ctk.CTkFrame(view, fg_color="transparent", corner_radius=0)
+        top.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        top.grid_columnconfigure(1, weight=1)
+
+        back_btn = ctk.CTkButton(
+            top,
+            text="‹  GTA VI",
+            fg_color="transparent",
+            text_color=TEXT_MUTED,
+            hover_color=HOVER_BG,
+            width=100,
+            height=30,
+            anchor="w",
+            command=lambda: self.show_game_detail(self.GTA_ID),
+        )
+        back_btn.grid(row=0, column=0, sticky="w")
+
+        title_lbl = ctk.CTkLabel(
+            top,
+            text="GTA VI settings",
+            text_color=TEXT,
+            anchor="w",
+            font=ctk.CTkFont(family=UI_FONT, size=24, weight="bold"),
+        )
+        title_lbl.grid(row=0, column=1, sticky="w", padx=(12, 0))
+
+        # Build tab titles and mapping
+        tab_titles = []
+        title_to_key = {}
+        self._gta_tab_titles = {}
+        for key, _, title, _ in self.SETUP_SECTIONS:
+            if key in self.GTA_SETUP_KEYS:
+                tab_titles.append(title)
+                title_to_key[title] = key
+                self._gta_tab_titles[key] = title
+
+        self.gta_tabs = ctk.CTkSegmentedButton(
+            top,
+            values=tab_titles,
+            font=(UI_FONT, 13, "bold"),
+            height=36,
+            selected_color=ACCENT,
+            selected_hover_color=ACCENT_HOVER,
+            text_color=TEXT,
+            command=lambda title, t2k=title_to_key: self.show_gta_section(t2k[title]),
+        )
+        self.gta_tabs.grid(row=0, column=2, sticky="e")
+
+        # Row 1: welcome card
+        card = ctk.CTkFrame(
+            view,
+            fg_color=CARD_BG,
+            corner_radius=22,
+            border_width=1,
+            border_color=SURFACE_2,
+        )
+        card.grid(row=1, column=0, sticky="ew", padx=(0, 17), pady=(0, 16))
+        card.grid_columnconfigure(0, weight=1)
+        self.setup_welcome = card
+
+        header_lbl = ctk.CTkLabel(
+            card,
+            text="Set up GTA VI",
+            text_color=TEXT,
+            anchor="w",
+            font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold"),
+        )
+        header_lbl.grid(row=0, column=0, padx=18, pady=(14, 0), sticky="w")
+
+        body_lbl = ctk.CTkLabel(
+            card,
+            text="Goop has already looked for GTA VI and a port. When Game and Port are both ready, you can play.",
+            text_color=TEXT_MUTED,
+            anchor="w",
+            justify="left",
+            wraplength=560,
+            font=(UI_FONT, 12),
+        )
+        body_lbl.grid(row=1, column=0, padx=18, pady=(0, 14), sticky="w")
+
+        self.finish_setup_btn = ctk.CTkButton(
+            card,
+            text="Skip for now",
+            width=150,
+            height=40,
+            fg_color=SURFACE_2,
+            text_color=TEXT,
+            hover_color=HOVER_BG,
+            font=(UI_FONT, 13, "bold"),
+            command=self._finish_setup,
+        )
+        self.finish_setup_btn.grid(row=0, column=1, rowspan=2, padx=18, sticky="e")
+
+        # Row 2: scrollable sections
+        self.gta_scroll = ctk.CTkScrollableFrame(
+            view,
+            fg_color="transparent",
+            corner_radius=0,
+        )
+        self.gta_scroll.grid(row=2, column=0, sticky="nsew")
+        self.gta_scroll.grid_columnconfigure(0, weight=1)
+
+        for key in self.GTA_SETUP_KEYS:
+            section = ctk.CTkFrame(self.gta_scroll, fg_color="transparent", corner_radius=0)
+            section.grid_columnconfigure(0, weight=1)
+            self.setup_sections[key] = section
+
+        self._gta_section = None
+
+    def show_gta_section(self, key):
+        """Show GTA section."""
+        if key not in self.GTA_SETUP_KEYS:
+            key = "game"
+        changed = key != self._gta_section
+        self._gta_section = key
+
+        for k in self.GTA_SETUP_KEYS:
+            section = self.setup_sections[k]
+            if k == key:
+                section.grid(row=0, column=0, sticky="nsew")
+            else:
+                section.grid_forget()
+
+        self.gta_tabs.set(self._gta_tab_titles[key])
+
+        if changed:
+            try:
+                self.gta_scroll._parent_canvas.yview_moveto(0)
+            except Exception:
+                _note_error()
+        return key
+
+    FOLDER_LABELS = ("GTA VI", "GTA VI port", "Game saves", "Save backups", "Mods", "GTA VI prefix",
                      "Shader cache", "Play sessions", "Logs", "Goop")
     if IS_WINDOWS:  # Wine prefixes and the shader cache are Linux things
-        FOLDER_LABELS = tuple(label for label in FOLDER_LABELS if label not in ("Wine prefix", "Shader cache"))
+        FOLDER_LABELS = tuple(label for label in FOLDER_LABELS if label not in ("GTA VI prefix", "Shader cache"))
 
     def _folder_targets(self):
         """(label, path) for every folder worth opening; paths come from current settings."""
@@ -141,12 +273,12 @@ class SetupPage:
             return os.path.abspath(os.path.expanduser(raw)) if raw else ""
         mods, _problem = self._mods_dirs()
         return tuple(target for target in (  # Same order as FOLDER_LABELS.
-            ("Game", entry_path(self.game_folder_entry)),
-            ("Port", entry_path(self.path_entry)),
+            ("GTA VI", entry_path(self.game_folder_entry)),
+            ("GTA VI port", entry_path(self.path_entry)),
             ("Game saves", self._save_dir() or ""),
             ("Save backups", self.SAVE_BACKUP_DIR),
             ("Mods", mods or entry_path(self.mods_path_entry)),
-            ("Wine prefix", entry_path(self.wineprefix_entry)),
+            ("GTA VI prefix", entry_path(self.wineprefix_entry)),
             ("Shader cache", self.SHADER_ROOT),
             ("Play sessions", self._benchmark_history_directory()),
             ("Logs", LOG_DIR),
@@ -366,25 +498,9 @@ class SetupPage:
         if self._setup_tip is not None:
             self._setup_tip.place_forget()
 
-    def _fit_setup_rail_to_game(self):
-        """GTA VI's Game, Port and Launch only show in the Settings rail while GTA VI is the picked game."""
-        if not getattr(self, "setup_nav", None):
-            return
-        show = self.is_gta_active()
-        for key, group_name, _title, _caption in self.SETUP_SECTIONS:
-            if group_name == "GTA VI" and key in self.setup_nav:
-                self.setup_nav[key]["frame"].grid() if show else self.setup_nav[key]["frame"].grid_remove()
-        sep = self.setup_rail_seps.get("GTA VI")
-        if sep is not None:
-            sep.grid() if show else sep.grid_remove()
-        if not show and self._setup_section in self.GTA_SETUP_KEYS:
-            self.show_setup_section("playing")
-
     def show_setup_section(self, key):
-        if key not in self.setup_sections:
-            key = "game"
-        if key in self.GTA_SETUP_KEYS and not self.is_gta_active():
-            key = "playing"  # GTA VI's sections only show while GTA VI is the picked game
+        if key not in self.setup_sections or key in self.GTA_SETUP_KEYS:
+            key = "playing"  # GTA VI's sections are on the GTA VI settings page (show_gta_section)
         changed = key != self._setup_section
         self._setup_section = key
         if changed:
@@ -420,28 +536,21 @@ class SetupPage:
 
     def _set_setup_state(self, key, state):
         """Colour a rail status dot: ok, warn, bad or None (no dot)."""
-        if self._setup_states.get(key) == state or key not in getattr(self, "setup_nav", {}):
+        if self._setup_states.get(key) == state:
             return
         self._setup_states[key] = state
-        color = self.SETUP_DOT_COLORS.get(state)
-        self.setup_nav[key]["dot"].configure(text="●" if color else "", fg=color or TEXT_FAINT)
+        if key in getattr(self, "setup_nav", {}):
+            color = self.SETUP_DOT_COLORS.get(state)
+            self.setup_nav[key]["dot"].configure(text="●" if color else "", fg=color or TEXT_FAINT)
         essentials_ok = self._setup_states.get("game") == "ok" and self._setup_states.get("port") == "ok"
         if hasattr(self, "finish_setup_btn"):
             self.finish_setup_btn.configure(
                 text="Start playing  →" if essentials_ok else "Skip for now",
                 fg_color=ACCENT if essentials_ok else SURFACE_2, hover_color=ACCENT_HOVER if essentials_ok else HOVER_BG,
                 text_color=BLACK if essentials_ok else TEXT)
-        setup_btn = self.nav_buttons.get("🧰 Setup")
-        if setup_btn is not None:
-            setup_btn.configure(border_color=CARD_BORDER if essentials_ok else _blend(CARD_BORDER, WARNING, 0.6))
 
     def _apply_setup_mode(self):
-        """First run: the button says Setup and the welcome card shows. Afterwards it's Settings."""
-        if "🧰 Setup" in self.nav_buttons:
-            self.nav_buttons["🧰 Setup"].configure(text="Settings" if self.setup_complete else "Setup")
-        else:
-            self.topbar.set_label("🧰 Setup", "Settings" if self.setup_complete else "Setup")
-        self._update_graphics_preset_hint()  # its hint names this tab
+        """Until GTA VI's setup is finished (or skipped), its settings page shows a welcome card."""
         if self.setup_complete:
             self.setup_welcome.grid_remove()
         else:
@@ -473,7 +582,7 @@ class SetupPage:
                     self.graphics_preset_var.set(preset)
                     self._update_graphics_preset_hint()
                 self.log(f"🎨 Picked the {preset} graphics preset for your graphics card ({vram / 1024 ** 3:.0f} GB of video memory). "
-                         "You can change it under Settings → Launch.")
+                         "You can change it under GTA VI settings → Launch.")
             self._ui_call(apply)
         threading.Thread(target=worker, daemon=True).start()
 
@@ -757,7 +866,7 @@ class SetupPage:
                         text=f"⚠️ Couldn't find GTA VI automatically{reason}. Click Browse and pick your GTA VI folder.",
                         text_color=WARNING,
                     )
-                    self.log(f"ℹ️ GTA VI wasn't found automatically{reason}. Open Settings → Game and click Browse to choose it.")
+                    self.log(f"ℹ️ GTA VI wasn't found automatically{reason}. Open GTA VI settings → Game and click Browse to choose it.")
                 self._refresh_dashboard_hero()
             self._ui_call(done)
         threading.Thread(target=worker, daemon=True).start()
@@ -856,10 +965,10 @@ class SetupPage:
             return
         if getattr(self, "_graphics_presets_supported", True):
             about = GRAPHICS_PRESETS.get(self.graphics_preset_var.get(), {}).get("about", "")
-            text = f"{about} Used from the next launch. Lines under Settings → Advanced → Environment variables still win."
+            text = f"{about} Used from the next launch. Lines under GTA VI settings → Advanced → Environment variables still win."
         else:
             text = "This port doesn't support Goop's graphics presets yet. Change its graphics in the game instead."
-        self.graphics_preset_hint.configure(text=self._tab_named(text))
+        self.graphics_preset_hint.configure(text=text)
 
     @staticmethod
     def _graphics_env_for_port(prefix, preset_name, resolution_label):

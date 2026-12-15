@@ -565,7 +565,7 @@ RESOLUTION_LABELS = {"1280x720": "720p", "1920x1080": "1080p", "2560x1440": "144
 
 # Goop's own graphics presets. At launch Goop turns the chosen preset (plus the Resolution
 # setting) into whatever the port understands; for LarpCity that's its LARP_ variables.
-# Anything set under Settings → Advanced → Environment variables still wins.
+# Anything set under GTA VI settings → Advanced → Environment variables still wins.
 GRAPHICS_PRESETS = {
     "Quality": {"upscaler": "fsr", "scale": "quality", "fps": 60, "about": "FSR upscaling with the sharpest picture."},
     "Balanced": {"upscaler": "fsr", "scale": "balanced", "fps": 60, "about": "FSR upscaling with a good mix of looks and speed."},
@@ -722,7 +722,7 @@ COMPATIBILITY_KNOWLEDGE = [
         "severity": "Error",
         "details": "The launch script needs the UMU launcher (umu-run), but it is not on PATH.",
         "actions": [
-            "Install UMU (umu-launcher) from your distribution or the upstream project, then click Check dependencies in Settings → Advanced.",
+            "Install UMU (umu-launcher) from your distribution or the upstream project, then click Check dependencies in GTA VI settings → Advanced.",
             "If it is installed in ~/.local/bin, restart Goop so that folder is on PATH.",
         ],
     },

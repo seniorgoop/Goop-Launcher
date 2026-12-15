@@ -1001,24 +1001,27 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
             name, section = "🧰 Setup", section or self.SETUP_SECTION_ALIASES[name]
         if name == "🏠 Dashboard" and hasattr(self, "show_game_detail"):
             return self.show_game_detail(self.GTA_ID)  # GTA VI has a normal game page now
-        if (name in ("🏠 Dashboard", "🌐 Port Status") or (name == "🧰 Setup" and section in self.GTA_SETUP_KEYS)) \
-                and not self.is_gta_active():
+        if name == "🧰 Setup" and section in self.GTA_SETUP_KEYS:
+            name = self.GTA_SETTINGS_VIEW  # GTA VI's own settings have their own page
+        if name in ("🏠 Dashboard", "🌐 Port Status", self.GTA_SETTINGS_VIEW) and not self.is_gta_active():
             # Ports (and PortWatch) are only for GTA VI: these pages always bring GTA VI into focus.
             self.switch_active_game(self.GTA_ID)
         if name == "🏠 Dashboard" and getattr(self, "port_status_link", None) is not None:
             # Ports don't matter when GTA VI starts through Steam.
             self.port_status_link.grid_remove() if self.gta_launch == "Steam" else self.port_status_link.grid()
         if name == "🧰 Setup" and hasattr(self, "setup_sections"):
-            self.show_setup_section(section or self._setup_section or ("game" if not self.setup_complete else "playing"))
+            self.show_setup_section(section or self._setup_section or "playing")
+        if name == self.GTA_SETTINGS_VIEW and hasattr(self, "gta_scroll"):
+            self.show_gta_section(section or self._gta_section or "game")
         for btn_name, btn in self.nav_buttons.items():
             # Active tab: raised pill with bright text (Epic-style); others stay flat.
-            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == (self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard") else "🧩 Mods" if name == self.TS_VIEW else name) else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
+            btn.configure(fg_color=SURFACE_2, text_color=TEXT) if btn_name == (self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard", self.GTA_SETTINGS_VIEW) else "🧩 Mods" if name == self.TS_VIEW else name) else btn.configure(fg_color="transparent", text_color=TEXT_MUTED)
         for view_name, frame in self.views.items():
             frame.grid(row=0, column=0, sticky="nsew") if view_name == name else frame.grid_forget()
         self._current_view = name
         self._glide_nav_marker()
         if self._slime_topbar:
-            self.topbar.set_active(self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard") else "🧩 Mods" if name == self.TS_VIEW else name)
+            self.topbar.set_active(self.LIBRARY_VIEW if name in (self.DETAIL_VIEW, "🏠 Dashboard", self.GTA_SETTINGS_VIEW) else "🧩 Mods" if name == self.TS_VIEW else name)
         elif getattr(self, "slime_ceiling", None) is not None:
             # Play has its own slime banner, so the ceiling steps aside there.
             if name == "🏠 Dashboard":
@@ -1042,7 +1045,7 @@ class GoopLauncher(LibraryPage, StorePage, ThunderPage, NexusPage, GameContext, 
                 self._pal_spot.place_forget()
             self._place_pal_bubble()
         self._resume_animations()
-        if name in ("🧰 Setup", "🏠 Dashboard") and hasattr(self, "shader_stats") \
+        if name in ("🧰 Setup", "🏠 Dashboard", self.GTA_SETTINGS_VIEW) and hasattr(self, "shader_stats") \
                 and time.monotonic() - getattr(self, "_shader_measured_at", -1e9) > 120:
             # Measuring walks the whole shader cache (often 10k+ files), so tab switches reuse
             # a recent result; precompiling, clearing and playing refresh it directly.

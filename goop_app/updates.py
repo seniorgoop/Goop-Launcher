@@ -73,7 +73,7 @@ class Updates:
         number = lambda text: tuple(int(part) for part in re.findall(r"\d+", text))
         if tag and number(tag) and number(installed) and number(tag) > number(installed):  # never offer an older one
             self._port_update = {"port": "LarpCity", "version": tag, "kind": "release"}
-            self.log(f"⬆️ LarpCity {tag} is out (you have {installed}). Update it from Next up on the GTA VI page.")
+            self.log(f"⬆️ LarpCity {tag} is out (you have {installed}). Update it from the GTA VI page in your Library.")
 
     def _check_git_port_update(self, choice, folder):
         try:
@@ -88,7 +88,7 @@ class Updates:
         newest = remote.stdout.split()[0] if remote.returncode == 0 and remote.stdout.split() else ""
         if local.returncode == 0 and newest and newest != local.stdout.strip():
             self._port_update = {"port": choice, "version": "A new version", "kind": "git"}
-            self.log(f"⬆️ {choice} has new changes. Update it from Next up on the GTA VI page.")
+            self.log(f"⬆️ {choice} has new changes. Update it from the GTA VI page in your Library.")
 
     def _play_port_update(self):
         update = getattr(self, "_port_update", None)

@@ -143,7 +143,7 @@ class Troubleshoot:
                          font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold")).grid(row=index * 2 + 1, column=1, sticky="nw", padx=(8, 0), pady=7)
             detail = item.get("detail") or ""
             if item.get("fix") and status in ("fail", "warn"):
-                detail += "\n→ " + self._tab_named(item["fix"])
+                detail += "\n→ " + item["fix"]
             ctk.CTkLabel(self.diag_grid, text=detail, text_color=TEXT_MUTED if status not in ("fail", "warn") else TEXT,
                          anchor="w", justify="left", wraplength=430, font=(UI_FONT, 12)).grid(row=index * 2 + 1, column=2, sticky="w", padx=(12, 0), pady=7)
 
@@ -263,7 +263,7 @@ class Troubleshoot:
         switched_off = re.search(r"^\s*PROTON_NO_NTSYNC\s*=\s*(?!0\s*$)\S", inputs.get("env_text", ""), re.M)
         if switched_off:
             return ("warn", "Switched off by PROTON_NO_NTSYNC in your environment variables",
-                    "Remove the PROTON_NO_NTSYNC line in Settings → Advanced → Environment variables.")
+                    "Remove the PROTON_NO_NTSYNC line in GTA VI settings → Advanced → Environment variables.")
         if not os.path.exists(self.NTSYNC_DEVICE):
             release = platform.release()
             numbers = [int(part) for part in re.findall(r"\d+", release)[:2]] + [0, 0]
@@ -464,25 +464,25 @@ class Troubleshoot:
             game_ok = bool(game_dir and os.path.isdir(game_dir))
         else:
             game_ok = bool(game_dir and os.path.isdir(game_dir))
-            add("ok" if game_ok else "fail", "Game folder", game_dir or "Not selected", "Open Settings → Game and click Find automatically, or Browse to your GTA VI folder.")
+            add("ok" if game_ok else "fail", "Game folder", game_dir or "Not selected", "Open GTA VI settings → Game and click Find automatically, or Browse to your GTA VI folder.")
             exe_ok = bool(game_exe and os.path.isfile(game_exe) and os.path.basename(game_exe).lower() == "game_scarlett_master.exe")
             add("ok" if exe_ok else "fail", "Game executable",
                 os.path.basename(game_exe) if exe_ok else (f"{os.path.basename(game_exe)} is not game_scarlett_master.exe" if game_exe else "Not selected"),
-                "Open Settings → Game and click Find automatically, or browse to game_scarlett_master.exe (not a launcher EXE).")
+                "Open GTA VI settings → Game and click Find automatically, or browse to game_scarlett_master.exe (not a launcher EXE).")
             runner_ok = bool(runner_file and os.path.isfile(runner_file))
             add("ok" if runner_ok else "fail", "Port launch file",
                 f"{inputs.get('port', 'Port')} · {os.path.basename(runner_file)}" if runner_ok else (runner_file and "File not found") or "Not set up",
-                "Open Settings → Port and click the setup button.")
+                "Open GTA VI settings → Port and click the setup button.")
             umu = shutil.which("umu-run")
             add("ok" if umu else "warn", "UMU launcher", umu or "umu-run is not on PATH",
                 "Install umu-launcher, then restart Goop. LarpCity's Linux script needs it.")
             proton_ok = proton == "UMU default" or (bool(proton) and (not os.path.isabs(proton) or os.path.isdir(proton)))
             add("ok" if proton_ok else "fail", "Proton",
                 "UMU picks its own Proton" if proton == "UMU default" else os.path.basename(proton.rstrip("/")) + ("" if proton_ok else " (folder missing)"),
-                "Pick another Proton version in Settings → Launch, or click Rescan.")
+                "Pick another Proton version in GTA VI settings → Launch, or click Rescan.")
             prefix_ok = bool(prefix and os.path.abspath(prefix) not in {"/", os.path.abspath(os.path.expanduser("~"))})
             prefix_detail = (prefix + (" · created" if os.path.isdir(prefix) else " · will be created on first launch")) if prefix else "Not set"
-            add("ok" if prefix_ok else "fail", "Wine prefix", prefix_detail, "Set a dedicated WINEPREFIX folder in Settings → Launch.")
+            add("ok" if prefix_ok else "fail", "Wine prefix", prefix_detail, "Set a dedicated WINEPREFIX folder in GTA VI settings → Launch.")
         gpu = self._read_gpu_metrics(blocking=False)
         add("ok" if gpu else "warn", "Graphics card",
             f"{gpu.get('name', 'GPU')} · {gpu.get('driver') or gpu.get('vendor', '')}".strip(" ·") if gpu else "Not detected through the driver",
@@ -535,7 +535,7 @@ class Troubleshoot:
             allowed = self._presentmon_allowed()
             add("ok" if allowed else "warn", "Frame recording (PresentMon)",
                 "Windows allows frame recording" if allowed else "Turned on, but Windows doesn't allow frame recording yet",
-                "Turn Measure every frame off and on in Settings → Launch, say yes to Windows' prompt, then sign out and back in.")
+                "Turn Measure every frame off and on in Settings → Playing, say yes to Windows' prompt, then sign out and back in.")
         if inputs.get("mangohud"):
             add("ok" if shutil.which("mangohud") else "fail", "MangoHud", "mangohud found" if shutil.which("mangohud") else "Turned on, but mangohud is missing",
                 "Install it (sudo dnf install mangohud) or turn it off in Settings → Playing.")

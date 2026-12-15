@@ -104,7 +104,7 @@ class StorePage:
             width=100,
             height=30,
             anchor="w",
-            command=lambda: self.switch_view("🧰 Setup", "launch"),
+            command=lambda: self.switch_view("🧰 Setup", "logins"),
         )
         lib_btn.grid(row=0, column=0, sticky="w", padx=10, pady=10)
 

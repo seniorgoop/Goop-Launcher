@@ -759,7 +759,7 @@ class Installing:
                 handle.write("\n".join(lines) + "\n")
             self.log(f"📝 VIctory-xmem's run.conf points at your game: {os.path.dirname(game_exe)}")
         elif not os.path.isfile(conf):
-            raise RuntimeError("Goop couldn't find game_scarlett_master.exe. Choose your game folder under Settings → Game, then try again.")
+            raise RuntimeError("Goop couldn't find game_scarlett_master.exe. Choose your game folder under GTA VI settings → Game, then try again.")
 
         saves = os.path.join(folder, "local", "data", "7952987A", "saves")
         os.makedirs(saves, exist_ok=True)
@@ -887,10 +887,10 @@ class Installing:
         folder = os.path.abspath(os.path.expanduser(self.path_entry.get().strip()))
         command_text = self.build_cmd_entry.get().strip()
         if not folder or not os.path.isdir(folder):
-            self.log("❌ Set the port folder in Settings → Advanced before building.")
+            self.log("❌ Set the port folder in GTA VI settings → Advanced before building.")
             return
         if not command_text:
-            self.log("❌ Enter a build command in Settings → Advanced first. Different GTA VI ports need their own documented build commands.")
+            self.log("❌ Enter a build command in GTA VI settings → Advanced first. Different GTA VI ports need their own documented build commands.")
             return
         try:
             command = shlex.split(command_text)
@@ -921,7 +921,7 @@ class Installing:
                     self._ui_call(lambda: self._build_finished(True, entry))
                     self.log("✅ Build command completed successfully.")
                     if not entry:
-                        self.log("ℹ️ Goop couldn't find a launch file automatically. Choose it under Settings → Port → Advanced options.")
+                        self.log("ℹ️ Goop couldn't find a launch file automatically. Choose it under GTA VI settings → Port → Advanced options.")
                 else:
                     self._ui_call(lambda: self._build_finished(False, ""))
                     self.log(f"❌ Build failed with exit code {code}.")

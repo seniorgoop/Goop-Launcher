@@ -94,7 +94,7 @@ class PresentMon:
 
         if not self._presentmon_allowed():
             self.log(
-                "⚠️ Windows doesn't allow frame recording yet: turn on Measure every frame in Settings → Launch to allow it."
+                "⚠️ Windows doesn't allow frame recording yet: turn on Measure every frame in Settings → Playing to allow it."
             )
             return None
 

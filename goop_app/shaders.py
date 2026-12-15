@@ -418,19 +418,23 @@ class Shaders:
     # Sections of the Setup page: (key, group, title, caption). Groups are split by a line in the rail.
     SETUP_SECTIONS = (
         # Ordered from what everyone needs to what few people touch.
-        # The first group applies to every game; the GTA VI group only to GTA VI and its ports.
+        # The Settings rail shows every group but GTA VI: those are the tabs of the
+        # GTA VI settings page (GTA_SETTINGS_VIEW), opened from GTA VI's game page.
         ("playing", "ALL GAMES", "Playing", "Boost and FPS stats for every game"),
         ("saves", "ALL GAMES", "Saves", "Save folders and backups, per game"),
         ("shaders", "ALL GAMES", "Shaders", "Less stutter in your games"),
+        ("logins", "ALL GAMES", "Logins", "Epic, GOG, Nexus Mods and GitHub"),
         ("game", "GTA VI", "Game", "Where GTA VI is installed"),
         ("port", "GTA VI", "Port", f"The {OS_NAME} version that runs it"),
         ("launch", "GTA VI", "Launch", "Console, graphics, Steam" if IS_WINDOWS else "Console, Proton, Steam"),
+        ("advanced", "GTA VI", "Advanced", "Build options and environment"),
         ("update", "GOOP", "Updates", "Your Goop version and updates"),
+        ("appmenu", "GOOP", "Start Goop", "From your Start menu" if IS_WINDOWS else "From your app menu"),
         ("folders", "GOOP", "Folders", "Open any Goop or game folder"),
         ("look", "GOOP", "Appearance", "Colors, text style and size"),
         ("troubleshoot", "HELP", "Troubleshoot", "System checks and error help"),
-        ("advanced", "HELP", "Advanced", "Build options and environment"),
     )
+    GTA_SETTINGS_VIEW = "⚙ GTA VI settings"
     GTA_SETUP_KEYS = tuple(key for key, group, _t, _c in SETUP_SECTIONS if group == "GTA VI")
     SETUP_DOT_COLORS = {"ok": SUCCESS, "warn": WARNING, "bad": DANGER}
     # 12x12 pixel-art icons for the Setup rail ('#' = filled).
@@ -455,6 +459,10 @@ class Shaders:
                    "...######...", "..########..", ".###.##.###.", ".##..##..##.", ".....##.....", "....#..#...."),
         "advanced": (".....##.....", "..#.####.#..", ".##########.", "..########..", ".####..####.", "####....####",
                      "####....####", ".####..####.", "..########..", ".##########.", "..#.####.#..", ".....##....."),
+        "logins": ("....####....", "...#....#...", "...#....#...", "...#....#...", "..########..", "..########..",
+                   "..###..###..", "..###..###..", "..####.###..", "..########..", "..########..", "............"),
+        "appmenu": ("............", ".###.###.###", ".###.###.###", ".###.###.###", "............", ".###.###.###",
+                    ".###.###.###", ".###.###.###", "............", ".###.###.###", ".###.###.###", ".###.###.###"),
         "troubleshoot": (".......##...", "......###..#", "......###.##", "......######", ".....######.", "....#####...",
                          "...###......", "..###.......", ".###........", "###.........", "##..........", "............"),
     }

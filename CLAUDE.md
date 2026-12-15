@@ -14,9 +14,10 @@ Checks: `python3 -m pyflakes GoopLauncher.py goop_app/*.py`, `python3 tests/test
 | `📊 Performance` | Recorded sessions, graphs, per-game filter | performance.py, metrics.py |
 | `🧩 Mods` / `🌐 Get mods` (TS_VIEW) | Mods, mod sets, Thunderstore, Nexus | mods_saves.py, thunder_page.py, nexus_page.py |
 | `🧰 Setup` ("Settings") | Rail of sections, SETUP_SECTIONS in shaders.py | setup.py, settings.py, troubleshoot.py |
+| `⚙ GTA VI settings` (GTA_SETTINGS_VIEW) | GTA VI's own settings: tabs Game / Port / Launch / Advanced + first-run welcome card. Opened from GTA VI's game page (Settings button) | setup.py (`_build_gta_settings_view`, `show_gta_section`), settings.py |
 
 The top tabs are only Library, Performance and Mods (nav_items in GoopLauncher.py; drawn by topbar.py).
-The Settings rail groups are ALL GAMES / GTA VI / GOOP / HELP. The GTA VI group (`GTA_SETUP_KEYS`: game, port, launch) only shows while GTA VI is the picked game (`setup._fit_setup_rail_to_game`).
+Settings is for every game: rail groups ALL GAMES / GOOP / HELP. The SETUP_SECTIONS group "GTA VI" (`GTA_SETUP_KEYS`: game, port, launch, advanced) is not in the rail; `switch_view("🧰 Setup", section=<gta key>)` opens GTA_SETTINGS_VIEW on that tab. GTA-only things belong there, not in Settings.
 
 ## The game being looked at
 - game_context.py: `active_game_id` (`GTA_ID = "gta"` or a library id), `switch_active_game`, `is_gta_active`. Mods/Saves/Troubleshoot follow it.

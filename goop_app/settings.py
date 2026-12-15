@@ -249,10 +249,15 @@ class SettingsAndLog:
 
         if not IS_WINDOWS:
             self.build_ge_proton_card(playing, 2)
-        self.build_app_menu_card(view, 6)
-        self.build_steam_card(view, 7)
-        self.build_logins_card(view, 8)
+        self.build_steam_card(view, 6)
         self._fold_cards(view, open_first=True)
+
+        logins = self.setup_sections["logins"]
+        self.section_header(logins, "Logins", "Store and mod site accounts, for every game in your Library.")
+        self.build_logins_card(logins, 2)
+        appmenu = self.setup_sections["appmenu"]
+        self.section_header(appmenu, "Start Goop", "Ways to open Goop without a terminal.")
+        self.build_app_menu_card(appmenu, 2)
 
         view = self.setup_sections["advanced"]
         self.section_header(view, "Advanced", "Rarely needed. Only change these if a port's guide tells you to.")
@@ -930,12 +935,6 @@ class SettingsAndLog:
             except (OSError, ValueError):
                 self._log_file = None
 
-    _SETTINGS_HINT = re.compile(r"(?<!Windows )\bSettings(?= →)")
-
-    def _tab_named(self, text):
-        """Hints say "Settings → …", but on first run that tab is labeled Setup: use the name it has now."""
-        return text if getattr(self, "setup_complete", True) else self._SETTINGS_HINT.sub("Setup", text)
-
     def log(self, message):
         """Thread-safe log entry; also extracts real FPS/frame telemetry when available.
 
@@ -944,7 +943,7 @@ class SettingsAndLog:
         """
         if self.closing:
             return
-        text = vault.redact(self._tab_named(str(message)))
+        text = vault.redact(str(message))
         try:
             self._capture_runner_telemetry(text)
         except Exception:

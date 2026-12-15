@@ -966,7 +966,7 @@ class PerformancePage:
             if capped:
                 if gpu is not None and gpu < 80:
                     others.append(("info", f"Capped at {cap} FPS",
-                                   f"LARP_FRAME_RATE limits the game to {cap} FPS and the GPU averaged only {gpu:.0f}% busy, so there is headroom. Raise the cap in Settings → Launch if your display can show more."))
+                                   f"LARP_FRAME_RATE limits the game to {cap} FPS and the GPU averaged only {gpu:.0f}% busy, so there is headroom. Raise the cap in GTA VI settings → Launch if your display can show more."))
                 else:
                     others.append(("info", f"Running at the {cap} FPS cap",
                                    "LARP_FRAME_RATE is holding the frame rate at its cap. The GPU is busy too, so raising the cap may not add much."))

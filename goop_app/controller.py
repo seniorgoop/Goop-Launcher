@@ -114,9 +114,9 @@ class Controller:
 
     def build_steam_card(self, view, row):
         card = self.create_card(view, "Play from Steam", row,
-                                "Add Goop to Steam to use the Steam overlay, controller settings and Remote Play.")
+                                "Add Goop to Steam to start GTA VI with the Steam overlay, controller settings and Remote Play.")
         card.grid_columnconfigure(0, weight=1)
-        steps = ("1. Add Goop to your app menu (above).\n"
+        steps = ("1. Add Goop to your app menu (Settings → Start Goop).\n"
                  "2. In Steam: Games → Add a Non-Steam Game to My Library, tick Goop Launcher.\n"
                  "3. Right-click it in Steam → Properties, and paste this into Launch Options:")
         ctk.CTkLabel(card, text=steps, font=(UI_FONT, 12), text_color=TEXT_MUTED, anchor="w",
