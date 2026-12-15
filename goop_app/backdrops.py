@@ -113,6 +113,23 @@ class BackDrops:
         except (tkinter.TclError, ValueError):
             return False
 
+    def _own_widget_at(self, w, rx, ry):
+        """Goop's own widget at the screen point, ignoring other apps' windows. winfo_containing asks
+        the X server, which answers "not Goop" when any other window (an overlay, a popup, even an
+        invisible one) is over the point, and the drop then vanished in plain sight."""
+        try:
+            kids = w.tk.splitlist(w.tk.call("winfo", "children", w._w))  # lowest first
+            for name in reversed(kids):
+                k = w.nametowidget(name)
+                if k.winfo_class() == "Toplevel" or not k.winfo_ismapped():
+                    continue
+                x, y = k.winfo_rootx(), k.winfo_rooty()
+                if x <= rx < x + k.winfo_width() and y <= ry < y + k.winfo_height():
+                    return self._own_widget_at(k, rx, ry)
+        except (tkinter.TclError, KeyError):
+            return None
+        return w
+
     def _open(self, sx, sy):
         """Is the point (sx, sy) bare page background? Cached for 20 frames."""
         key = (sx, sy)
@@ -125,7 +142,7 @@ class BackDrops:
         else:
             rx = self.root.winfo_rootx() + sx
             ry = self.root.winfo_rooty() + sy
-            w = self.root.winfo_containing(rx, ry)
+            w = self.root.winfo_containing(rx, ry) or self._own_widget_at(self.root, rx, ry)
             is_open = w is not None and self._is_backdrop(w, rx, ry)
         self._pts[key] = (self.frame, is_open)
         return is_open
