@@ -145,18 +145,14 @@ class SlimeTopBar(tkinter.Canvas):
         x0 = centre_x - 5 * px
         y0 = centre_y - 5 * px
         colour = "#ffffff" if getattr(self, "tv_hover", False) else self.accent
-        for j, row in enumerate(TV):
-            for i, ch in enumerate(row):
-                if ch == "#":
-                    self.create_rectangle(
-                        x0 + i * px,
-                        y0 + j * px,
-                        x0 + (i + 1) * px,
-                        y0 + (j + 1) * px,
-                        fill=colour,
-                        width=0,
-                        tags=("tv",)
-                    )
+        lit = {(i, j) for j, row in enumerate(TV) for i, ch in enumerate(row) if ch == "#"}
+        # A dark outline one pixel round it and a dark screen, so it stands out on the goo too
+        dark = {(i + a, j + b) for i, j in lit for a in (-1, 0, 1) for b in (-1, 0, 1)} - lit
+        dark |= {(i, j) for i in range(1, 9) for j in range(4, 8)}
+        for cells, fill in ((dark, self.black), (lit, colour)):
+            for i, j in cells:
+                self.create_rectangle(x0 + i * px, y0 + j * px, x0 + (i + 1) * px, y0 + (j + 1) * px,
+                                      fill=fill, width=0, tags=("tv",))
         hit_x0 = x0 - 6 * self.s
         hit_y0 = y0 - 6 * self.s
         hit_x1 = x0 + 10 * px + 6 * self.s
@@ -266,9 +262,14 @@ class SlimeTopBar(tkinter.Canvas):
         self.back.tick(G.ANIM_DT)
         g.render()
         soft = self.grab.soft
+        size = (self.bg.width * ss, self.bg.height * ss)
+        if soft.size != size:  # the goo's grid is a little smaller than the bar: fit it first, so what we
+            soft = soft.resize(size, Image.BILINEAR)  # draw below (a falling drop's top) is not stretched
         d = ImageDraw.Draw(soft)
         for dr in self.back.drops:  # the part of a falling drop still inside the bar, same shape as below it
-            r, st, X, Y = dr["r"] * res, dr.get("stretch", 1.0), dr["x"] * res, dr["y"] * res
+            if "art" not in dr:
+                continue  # not drawn below the bar yet either
+            X, Y, r, st = dr["art"]  # the same snapped shape as the falling copy, so the two halves meet
             if Y - r * (2.7 + st) > self.H:
                 continue
             teardrop(d, X, Y, r, st, ss)

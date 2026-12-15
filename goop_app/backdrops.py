@@ -46,6 +46,7 @@ class BackDrops:
         key = (round(r, 2), round(stretch, 1))
         if key in self._cache:
             return self._cache[key]
+        r, stretch = key  # drawn at the rounded size, so the slime bar can draw the very same shape
         w = math.ceil(2 * r * self.res) + 6
         h = math.ceil((r + r * (2.7 + stretch)) * self.res) + 6
         cx = w / 2
@@ -190,9 +191,11 @@ class BackDrops:
             stretch = 1 + min(vy, 2.6) * 0.12  # stays round, about the size of the bulb it came from
             drop["stretch"] = stretch  # the bar draws the top part with the same shape
             img, cx, cy = self._render(drop["r"], stretch)
-            left = round(drop["x"] * self.res - cx) * self.p
-            top = round(self.oy + (y * self.res - cy) * self.p)
+            ax, ay = round(drop["x"] * self.res - cx), round(y * self.res - cy)  # snapped to whole art pixels
+            left, top = ax * self.p, self.oy + ay * self.p
             key = (round(drop["r"], 2), round(stretch, 1))
+            # Where and how big the drop is, in art pixels: the slime bar draws the part inside it from this
+            drop["art"] = (ax + cx, ay + cy, key[0] * self.res, key[1])
             # compute segments
             W = img.width * self.p
             segments = []
