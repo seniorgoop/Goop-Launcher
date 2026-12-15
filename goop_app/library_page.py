@@ -328,7 +328,9 @@ class LibraryPage:
         threading.Thread(target=worker, daemon=True).start()
 
     def _library_resized(self, event):
-        cols = max(1, (event.width - 10) // (self.TILE_W + 16))
+        # Real on-screen size: with Windows display scaling (125%, 150%) the cards and gaps grow.
+        k = self.library_grid._get_widget_scaling()
+        cols = max(1, int((event.width - 10) // (self.TILE_W * max(1.0, k) + 16 * k)))
         if cols != self._library_cols:
             self._library_cols = cols
             self.refresh_library()
@@ -339,6 +341,11 @@ class LibraryPage:
         self._library_images = []
 
         cols = self._library_cols or 4
+        # Equal columns that share the whole width, so leftover space spreads out between
+        # the cards instead of piling up on the right.
+        for column in range(max(cols, self.library_grid.grid_size()[0])):
+            self.library_grid.grid_columnconfigure(column, weight=1 if column < cols else 0,
+                                                   uniform="tile" if column < cols else "")
         query = self.library_search.get().strip().lower()
 
         show = self.library_show_var.get()
