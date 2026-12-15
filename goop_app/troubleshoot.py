@@ -348,7 +348,7 @@ class Troubleshoot:
                 add("ok", store, f"{name} starts it")
             folder = game.get("install_dir") or ""
             if folder and not os.path.isdir(folder):
-                add("warn", "Game folder", folder, "The game may have moved or been uninstalled. Press Sync games in the Library.")
+                add("warn", "Game folder", folder, "The game may have moved or been uninstalled. Goop syncs the Library by itself, so it should go grey soon.")
             return folder
 
         # 2. Game program

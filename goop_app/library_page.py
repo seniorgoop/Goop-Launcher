@@ -144,38 +144,9 @@ class LibraryPage:
                 button_color=SURFACE_2, command=lambda _v: (self.refresh_library(), self.save_config()),
             ).pack(side="left", padx=(10, 0))
 
-        # Sync games: its own section, one button that scans every store
-        sync = ctk.CTkFrame(view, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=CARD_BORDER)
-        sync.grid(row=2, column=0, sticky="ew", pady=(0, 14))
-        sync.grid_columnconfigure(1, weight=1)
-
-        sync_sync_btn = ctk.CTkButton(
-            sync,
-            text="🔄  Sync games",
-            width=160,
-            height=38,
-            fg_color=ACCENT,
-            text_color=BLACK,
-            hover_color=ACCENT_HOVER,
-            font=(UI_FONT, 14, "bold"),
-            command=self.sync_games,
-        )
-        sync_sync_btn.grid(row=0, column=0, padx=(14, 12), pady=12)
-
-        self._sync_label = ctk.CTkLabel(
-            sync,
-            text="Goop syncs your Steam, Epic, GOG and itch.io games by itself: games you install show up, ones you uninstall go grey.",
-            font=(UI_FONT, 12),
-            text_color=TEXT_MUTED,
-            anchor="w",
-            justify="left",
-            wraplength=520,
-        )
-        self._sync_label.grid(row=0, column=1, sticky="w")
-
         # Grid
         self.library_grid = ctk.CTkFrame(view, fg_color="transparent")
-        self.library_grid.grid(row=3, column=0, sticky="nsew")
+        self.library_grid.grid(row=2, column=0, sticky="nsew")
         # add="+": the scrollable frame keeps its own <Configure> handler for the scroll area.
         view.bind("<Configure>", self._library_resized, add="+")
 
@@ -184,12 +155,6 @@ class LibraryPage:
         self._start_auto_sync()  # installed games in, uninstalled out, owned as grey tiles; every minute
         if any(g.get("steam_appid") and not g.get("install_dir") for g in self.library_games):
             self.after(3000, self._fill_steam_folders)
-
-    def sync_games(self):
-        """Sync right now, with a summary (Goop also syncs by itself, see _auto_sync)."""
-        self._sync_last_scan = self._sync_last_owned = time.time()
-        self.find_store_games(quiet=False)
-        self._fetch_owned_games()
 
     def _uninstall_library_game(self, game):
         """Uninstall or remove a game from the library."""
@@ -200,7 +165,7 @@ class LibraryPage:
         elif game.get("steam_appid"):
             if self._goop_dialog(
                 "Uninstall?",
-                f"Steam will ask to uninstall {game['name']}. When it is done, press Sync games.",
+                f"Steam will ask to uninstall {game['name']}. Goop notices by itself when it is done.",
                 ("Open Steam", "Cancel"),
                 default=1,
             ) != 0:
@@ -216,7 +181,7 @@ class LibraryPage:
                 start_new_session=True,
             )
             self.log(
-                f"🗑 Steam is uninstalling {game['name']}. Press Sync games once it is done."
+                f"🗑 Steam is uninstalling {game['name']}. Goop notices by itself when it is done."
             )
         else:
             if self._goop_dialog(
@@ -258,12 +223,6 @@ class LibraryPage:
             self._sync_last_owned = now
             self._fetch_owned_games()
             self._check_game_updates()
-
-        if getattr(self, "_sync_label", None) is not None and self._sync_label.winfo_exists():
-            self._sync_label.configure(
-                text=f"Goop syncs your Steam, Epic, GOG and itch.io games by itself (last {datetime.now():%H:%M}). "
-                     f"Press Sync games to do it right now."
-            )
 
     def _check_game_updates(self):
         if getattr(self, '_updates_checking', False):

@@ -435,7 +435,7 @@ class StorePage:
             command = library.build_command({"run_with": "Steam", "steam_appid": game["app"]})[0]
             command[-1] = f"steam://install/{game['app']}"
             subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            self.log(f"⬇ Steam is opening the install for {game['name']}. Press Sync games once it's done.")
+            self.log(f"⬇ Steam is opening the install for {game['name']}. Goop adds it by itself once it's done.")
             return
         if self._store_job:
             return
