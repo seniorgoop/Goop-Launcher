@@ -5,6 +5,7 @@ import threading
 import time
 import webbrowser
 import urllib.parse
+from tkinter import filedialog
 
 import customtkinter as ctk
 
@@ -159,12 +160,17 @@ class NexusPage:
             self._nx_key.pack(side="left", padx=(0, 8))
 
             self._nx_button("Get my key", lambda: webbrowser.open(nexus.KEY_PAGE))
-            self._nx_button("Connect", self._nx_connect, accent=True)
+            self._nx_button("Connect", self._nx_connect)
+
+            game = library.find_game(self.library_games, self._ts_game) if self._ts_game else None
+            if game:
+                self._nx_button(f"Browse {game['name']} mods", self._nx_browse)
+                self._nx_button("Add downloaded mod", self._nx_add_downloaded, accent=True)
 
             hint = (
-                "Nexus Mods has mods for thousands of games. Goop needs your personal "
-                "API key: press Get my key, log in, scroll to Personal API Key, copy it "
-                "and paste it here."
+                "No key needed: press Browse, open a mod's Files tab, press Manual download, "
+                "then press Add downloaded mod and pick the file. Goop unpacks it into this game's Mods folder.\n"
+                "With your personal API key (Get my key, then paste it here) Mod Manager Download installs mods for you."
             )
             self._nx_hint.configure(text=hint)
         else:
@@ -178,6 +184,7 @@ class NexusPage:
             game = library.find_game(self.library_games, self._ts_game) if self._ts_game else None
             if game:
                 self._nx_button(f"Browse {game['name']} mods", self._nx_browse, accent=True)
+                self._nx_button("Add downloaded mod", self._nx_add_downloaded)
 
             if self._nx_registered:
                 self._nx_button("✓ Nexus downloads open Goop", lambda: None).configure(state="disabled")
@@ -204,6 +211,44 @@ class NexusPage:
         else:
             url = "https://www.nexusmods.com/search/?gsearch=" + urllib.parse.quote(game["name"])
         webbrowser.open(url)
+
+    def _nx_add_downloaded(self):
+        """Unpack mod files downloaded by hand from Nexus into the picked game's Mods folder."""
+        game = library.find_game(self.library_games, self._ts_game) if self._ts_game else None
+        if not game:
+            return
+        files = filedialog.askopenfilenames(
+            title=f"Choose the mod you downloaded for {game['name']}",
+            initialdir=os.path.expanduser("~/Downloads"),
+            filetypes=[("Mod archives", "*.zip *.7z *.rar"), ("All files", "*")])
+        if not files:
+            return
+        self.switch_active_game(game["id"])
+        if not self.mods_path_entry.get().strip():
+            self._set_entry(self.mods_path_entry, self.default_mods_folder())
+        folder, problem = self._mods_dirs()
+        if folder is None:
+            self._goop_dialog("Mods folder", f"{game['name']}: {problem} (Mods tab)", ("OK",))
+            return
+
+        def failed(message):
+            self.log(f"❌ Could not add the mod: {message}")
+            self._nx_say("")
+            self._goop_dialog("Could not add the mod", message, ("OK",))
+
+        def worker():
+            for path in files:
+                name = os.path.splitext(os.path.basename(path))[0]
+                self._ui_call(lambda n=name: self._nx_say(f"Unpacking {n}…"))
+                try:
+                    target = nexus.install(path, folder, name)
+                except (RuntimeError, OSError) as exc:
+                    self._ui_call(lambda m=f"{name}: {exc}": failed(m))
+                    continue
+                self.log(f"🧩 Added {name} to {game['name']}: {target}")
+                self._ui_call(lambda n=name: self._nx_say(f"Added {n}"))
+            self._ui_call(self.refresh_mods)
+        threading.Thread(target=worker, daemon=True).start()
 
     def _nx_connect(self):
         """Validate and store the entered Nexus API key."""
